@@ -1826,7 +1826,16 @@
     })();
   } else if (isEmbeddedHost && urlCode.length >= 3 && hostTokenParam) {
     const saved = loadSavedPlayerSession(urlCode);
-    issueCardsAndOpen(urlCode, [], saved ? saved.viewMode : null).catch(function (err) {
+    const hostSeedsParam = (params.get('hostSeeds') || '')
+      .split(',')
+      .map(function (s) { return parseInt(s.trim(), 10); })
+      .filter(function (n) { return Number.isFinite(n) && n > 0; });
+    const initialSeeds = hostSeedsParam.length > 0
+      ? hostSeedsParam
+      : (saved && Array.isArray(saved.cards)
+        ? saved.cards.map(function (c) { return c.seed; }).filter(function (n) { return Number.isFinite(n) && n > 0; })
+        : []);
+    issueCardsAndOpen(urlCode, initialSeeds, saved ? saved.viewMode : null).catch(function (err) {
       showJoinError((err && err.message) || 'Could not load your bingo card.');
       showJoinView();
     });

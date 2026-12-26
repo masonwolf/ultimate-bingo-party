@@ -62,6 +62,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -2026,20 +2027,25 @@ private fun PlayAlongPlayerView(
     var showCastDisconnectConfirm by remember { mutableStateOf(false) }
     var showEndRoundConfirm by remember { mutableStateOf(false) }
     var showExitSeatConfirm by remember { mutableStateOf(false) }
-    var webViewRef by remember { mutableStateOf<android.webkit.WebView?>(null) }
-    var loadedUrl by remember { mutableStateOf<String?>(null) }
+    val webViewHolder = remember {
+        object {
+            var view: android.webkit.WebView? = null
+        }
+    }
+    val latestGamePaused by rememberUpdatedState(ui.gamePaused)
+    val latestHostWonSeeds by rememberUpdatedState(ui.hostWonSeeds)
 
-    LaunchedEffect(ui.gamePaused, webViewRef) {
-        webViewRef?.evaluateJavascript(
+    LaunchedEffect(ui.gamePaused) {
+        webViewHolder.view?.evaluateJavascript(
             "window.__setHostPaused && window.__setHostPaused(${ui.gamePaused});",
             null
         )
     }
 
-    LaunchedEffect(ui.hostWonSeeds, webViewRef) {
+    LaunchedEffect(ui.hostWonSeeds) {
         if (ui.hostWonSeeds.isNotEmpty()) {
             val csv = ui.hostWonSeeds.joinToString(",")
-            webViewRef?.evaluateJavascript(
+            webViewHolder.view?.evaluateJavascript(
                 "window.__syncHostWonSeeds && window.__syncHostWonSeeds([$csv]);",
                 null
             )
@@ -2048,9 +2054,10 @@ private fun PlayAlongPlayerView(
 
     DisposableEffect(Unit) {
         onDispose {
-            webViewRef?.stopLoading()
-            webViewRef?.destroy()
-            webViewRef = null
+            val wv = webViewHolder.view
+            webViewHolder.view = null
+            wv?.stopLoading()
+            wv?.destroy()
         }
     }
 
@@ -2269,7 +2276,8 @@ private fun PlayAlongPlayerView(
             val encodedCode = android.net.Uri.encode(activeCode)
             val encodedToken = android.net.Uri.encode(activeToken)
             val encodedName = android.net.Uri.encode(ui.hostPlayerName.trim().ifBlank { "Host" })
-            val embeddedUrl = "$playBase/?code=$encodedCode&embedded=1&hostToken=$encodedToken&hostName=$encodedName"
+            val encodedSeeds = android.net.Uri.encode(ui.hostSeeds.joinToString(","))
+            val embeddedUrl = "$playBase/?code=$encodedCode&embedded=1&hostToken=$encodedToken&hostName=$encodedName&hostSeeds=$encodedSeeds"
 
             AndroidView(
                 modifier = Modifier
@@ -2277,21 +2285,28 @@ private fun PlayAlongPlayerView(
                     .fillMaxWidth(),
                 factory = { ctx ->
                     android.webkit.WebView(ctx).apply {
+                        layoutParams = android.view.ViewGroup.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                        isFocusable = true
+                        isFocusableInTouchMode = true
                         setBackgroundColor(0xFF0B1020.toInt())
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.useWideViewPort = true
                         settings.loadWithOverviewMode = true
-                        settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+                        settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
+                        settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                         webViewClient = object : android.webkit.WebViewClient() {
                             override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
                                 super.onPageFinished(view, url)
                                 view?.evaluateJavascript(
-                                    "window.__setHostPaused && window.__setHostPaused(${ui.gamePaused});",
+                                    "window.__setHostPaused && window.__setHostPaused($latestGamePaused);",
                                     null
                                 )
-                                if (ui.hostWonSeeds.isNotEmpty()) {
-                                    val csv = ui.hostWonSeeds.joinToString(",")
+                                if (latestHostWonSeeds.isNotEmpty()) {
+                                    val csv = latestHostWonSeeds.joinToString(",")
                                     view?.evaluateJavascript(
                                         "window.__syncHostWonSeeds && window.__syncHostWonSeeds([$csv]);",
                                         null
@@ -2300,14 +2315,22 @@ private fun PlayAlongPlayerView(
                             }
                         }
                         webChromeClient = android.webkit.WebChromeClient()
-                        webViewRef = this
+                        webViewHolder.view = this
                     }
                 },
                 update = { wv ->
-                    if (loadedUrl != embeddedUrl) {
-                        loadedUrl = embeddedUrl
+                    webViewHolder.view = wv
+                    if ((wv.tag as? String) != embeddedUrl) {
+                        wv.tag = embeddedUrl
                         wv.loadUrl(embeddedUrl)
                     }
+                },
+                onRelease = { wv ->
+                    if (webViewHolder.view === wv) {
+                        webViewHolder.view = null
+                    }
+                    wv.stopLoading()
+                    wv.destroy()
                 }
             )
         }
