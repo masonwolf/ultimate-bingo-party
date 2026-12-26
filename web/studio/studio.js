@@ -1118,9 +1118,24 @@
     if (btnDismissPause) {
       btnDismissPause.style.display = (attached && state.isPaused && state.pauseOverlayVisible) ? 'inline-flex' : 'none';
     }
+
+    const btnLaunch = $('btnLaunchDisplay');
+    if (btnLaunch) {
+      btnLaunch.disabled = !attached;
+      btnLaunch.title = attached ? '' : 'Start or join an active session first.';
+    }
+    const btnCast = $('btnCastToTv');
+    if (btnCast) {
+      const castConnected = Boolean(Cast && Cast.isConnected());
+      btnCast.disabled = !attached && !castConnected;
+      btnCast.title = (!attached && !castConnected)
+        ? 'Start or join an active session first.'
+        : 'Cast Audience Display to a Chromecast or Google TV';
+    }
   }
 
   function broadcastDisplayState() {
+    if (!isAttachedToActiveLibrary()) return;
     sync.send('STATE_UPDATE', buildDisplayPayload());
     if (Cast && Cast.isConnected()) {
       Cast.sendMessage('STATE_SYNC', buildCastStateSyncPayload());
@@ -4570,6 +4585,7 @@
 
   // Caller controls
   $('btnCastToTv').addEventListener('click', () => {
+    if (!isAttachedToActiveLibrary() && !(Cast && Cast.isConnected())) return;
     if (!getEffectiveCastAppId()) {
       toast('Enter your Google Cast Receiver App ID in ⚙️ Settings first.', 'err');
       switchTab('settings');
@@ -4780,14 +4796,14 @@
   }
   syncTimedDrawsUi();
   $('btnLaunchDisplay').addEventListener('click', () => {
-    const attached = isAttachedToActiveLibrary();
-    const url = attached && state.activeSession && state.activeSession.code
+    if (!isAttachedToActiveLibrary()) return;
+    const url = state.activeSession && state.activeSession.code
       ? ('../display/?code=' + encodeURIComponent(state.activeSession.code))
       : '../display/';
     const w = window.open(url, 'BingoStudioDisplay', 'width=1280,height=760');
     if (w) sync.registerPeerWindow(w);
     setTimeout(broadcastDisplayState, 600);
-    if (attached) refreshActiveSessionPlayers();
+    refreshActiveSessionPlayers();
   });
   const btnStartNewRound = $('btnStartNewRound');
   if (btnStartNewRound) {

@@ -254,7 +254,9 @@ fun LiveCallerScreen(
                     }
                 },
                 actions = {
-                    NativeCastButton()
+                    if (isAttached || cast.connected) {
+                        NativeCastButton()
+                    }
                     IconButton(onClick = { onShowCastSettings(true) }) {
                         Icon(Icons.Default.Settings, contentDescription = "Game & TV Settings", tint = BingoColors.Text)
                     }

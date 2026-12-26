@@ -2170,7 +2170,8 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
     fun pushFullCastSync() {
         val s = _ui.value
         val lib = s.selectedLibrary
-        if (s.screen == AppScreen.CALLER && lib != null) {
+        val isAttached = lib != null && s.activeSession != null && s.activeSession.libraryId == lib.id
+        if (s.screen == AppScreen.CALLER && isAttached && lib != null) {
             val summary = if (s.roundSummaryMode) RoundSummaryState(s.roundNumber, s.roundWinners) else null
             castManager.sendStateSync(
                 library = lib,
