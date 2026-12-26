@@ -1344,15 +1344,12 @@ final class SessionRepo
                     "INSERT INTO game_sessions
                         (code, host_user_id, library_id, started, started_at, drawn_keys_json, card_price_cents, max_cards_per_player, has_free_space, state_version, caller_state_json, status, expires_at)
                      VALUES
-                        (:code, :uid, :lid, :st, CASE WHEN :st2 = 1 THEN UTC_TIMESTAMP() ELSE NULL END, :dk, :price, :maxc, :free, 1, :cs, 'active', UTC_TIMESTAMP() + INTERVAL " . self::SESSION_TTL_HOURS . " HOUR)"
+                        (:code, :uid, :lid, 0, NULL, '[]', :price, :maxc, :free, 1, :cs, 'active', UTC_TIMESTAMP() + INTERVAL " . self::SESSION_TTL_HOURS . " HOUR)"
                 );
                 $ins->execute([
                     ':code' => $code,
                     ':uid' => $hostUserId,
                     ':lid' => $libraryId,
-                    ':st' => $started ? 1 : 0,
-                    ':st2' => $started ? 1 : 0,
-                    ':dk' => $drawnJson,
                     ':price' => $priceCents,
                     ':maxc' => $maxCards,
                     ':free' => $hasFreeSpace ? 1 : 0,

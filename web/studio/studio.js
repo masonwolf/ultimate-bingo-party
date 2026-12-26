@@ -2449,6 +2449,7 @@
     const prevSession = (state.activeSession && Number(state.activeSession.libraryId) === Number(lib.id))
       ? state.activeSession
       : null;
+    const isNewSession = Boolean(o.forceNewCode) || !prevSession;
 
     if (o.forceNewCode && prevSession) {
       const ok = window.confirm(
@@ -2475,15 +2476,19 @@
           hasFreeSpace: sessionFree,
           cardPriceCents: pricing.cardPriceCents,
           maxCardsPerPlayer: pricing.maxCardsPerPlayer,
-          drawnKeys: o.forceNewCode ? [] : state.drawnKeys,
-          started: !o.forceNewCode && state.drawnKeys.length > 0
+          drawnKeys: isNewSession ? [] : state.drawnKeys,
+          started: !isNewSession && state.drawnKeys.length > 0
         }
       });
 
       const sess = res.session;
-      if (o.forceNewCode) {
+      if (isNewSession) {
+        stopAutoDrawTimer({ clearPause: true, resetRemaining: true });
         state.drawnKeys = [];
         state.overlayState = null;
+        state.roundSummary = null;
+        state.isPaused = false;
+        state.pauseOverlayVisible = false;
         clearVerification();
       }
       state.activeSession = sess;
@@ -2530,11 +2535,18 @@
         state.activeSession = null;
         state.stateVersion = 0;
         state.callerState = null;
+        state.drawnKeys = [];
+        state.overlayState = null;
+        state.roundSummary = null;
+        state.isPaused = false;
+        state.pauseOverlayVisible = false;
+        clearVerification();
         state.sessionIssuedSeeds = {};
         state.sessionSeedCounts = { paper: 0, mobile: 0, total: 0 };
         state.lobbyPlayers = [];
         state.lastLobbyPlayersSig = '';
       }
+      renderCallerTab();
       renderPhoneCardsPanel();
       renderSessionBanners();
       syncTimedDrawsUi();
