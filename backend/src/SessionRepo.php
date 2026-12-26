@@ -1091,16 +1091,16 @@ final class SessionRepo
     /**
      * @return array{paper: int, mobile: int, total: int}
      */
-    private static function getSeedCounts(PDO $pdo, int $sessionId): array
+    private static function getSeedCounts(PDO $pdo, int $sessionId, int $roundNumber = 1): array
     {
         $stmt = $pdo->prepare(
             "SELECT
                 SUM(CASE WHEN source = 'paper' THEN 1 ELSE 0 END) AS paper_cnt,
                 SUM(CASE WHEN source = 'mobile' THEN 1 ELSE 0 END) AS mobile_cnt
              FROM session_issued_seeds
-             WHERE session_id = :sid"
+             WHERE session_id = :sid AND (source = 'paper' OR round_number = :rnd)"
         );
-        $stmt->execute([':sid' => $sessionId]);
+        $stmt->execute([':sid' => $sessionId, ':rnd' => max(1, $roundNumber)]);
         $r = $stmt->fetch();
         $paper = (int)($r['paper_cnt'] ?? 0);
         $mobile = (int)($r['mobile_cnt'] ?? 0);
@@ -1120,7 +1120,8 @@ final class SessionRepo
                 $drawn = array_values(array_map('strval', $d));
             }
         }
-        $counts = self::getSeedCounts($pdo, (int)$row['id']);
+        $roundNumber = max(1, (int)($row['round_number'] ?? 1));
+        $counts = self::getSeedCounts($pdo, (int)$row['id'], $roundNumber);
         $hasFreeSpace = self::resolveHasFreeSpace($row);
         $callerState = self::callerStateFromRow($row);
         return [
@@ -1130,7 +1131,7 @@ final class SessionRepo
             'libraryName' => (string)($row['library_name'] ?? 'Custom Bingo'),
             'hasFreeSpace' => $hasFreeSpace,
             'started' => !empty($row['started']) || count($drawn) > 0,
-            'roundNumber' => max(1, (int)($row['round_number'] ?? 1)),
+            'roundNumber' => $roundNumber,
             'drawnKeys' => $drawn,
             'drawnCount' => count($drawn),
             'minDrawsForBingo' => self::minDrawsForFreeSpace($hasFreeSpace),
@@ -2192,8 +2193,9 @@ final class SessionRepo
             Http::json(404, ['ok' => false, 'error' => 'Game session "' . $code . '" not found.']);
         }
 
-        $seedStmt = $pdo->prepare('SELECT seed, source, issued_at FROM session_issued_seeds WHERE session_id = :sid');
-        $seedStmt->execute([':sid' => (int)$row['id']]);
+        $roundNumber = max(1, (int)($row['round_number'] ?? 1));
+        $seedStmt = $pdo->prepare("SELECT seed, source, issued_at FROM session_issued_seeds WHERE session_id = :sid AND (source = 'paper' OR round_number = :rnd)");
+        $seedStmt->execute([':sid' => (int)$row['id'], ':rnd' => $roundNumber]);
         $issuedMap = [];
         $paper = 0;
         $mobile = 0;

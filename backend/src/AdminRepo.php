@@ -500,7 +500,7 @@ final class AdminRepo
                 gs.expires_at,
                 u.username AS host_username,
                 l.name AS library_name,
-                (SELECT COUNT(*) FROM session_issued_seeds s WHERE s.session_id = gs.id AND s.source = 'mobile') AS mobile_cards,
+                (SELECT COUNT(*) FROM session_issued_seeds s WHERE s.session_id = gs.id AND s.source = 'mobile' AND s.round_number = gs.round_number) AS mobile_cards,
                 (SELECT COUNT(*) FROM session_issued_seeds s WHERE s.session_id = gs.id AND s.source = 'paper') AS paper_cards
             FROM game_sessions gs
             INNER JOIN users u ON u.id = gs.host_user_id
