@@ -135,13 +135,258 @@ final class SessionRepo
         return $dir;
     }
 
+    /**
+     * Current UTC timestamp in epoch milliseconds.
+     */
+    public static function nowMs(): int
+    {
+        return (int)round(microtime(true) * 1000);
+    }
+
+    /**
+     * Default server-authoritative caller state stored in game_sessions.caller_state_json.
+     *
+     * @return array<string, mixed>
+     */
+    public static function defaultCallerState(?int $autoDrawSecondsFallback = null, bool $showQrLobby = true): array
+    {
+        $adSec = ($autoDrawSecondsFallback !== null && $autoDrawSecondsFallback >= 5)
+            ? min(120, $autoDrawSecondsFallback)
+            : 15;
+        return [
+            'showLabel' => true,
+            'waitToShowLabel' => false,
+            'showQrLobby' => $showQrLobby,
+            'timedDrawsEnabled' => ($autoDrawSecondsFallback !== null && $autoDrawSecondsFallback >= 5),
+            'autoDrawSeconds' => $adSec,
+            'timerActive' => false,
+            'timerPaused' => false,
+            'timerNextAtMs' => null,
+            'timerRemainingMs' => null,
+            'pauseOverlayVisible' => false,
+            'wasRunningBeforeOverlay' => false,
+            'verifyingClaimId' => null,
+            'overlayId' => null,
+            'overlayState' => null,
+            'overlayExpiresAtMs' => null,
+            'roundSummary' => null,
+        ];
+    }
+
+    /**
+     * Normalizes decoded caller_state_json merged with defaults and session fallback columns.
+     *
+     * @param array<string, mixed>|null $raw
+     * @return array<string, mixed>
+     */
+    public static function normalizeCallerState(?array $raw, ?int $autoDrawSecondsFallback = null, bool $showQrLobbyFallback = true): array
+    {
+        $base = self::defaultCallerState($autoDrawSecondsFallback, $showQrLobbyFallback);
+        if (!is_array($raw)) {
+            return $base;
+        }
+        $out = $base;
+        if (array_key_exists('showLabel', $raw)) {
+            $out['showLabel'] = (bool)$raw['showLabel'];
+        }
+        if (array_key_exists('waitToShowLabel', $raw)) {
+            $out['waitToShowLabel'] = (bool)$raw['waitToShowLabel'];
+        }
+        if (array_key_exists('showQrLobby', $raw)) {
+            $out['showQrLobby'] = (bool)$raw['showQrLobby'];
+        }
+        if (array_key_exists('timedDrawsEnabled', $raw)) {
+            $out['timedDrawsEnabled'] = (bool)$raw['timedDrawsEnabled'];
+        }
+        if (array_key_exists('autoDrawSeconds', $raw) && is_numeric($raw['autoDrawSeconds'])) {
+            $out['autoDrawSeconds'] = max(5, min(120, (int)$raw['autoDrawSeconds']));
+        }
+        if (array_key_exists('timerActive', $raw)) {
+            $out['timerActive'] = (bool)$raw['timerActive'];
+        }
+        if (array_key_exists('timerPaused', $raw)) {
+            $out['timerPaused'] = (bool)$raw['timerPaused'];
+        }
+        if (array_key_exists('timerNextAtMs', $raw)) {
+            $out['timerNextAtMs'] = ($raw['timerNextAtMs'] !== null && is_numeric($raw['timerNextAtMs']))
+                ? (int)$raw['timerNextAtMs']
+                : null;
+        }
+        if (array_key_exists('timerRemainingMs', $raw)) {
+            $out['timerRemainingMs'] = ($raw['timerRemainingMs'] !== null && is_numeric($raw['timerRemainingMs']))
+                ? max(0, (int)$raw['timerRemainingMs'])
+                : null;
+        }
+        if (array_key_exists('pauseOverlayVisible', $raw)) {
+            $out['pauseOverlayVisible'] = (bool)$raw['pauseOverlayVisible'];
+        }
+        if (array_key_exists('wasRunningBeforeOverlay', $raw)) {
+            $out['wasRunningBeforeOverlay'] = (bool)$raw['wasRunningBeforeOverlay'];
+        }
+        if (array_key_exists('verifyingClaimId', $raw)) {
+            $out['verifyingClaimId'] = ($raw['verifyingClaimId'] !== null && is_numeric($raw['verifyingClaimId']))
+                ? (int)$raw['verifyingClaimId']
+                : null;
+        }
+        if (array_key_exists('overlayId', $raw)) {
+            $out['overlayId'] = (is_string($raw['overlayId']) && trim($raw['overlayId']) !== '')
+                ? trim($raw['overlayId'])
+                : null;
+        }
+        if (array_key_exists('overlayState', $raw)) {
+            $out['overlayState'] = is_array($raw['overlayState']) ? $raw['overlayState'] : null;
+        }
+        if (array_key_exists('overlayExpiresAtMs', $raw)) {
+            $out['overlayExpiresAtMs'] = ($raw['overlayExpiresAtMs'] !== null && is_numeric($raw['overlayExpiresAtMs']))
+                ? (int)$raw['overlayExpiresAtMs']
+                : null;
+        }
+        if (array_key_exists('roundSummary', $raw)) {
+            $out['roundSummary'] = is_array($raw['roundSummary']) ? $raw['roundSummary'] : null;
+        }
+        return $out;
+    }
+
+    /**
+     * Decodes caller_state_json from a game_sessions DB row.
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    private static function callerStateFromRow(array $row): array
+    {
+        $raw = null;
+        if (!empty($row['caller_state_json']) && is_string($row['caller_state_json'])) {
+            $decoded = json_decode($row['caller_state_json'], true);
+            if (is_array($decoded)) {
+                $raw = $decoded;
+            }
+        }
+        $adFallback = (isset($row['auto_draw_seconds']) && $row['auto_draw_seconds'] !== null)
+            ? (int)$row['auto_draw_seconds']
+            : null;
+        $qrFallback = array_key_exists('show_qr_lobby', $row) ? !empty($row['show_qr_lobby']) : true;
+        return self::normalizeCallerState($raw, $adFallback, $qrFallback);
+    }
+
+    /**
+     * Decodes drawn_keys_json from a game_sessions DB row.
+     *
+     * @param array<string, mixed> $row
+     * @return array<int, string>
+     */
+    private static function drawnKeysFromRow(array $row): array
+    {
+        if (!empty($row['drawn_keys_json']) && is_string($row['drawn_keys_json'])) {
+            $d = json_decode($row['drawn_keys_json'], true);
+            if (is_array($d)) {
+                return array_values(array_map('strval', $d));
+            }
+        }
+        return [];
+    }
+
+    /**
+     * Lazily expires an expired overlay (e.g. 'no-bingo' after 4s) and resumes the auto-draw timer
+     * if it was running before the overlay appeared. Returns true if $callerState was mutated.
+     *
+     * @param array<string, mixed> $callerState
+     */
+    public static function lazyExpireOverlay(array &$callerState, int $nowMs): bool
+    {
+        $exp = $callerState['overlayExpiresAtMs'] ?? null;
+        if ($callerState['overlayState'] !== null && $exp !== null && $nowMs >= (int)$exp) {
+            $callerState['overlayState'] = null;
+            $callerState['overlayId'] = null;
+            $callerState['overlayExpiresAtMs'] = null;
+            if (!empty($callerState['wasRunningBeforeOverlay'])) {
+                $callerState['wasRunningBeforeOverlay'] = false;
+                if (!empty($callerState['timerActive']) && !empty($callerState['timerPaused'])) {
+                    $callerState['timerPaused'] = false;
+                    $adSec = max(5, min(120, (int)($callerState['autoDrawSeconds'] ?? 15)));
+                    $remMs = isset($callerState['timerRemainingMs']) && $callerState['timerRemainingMs'] !== null
+                        ? max(1000, (int)$callerState['timerRemainingMs'])
+                        : ($adSec * 1000);
+                    $callerState['timerNextAtMs'] = $nowMs + $remMs;
+                    $callerState['timerRemainingMs'] = null;
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Builds the canonical autoDrawTimer object for display.js / receiver.js.
+     *
+     * @param array<string, mixed> $callerState
+     * @return array{active: bool, paused: bool, durationSec: int, remainingSec: int|null, nextAtMs: int|null}
+     */
+    private static function buildDisplayAutoDrawTimer(array $callerState, int $nowMs): array
+    {
+        $active = !empty($callerState['timerActive']);
+        $paused = !empty($callerState['timerPaused']);
+        $durationSec = max(5, min(120, (int)($callerState['autoDrawSeconds'] ?? 15)));
+        $nextAtMs = ($active && !$paused && isset($callerState['timerNextAtMs']) && $callerState['timerNextAtMs'] !== null)
+            ? (int)$callerState['timerNextAtMs']
+            : null;
+        $remainingSec = null;
+        if ($active) {
+            if ($paused && isset($callerState['timerRemainingMs']) && $callerState['timerRemainingMs'] !== null) {
+                $remainingSec = max(0, (int)ceil(((int)$callerState['timerRemainingMs']) / 1000));
+            } elseif ($nextAtMs !== null) {
+                $remainingSec = max(0, (int)ceil(($nextAtMs - $nowMs) / 1000));
+            } else {
+                $remainingSec = $durationSec;
+            }
+        }
+        return [
+            'active' => $active,
+            'paused' => $paused,
+            'durationSec' => $durationSec,
+            'remainingSec' => $remainingSec,
+            'nextAtMs' => $nextAtMs,
+        ];
+    }
+
+    /**
+     * Formats the authoritative session state returned by draw/undo/caller-state/claims/new-round.
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    public static function formatAuthoritativeState(array $row, ?array $callerStateOverride = null, ?int $nowMs = null): array
+    {
+        $now = $nowMs ?? self::nowMs();
+        $drawn = self::drawnKeysFromRow($row);
+        $hasFreeSpace = self::resolveHasFreeSpace($row);
+        $callerState = $callerStateOverride ?? self::callerStateFromRow($row);
+        return [
+            'serverNowMs' => $now,
+            'stateVersion' => max(1, (int)($row['state_version'] ?? 1)),
+            'code' => (string)($row['code'] ?? ''),
+            'libraryId' => (int)($row['library_id'] ?? 0),
+            'libraryName' => (string)($row['library_name'] ?? 'Custom Bingo'),
+            'hasFreeSpace' => $hasFreeSpace,
+            'drawnKeys' => $drawn,
+            'drawnCount' => count($drawn),
+            'roundNumber' => max(1, (int)($row['round_number'] ?? 1)),
+            'started' => !empty($row['started']) || count($drawn) > 0,
+            'minDrawsForBingo' => self::minDrawsForFreeSpace($hasFreeSpace),
+            'cardPriceCents' => (int)($row['card_price_cents'] ?? 0),
+            'maxCardsPerPlayer' => (int)($row['max_cards_per_player'] ?? 1),
+            'callerState' => $callerState,
+        ];
+    }
+
     public static function writeLiveHeartbeat(
         string $code,
         int $drawnCount,
         int $minDraws,
         int $roundNumber,
         int $cardPriceCents,
-        string $status = 'active'
+        string $status = 'active',
+        bool $isPaused = false
     ): void {
         $clean = self::sanitizeCode($code);
         if ($clean === null) {
@@ -156,6 +401,7 @@ final class SessionRepo
             'min' => max(1, $minDraws),
             'r' => max(1, $roundNumber),
             'p' => max(0, $cardPriceCents),
+            'ps' => $isPaused,
             'st' => $status,
             'status' => $status,
             'ended' => ($status === 'ended'),
@@ -173,6 +419,288 @@ final class SessionRepo
                 @file_put_contents($target, $payload, LOCK_EX);
                 @chmod($target, 0644);
             }
+        }
+    }
+
+    /**
+     * Server-authoritative display snapshot writer (assets/live/display_{CODE}.json).
+     * Must be called OUTSIDE MySQL transactions. Uses exclusive flock() on display_{CODE}.lock
+     * and checks stateVersion to prevent out-of-order rollbacks.
+     *
+     * @param array<string, mixed> $eventPayload
+     */
+    public static function writeDisplaySnapshot(
+        PDO $pdo,
+        int $sessionId,
+        string $eventType = 'STATE_SYNC',
+        array $eventPayload = []
+    ): void {
+        $stmt = $pdo->prepare(
+            "SELECT gs.*, l.name AS library_name, l.columns_json,
+                    gs.has_free_space AS session_has_free_space,
+                    l.has_free_space AS library_has_free_space,
+                    u.display_settings_json
+             FROM game_sessions gs
+             INNER JOIN libraries l ON l.id = gs.library_id
+             INNER JOIN users u ON u.id = gs.host_user_id
+             WHERE gs.id = :id AND gs.status = 'active'
+             LIMIT 1"
+        );
+        $stmt->execute([':id' => $sessionId]);
+        $row = $stmt->fetch();
+        if (!is_array($row)) {
+            return;
+        }
+
+        $code = self::sanitizeCode((string)($row['code'] ?? ''));
+        if ($code === null) {
+            return;
+        }
+        $newStateVersion = max(1, (int)($row['state_version'] ?? 1));
+        $nowMs = self::nowMs();
+        $hasFreeSpace = self::resolveHasFreeSpace($row);
+        $drawnKeys = self::drawnKeysFromRow($row);
+        $drawnCount = count($drawnKeys);
+        $callerState = self::callerStateFromRow($row);
+
+        // Load library items and assign canonical columns (exact parity with prng.js)
+        $itStmt = $pdo->prepare(
+            'SELECT item_number, label, pinned_column, image_ref FROM library_items WHERE library_id = :lid ORDER BY sort_order ASC, id ASC'
+        );
+        $itStmt->execute([':lid' => (int)$row['library_id']]);
+        $rawItems = [];
+        foreach ($itStmt->fetchAll() as $it) {
+            $entry = [
+                'number' => (int)$it['item_number'],
+                'label' => (string)$it['label'],
+            ];
+            if ($it['pinned_column'] !== null) {
+                $entry['column'] = (int)$it['pinned_column'];
+            }
+            if (!empty($it['image_ref'])) {
+                $entry['imageRef'] = (string)$it['image_ref'];
+            }
+            $rawItems[] = $entry;
+        }
+
+        $part = LibraryValidation::partitionLibraryIntoColumns($rawItems);
+        $colByKey = $part['columnByKey'];
+        $items = [];
+        $imageByKey = [];
+        foreach ($rawItems as $it) {
+            $num = (int)$it['number'];
+            $lbl = (string)$it['label'];
+            $key = LibraryValidation::canonicalItemKey($num, $lbl);
+            $col = isset($colByKey[$key]) ? (int)$colByKey[$key] : 1;
+            $outItem = [
+                'key' => $key,
+                'number' => $num,
+                'label' => $lbl,
+                'column' => $col,
+            ];
+            if (!empty($it['imageRef'])) {
+                $outItem['imageDataUrl'] = (string)$it['imageRef'];
+                $imageByKey[$key] = (string)$it['imageRef'];
+            }
+            $items[] = $outItem;
+        }
+
+        $currentImageUrl = '';
+        if ($drawnCount > 0) {
+            $lastKey = $drawnKeys[$drawnCount - 1];
+            if (isset($imageByKey[$lastKey])) {
+                $currentImageUrl = $imageByKey[$lastKey];
+            }
+        }
+
+        $colsRaw = !empty($row['columns_json']) && is_string($row['columns_json']) ? json_decode($row['columns_json'], true) : null;
+        $cols = LibraryValidation::normalizeColumns(is_array($colsRaw) ? $colsRaw : null);
+        $columnLabels = array_map(
+            static fn (string $v, int $i): string => $v !== '' ? $v : LibraryValidation::DEFAULT_COL_CODES[$i],
+            $cols['labels'],
+            array_keys($cols['labels'])
+        );
+
+        // User display settings
+        $displaySettings = [];
+        if (!empty($row['display_settings_json']) && is_string($row['display_settings_json'])) {
+            $dsDecoded = json_decode($row['display_settings_json'], true);
+            if (is_array($dsDecoded)) {
+                $displaySettings = $dsDecoded;
+            }
+        }
+        // Keep caller-level label flags aligned with displaySettings overrides expected by hydrateRemoteState()
+        $displaySettings['showLabel'] = (bool)$callerState['showLabel'];
+        $displaySettings['waitToShowLabel'] = (bool)$callerState['waitToShowLabel'];
+
+        // Join URLs
+        $branding = SettingsRepo::getPublicBranding($pdo);
+        $domain = trim((string)($branding['primaryDomain'] ?? 'ultimatebingo.party'));
+        if ($domain === '') {
+            $domain = 'ultimatebingo.party';
+        }
+        $domain = preg_replace('/^https?:\/\//i', '', rtrim($domain, '/')) ?? $domain;
+        $joinUrlShort = $domain . '/play/?code=' . $code;
+        $joinUrl = 'https://' . $joinUrlShort;
+
+        // Active players for TV lobby roster
+        $roundNumber = max(1, (int)($row['round_number'] ?? 1));
+        $isPaidGame = ((int)($row['card_price_cents'] ?? 0)) > 0;
+        $isActiveRound = !empty($row['started']) || $drawnCount > 0;
+        $awayFilter = (!$isPaidGame && !$isActiveRound)
+            ? ' AND (p.away_since IS NULL OR p.away_since >= UTC_TIMESTAMP() - INTERVAL 90 SECOND)'
+            : '';
+        $pStmt = $pdo->prepare(
+            "SELECT p.id, p.display_name, p.is_host, p.joined_at,
+                    (SELECT COUNT(*) FROM session_issued_seeds s
+                     WHERE s.session_id = p.session_id AND s.player_id = p.id AND s.round_number = :rnd) AS card_count
+             FROM session_players p
+             WHERE p.session_id = :sid AND p.left_at IS NULL{$awayFilter}
+             ORDER BY p.joined_at ASC, p.id ASC"
+        );
+        $pStmt->execute([':sid' => $sessionId, ':rnd' => $roundNumber]);
+        $players = [];
+        foreach ($pStmt->fetchAll() as $p) {
+            $players[] = [
+                'id' => (int)$p['id'],
+                'displayName' => (string)$p['display_name'],
+                'isHost' => !empty($p['is_host']),
+                'cardCount' => (int)$p['card_count'],
+                'joinedAt' => $p['joined_at'],
+            ];
+        }
+
+        $pauseState = [
+            'paused' => !empty($callerState['timerPaused']) || !empty($callerState['pauseOverlayVisible']),
+            'showOverlay' => !empty($callerState['pauseOverlayVisible']),
+        ];
+        $autoDrawTimer = self::buildDisplayAutoDrawTimer($callerState, $nowMs);
+        $overlayState = is_array($callerState['overlayState']) ? $callerState['overlayState'] : null;
+        $roundSummary = is_array($callerState['roundSummary']) ? $callerState['roundSummary'] : null;
+
+        $state = [
+            'inStandby' => false,
+            'stateVersion' => $newStateVersion,
+            'displaySettings' => $displaySettings,
+            'libraryName' => (string)($row['library_name'] ?? 'Custom Bingo'),
+            'hasFreeSpace' => $hasFreeSpace,
+            'columnLabels' => $columnLabels,
+            'columnFullNames' => $cols['fullNames'],
+            'columnColors' => $cols['colors'],
+            'items' => $items,
+            'drawnKeys' => $drawnKeys,
+            'currentImageUrl' => $currentImageUrl,
+            'gameCode' => $code,
+            'joinUrl' => $joinUrl,
+            'joinUrlShort' => $joinUrlShort,
+            'showQrLobby' => !empty($callerState['showQrLobby']),
+            'showLabel' => !empty($callerState['showLabel']),
+            'waitToShowLabel' => !empty($callerState['waitToShowLabel']),
+            'players' => $players,
+            'roundSummary' => $roundSummary,
+            'overlayState' => $overlayState,
+            'pauseState' => $pauseState,
+            'autoDrawTimer' => $autoDrawTimer,
+        ];
+
+        $dir = self::ensureLiveHeartbeatDir();
+        if (!is_dir($dir)) {
+            return;
+        }
+        $target = $dir . DIRECTORY_SEPARATOR . 'display_' . $code . '.json';
+        $lockPath = $dir . DIRECTORY_SEPARATOR . 'display_' . $code . '.lock';
+        $lockFp = @fopen($lockPath, 'c+');
+        if ($lockFp === false) {
+            return;
+        }
+        try {
+            if (!@flock($lockFp, LOCK_EX)) {
+                return;
+            }
+            $doc = [
+                'code' => $code,
+                'eventSeq' => 0,
+                'stateVersion' => 0,
+                'ended' => false,
+                'state' => [],
+                'lastEvent' => null,
+            ];
+            if (is_file($target)) {
+                $rawExisting = @file_get_contents($target);
+                if (is_string($rawExisting) && $rawExisting !== '') {
+                    $decoded = json_decode($rawExisting, true);
+                    if (is_array($decoded)) {
+                        $doc = array_merge($doc, $decoded);
+                    }
+                }
+            }
+            $existingStateVersion = (int)($doc['stateVersion'] ?? ($doc['state']['stateVersion'] ?? 0));
+            if ($existingStateVersion > $newStateVersion) {
+                return;
+            }
+
+            $seq = ((int)($doc['eventSeq'] ?? 0)) + 1;
+            $cleanType = strtoupper(trim($eventType));
+            if (!in_array($cleanType, self::ALLOWED_DISPLAY_TYPES, true)) {
+                $cleanType = 'STATE_SYNC';
+            }
+            $doc['code'] = $code;
+            $doc['eventSeq'] = $seq;
+            $doc['stateVersion'] = $newStateVersion;
+            $doc['ended'] = false;
+            $doc['updatedAt'] = gmdate('c');
+            $doc['state'] = $state;
+            $doc['lastEvent'] = [
+                'seq' => $seq,
+                'type' => $cleanType,
+                'payload' => !empty($eventPayload) ? $eventPayload : $state,
+                'ts' => $nowMs,
+            ];
+
+            $encoded = json_encode($doc, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            if (is_string($encoded)) {
+                $tmp = $target . '.tmp.' . bin2hex(random_bytes(4));
+                if (@file_put_contents($tmp, $encoded, LOCK_EX) !== false) {
+                    @chmod($tmp, 0644);
+                    if (!@rename($tmp, $target)) {
+                        @unlink($tmp);
+                        @file_put_contents($target, $encoded, LOCK_EX);
+                        @chmod($target, 0644);
+                    }
+                }
+            }
+        } finally {
+            @flock($lockFp, LOCK_UN);
+            @fclose($lockFp);
+        }
+
+        // Opportunistically prune stale display_*.json files older than 24 hours (~1 in 50 calls)
+        if (random_int(1, 50) === 1) {
+            $cutoff = time() - 86400;
+            $files = @glob($dir . DIRECTORY_SEPARATOR . 'display_*.json');
+            if (is_array($files)) {
+                foreach ($files as $f) {
+                    $mt = @filemtime($f);
+                    if ($mt !== false && $mt < $cutoff) {
+                        @unlink($f);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Refreshes the display snapshot for a host's active session (e.g. after PUT /settings/display).
+     */
+    public static function writeDisplaySnapshotForHost(PDO $pdo, int $hostUserId, string $eventType = 'STATE_SYNC'): void
+    {
+        $stmt = $pdo->prepare(
+            "SELECT id FROM game_sessions WHERE host_user_id = :uid AND status = 'active' AND expires_at > UTC_TIMESTAMP() ORDER BY id DESC LIMIT 1"
+        );
+        $stmt->execute([':uid' => $hostUserId]);
+        $sid = $stmt->fetchColumn();
+        if ($sid !== false && (int)$sid > 0) {
+            self::writeDisplaySnapshot($pdo, (int)$sid, $eventType);
         }
     }
 
@@ -570,6 +1098,7 @@ final class SessionRepo
         }
         $counts = self::getSeedCounts($pdo, (int)$row['id']);
         $hasFreeSpace = self::resolveHasFreeSpace($row);
+        $callerState = self::callerStateFromRow($row);
         return [
             'id' => (int)$row['id'],
             'code' => (string)$row['code'],
@@ -586,6 +1115,9 @@ final class SessionRepo
             'playAlongEnabled' => !empty($row['play_along_enabled']),
             'autoDrawSeconds' => isset($row['auto_draw_seconds']) && $row['auto_draw_seconds'] !== null ? (int)$row['auto_draw_seconds'] : null,
             'showQrLobby' => array_key_exists('show_qr_lobby', $row) ? !empty($row['show_qr_lobby']) : true,
+            'stateVersion' => max(1, (int)($row['state_version'] ?? 1)),
+            'callerState' => $callerState,
+            'serverNowMs' => self::nowMs(),
             'seedCounts' => $counts,
             'createdAt' => $row['created_at'],
             'updatedAt' => $row['updated_at'],
@@ -689,6 +1221,10 @@ final class SessionRepo
         $supersededCodes = [];
         $pdo->beginTransaction();
         try {
+            // Serialize publish per host so concurrent requests can never leave >1 active session
+            $hostLock = $pdo->prepare('SELECT id FROM users WHERE id = :uid FOR UPDATE');
+            $hostLock->execute([':uid' => $hostUserId]);
+
             $existing = null;
             if ($requestedCode !== null) {
                 $sel = $pdo->prepare("SELECT * FROM game_sessions WHERE code = :c AND host_user_id = :uid AND status = 'active' LIMIT 1 FOR UPDATE");
@@ -762,6 +1298,7 @@ final class SessionRepo
                     $delOrphan = $pdo->prepare("DELETE FROM session_issued_seeds WHERE session_id = :sid AND round_number = :rnd AND source = 'mobile'");
                     $delOrphan->execute([':sid' => $sessionId, ':rnd' => $roundNum]);
                 }
+                $updCaller = self::callerStateFromRow($existing);
                 $upd = $pdo->prepare(
                     "UPDATE game_sessions
                      SET library_id = :lid,
@@ -771,6 +1308,8 @@ final class SessionRepo
                          card_price_cents = :price,
                          max_cards_per_player = :maxc,
                          has_free_space = :free,
+                         state_version = state_version + 1,
+                         caller_state_json = :cs,
                          status = 'active',
                          expires_at = UTC_TIMESTAMP() + INTERVAL " . self::SESSION_TTL_HOURS . " HOUR
                      WHERE id = :id"
@@ -783,15 +1322,17 @@ final class SessionRepo
                     ':price' => $priceCents,
                     ':maxc' => $maxCards,
                     ':free' => $effectiveFreeSpace ? 1 : 0,
+                    ':cs' => json_encode($updCaller, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
                     ':id' => $sessionId,
                 ]);
             } else {
                 $code = self::generateUniqueCode($pdo);
+                $initCaller = self::defaultCallerState(null, true);
                 $ins = $pdo->prepare(
                     "INSERT INTO game_sessions
-                        (code, host_user_id, library_id, started, started_at, drawn_keys_json, card_price_cents, max_cards_per_player, has_free_space, status, expires_at)
+                        (code, host_user_id, library_id, started, started_at, drawn_keys_json, card_price_cents, max_cards_per_player, has_free_space, state_version, caller_state_json, status, expires_at)
                      VALUES
-                        (:code, :uid, :lid, :st, CASE WHEN :st2 = 1 THEN UTC_TIMESTAMP() ELSE NULL END, :dk, :price, :maxc, :free, 'active', UTC_TIMESTAMP() + INTERVAL " . self::SESSION_TTL_HOURS . " HOUR)"
+                        (:code, :uid, :lid, :st, CASE WHEN :st2 = 1 THEN UTC_TIMESTAMP() ELSE NULL END, :dk, :price, :maxc, :free, 1, :cs, 'active', UTC_TIMESTAMP() + INTERVAL " . self::SESSION_TTL_HOURS . " HOUR)"
                 );
                 $ins->execute([
                     ':code' => $code,
@@ -803,6 +1344,7 @@ final class SessionRepo
                     ':price' => $priceCents,
                     ':maxc' => $maxCards,
                     ':free' => $hasFreeSpace ? 1 : 0,
+                    ':cs' => json_encode($initCaller, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
                 ]);
                 $sessionId = (int)$pdo->lastInsertId();
             }
@@ -844,15 +1386,693 @@ final class SessionRepo
             }
         }
 
+        $pubCaller = is_array($summary['callerState'] ?? null) ? $summary['callerState'] : [];
         self::writeLiveHeartbeat(
             $newCode,
             (int)$summary['drawnCount'],
             (int)$summary['minDrawsForBingo'],
             (int)$summary['roundNumber'],
             (int)$summary['cardPriceCents'],
-            'active'
+            'active',
+            !empty($pubCaller['timerPaused']) || !empty($pubCaller['pauseOverlayVisible'])
         );
+        self::writeDisplaySnapshot($pdo, $sessionId, 'STATE_SYNC');
         return $summary;
+    }
+
+    /**
+     * Host-only server-authoritative draw endpoint (POST /sessions/{code}/draw).
+     *
+     * @param array<string, mixed> $body
+     * @return array<string, mixed>
+     */
+    public static function drawNext(PDO $pdo, int $hostUserId, string $rawCode, array $body = []): array
+    {
+        $code = self::sanitizeCode($rawCode);
+        if ($code === null) {
+            Http::json(400, ['ok' => false, 'error' => 'Invalid game code.']);
+        }
+        $reason = strtolower(trim((string)($body['reason'] ?? 'manual')));
+        if ($reason !== 'auto_draw') {
+            $reason = 'manual';
+        }
+        $hasExpected = array_key_exists('expectedVersion', $body) && $body['expectedVersion'] !== null && is_numeric($body['expectedVersion']);
+        $expectedVersion = $hasExpected ? (int)$body['expectedVersion'] : null;
+        $nowMs = self::nowMs();
+
+        $expiredChanged = false;
+        $didDraw = false;
+        $didConflict = false;
+        $noopReason = null;
+        $drawnKey = null;
+        $sessionId = 0;
+        $finalRow = null;
+        $callerState = null;
+
+        $pdo->beginTransaction();
+        try {
+            $sel = $pdo->prepare(
+                "SELECT gs.*, l.name AS library_name,
+                        gs.has_free_space AS session_has_free_space,
+                        l.has_free_space AS library_has_free_space
+                 FROM game_sessions gs
+                 INNER JOIN libraries l ON l.id = gs.library_id
+                 WHERE gs.code = :c AND gs.host_user_id = :uid AND gs.status = 'active' AND gs.expires_at > UTC_TIMESTAMP()
+                 LIMIT 1 FOR UPDATE"
+            );
+            $sel->execute([':c' => $code, ':uid' => $hostUserId]);
+            $row = $sel->fetch();
+            if (!is_array($row)) {
+                $pdo->rollBack();
+                Http::json(404, ['ok' => false, 'error' => 'Active game session not found.']);
+            }
+            $sessionId = (int)$row['id'];
+            $stateVersion = max(1, (int)($row['state_version'] ?? 1));
+            $drawnKeys = self::drawnKeysFromRow($row);
+            $callerState = self::callerStateFromRow($row);
+            $expiredChanged = self::lazyExpireOverlay($callerState, $nowMs);
+
+            if ($callerState['verifyingClaimId'] !== null || $callerState['overlayState'] !== null) {
+                $noopReason = 'overlay_active';
+                if ($expiredChanged) {
+                    $stateVersion++;
+                    $row['state_version'] = $stateVersion;
+                    $pdo->prepare('UPDATE game_sessions SET state_version = :sv, caller_state_json = :cs WHERE id = :id')
+                        ->execute([
+                            ':sv' => $stateVersion,
+                            ':cs' => json_encode($callerState, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+                            ':id' => $sessionId,
+                        ]);
+                }
+                $finalRow = $row;
+                $pdo->commit();
+            } elseif ($reason === 'auto_draw') {
+                $nextAt = $callerState['timerNextAtMs'];
+                $due = !empty($callerState['timerActive'])
+                    && empty($callerState['timerPaused'])
+                    && $nextAt !== null
+                    && $nowMs >= ((int)$nextAt - 250);
+                if (!$due) {
+                    if ($expiredChanged) {
+                        $stateVersion++;
+                        $row['state_version'] = $stateVersion;
+                        $pdo->prepare('UPDATE game_sessions SET state_version = :sv, caller_state_json = :cs WHERE id = :id')
+                            ->execute([
+                                ':sv' => $stateVersion,
+                                ':cs' => json_encode($callerState, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+                                ':id' => $sessionId,
+                            ]);
+                    }
+                    $finalRow = $row;
+                    $pdo->commit();
+                } else {
+                    $canProceed = true;
+                }
+            } elseif ($expectedVersion !== null && $expectedVersion !== $stateVersion) {
+                $didConflict = true;
+                if ($expiredChanged) {
+                    $stateVersion++;
+                    $row['state_version'] = $stateVersion;
+                    $pdo->prepare('UPDATE game_sessions SET state_version = :sv, caller_state_json = :cs WHERE id = :id')
+                        ->execute([
+                            ':sv' => $stateVersion,
+                            ':cs' => json_encode($callerState, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+                            ':id' => $sessionId,
+                        ]);
+                }
+                $finalRow = $row;
+                $pdo->commit();
+            } else {
+                $canProceed = true;
+            }
+
+            if (!empty($canProceed)) {
+                $itStmt = $pdo->prepare('SELECT item_number, label FROM library_items WHERE library_id = :lid ORDER BY sort_order ASC, id ASC');
+                $itStmt->execute([':lid' => (int)$row['library_id']]);
+                $drawnSet = array_fill_keys($drawnKeys, true);
+                $remaining = [];
+                foreach ($itStmt->fetchAll() as $it) {
+                    $k = LibraryValidation::canonicalItemKey((int)$it['item_number'], (string)$it['label']);
+                    if (!isset($drawnSet[$k])) {
+                        $remaining[] = $k;
+                    }
+                }
+
+                if (empty($remaining)) {
+                    $noopReason = 'deck_empty';
+                    $wasTimerChanged = !empty($callerState['timerActive']) || !empty($callerState['timerPaused']) || $callerState['timerNextAtMs'] !== null;
+                    $callerState['timerActive'] = false;
+                    $callerState['timerPaused'] = false;
+                    $callerState['timerNextAtMs'] = null;
+                    $callerState['timerRemainingMs'] = null;
+                    if ($expiredChanged || $wasTimerChanged) {
+                        $stateVersion++;
+                        $row['state_version'] = $stateVersion;
+                        $pdo->prepare('UPDATE game_sessions SET state_version = :sv, caller_state_json = :cs WHERE id = :id')
+                            ->execute([
+                                ':sv' => $stateVersion,
+                                ':cs' => json_encode($callerState, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+                                ':id' => $sessionId,
+                            ]);
+                    }
+                    $finalRow = $row;
+                    $pdo->commit();
+                } else {
+                    $idx = random_int(0, count($remaining) - 1);
+                    $drawnKey = $remaining[$idx];
+                    $drawnKeys[] = $drawnKey;
+                    $didDraw = true;
+
+                    $callerState['roundSummary'] = null;
+                    $callerState['pauseOverlayVisible'] = false;
+                    if (count($remaining) <= 1) {
+                        $callerState['timerActive'] = false;
+                        $callerState['timerPaused'] = false;
+                        $callerState['timerNextAtMs'] = null;
+                        $callerState['timerRemainingMs'] = null;
+                    } elseif (!empty($callerState['timedDrawsEnabled'])) {
+                        $adSec = max(5, min(120, (int)($callerState['autoDrawSeconds'] ?? 15)));
+                        $callerState['timerActive'] = true;
+                        $callerState['timerPaused'] = false;
+                        $callerState['timerNextAtMs'] = $nowMs + ($adSec * 1000);
+                        $callerState['timerRemainingMs'] = null;
+                    } else {
+                        $callerState['timerActive'] = false;
+                        $callerState['timerPaused'] = false;
+                        $callerState['timerNextAtMs'] = null;
+                        $callerState['timerRemainingMs'] = null;
+                    }
+
+                    $stateVersion++;
+                    $dkJson = json_encode($drawnKeys, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+                    $csJson = json_encode($callerState, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+                    $upd = $pdo->prepare(
+                        "UPDATE game_sessions
+                         SET started = 1,
+                             started_at = COALESCE(started_at, UTC_TIMESTAMP()),
+                             drawn_keys_json = :dk,
+                             state_version = :sv,
+                             caller_state_json = :cs,
+                             expires_at = UTC_TIMESTAMP() + INTERVAL " . self::SESSION_TTL_HOURS . " HOUR
+                         WHERE id = :id"
+                    );
+                    $upd->execute([
+                        ':dk' => $dkJson,
+                        ':sv' => $stateVersion,
+                        ':cs' => $csJson,
+                        ':id' => $sessionId,
+                    ]);
+                    $row['started'] = 1;
+                    $row['drawn_keys_json'] = $dkJson;
+                    $row['state_version'] = $stateVersion;
+                    $row['caller_state_json'] = $csJson;
+                    $finalRow = $row;
+                    $pdo->commit();
+                }
+            }
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        $sessionState = self::formatAuthoritativeState($finalRow, $callerState, $nowMs);
+        if ($didDraw || $expiredChanged || $noopReason === 'deck_empty') {
+            self::writeLiveHeartbeat(
+                $code,
+                (int)$sessionState['drawnCount'],
+                (int)$sessionState['minDrawsForBingo'],
+                (int)$sessionState['roundNumber'],
+                (int)$sessionState['cardPriceCents'],
+                'active',
+                !empty($callerState['timerPaused']) || !empty($callerState['pauseOverlayVisible'])
+            );
+            self::writeDisplaySnapshot($pdo, $sessionId, $didDraw ? 'DRAW_UPDATE' : 'STATE_SYNC');
+        }
+
+        if ($didConflict) {
+            Http::json(409, [
+                'ok' => false,
+                'conflict' => true,
+                'error' => 'Session updated on another device.',
+                'serverNowMs' => $nowMs,
+                'sessionState' => $sessionState,
+            ]);
+        }
+
+        $resp = [
+            'ok' => true,
+            'noop' => !$didDraw,
+            'serverNowMs' => $nowMs,
+            'sessionState' => $sessionState,
+        ];
+        if ($noopReason !== null) {
+            $resp['reason'] = $noopReason;
+        }
+        if ($drawnKey !== null) {
+            $resp['drawnKey'] = $drawnKey;
+        }
+        return $resp;
+    }
+
+    /**
+     * Host-only server-authoritative undo endpoint (POST /sessions/{code}/undo).
+     *
+     * @param array<string, mixed> $body
+     * @return array<string, mixed>
+     */
+    public static function undoLastDraw(PDO $pdo, int $hostUserId, string $rawCode, array $body = []): array
+    {
+        $code = self::sanitizeCode($rawCode);
+        if ($code === null) {
+            Http::json(400, ['ok' => false, 'error' => 'Invalid game code.']);
+        }
+        $hasExpected = array_key_exists('expectedVersion', $body) && $body['expectedVersion'] !== null && is_numeric($body['expectedVersion']);
+        $expectedVersion = $hasExpected ? (int)$body['expectedVersion'] : null;
+        $nowMs = self::nowMs();
+
+        $didUndo = false;
+        $didConflict = false;
+        $expiredChanged = false;
+        $undoneKey = null;
+        $sessionId = 0;
+        $finalRow = null;
+        $callerState = null;
+
+        $pdo->beginTransaction();
+        try {
+            $sel = $pdo->prepare(
+                "SELECT gs.*, l.name AS library_name,
+                        gs.has_free_space AS session_has_free_space,
+                        l.has_free_space AS library_has_free_space
+                 FROM game_sessions gs
+                 INNER JOIN libraries l ON l.id = gs.library_id
+                 WHERE gs.code = :c AND gs.host_user_id = :uid AND gs.status = 'active' AND gs.expires_at > UTC_TIMESTAMP()
+                 LIMIT 1 FOR UPDATE"
+            );
+            $sel->execute([':c' => $code, ':uid' => $hostUserId]);
+            $row = $sel->fetch();
+            if (!is_array($row)) {
+                $pdo->rollBack();
+                Http::json(404, ['ok' => false, 'error' => 'Active game session not found.']);
+            }
+            $sessionId = (int)$row['id'];
+            $stateVersion = max(1, (int)($row['state_version'] ?? 1));
+            $drawnKeys = self::drawnKeysFromRow($row);
+            $callerState = self::callerStateFromRow($row);
+            $expiredChanged = self::lazyExpireOverlay($callerState, $nowMs);
+
+            if ($expectedVersion !== null && $expectedVersion !== $stateVersion) {
+                $didConflict = true;
+                if ($expiredChanged) {
+                    $stateVersion++;
+                    $row['state_version'] = $stateVersion;
+                    $pdo->prepare('UPDATE game_sessions SET state_version = :sv, caller_state_json = :cs WHERE id = :id')
+                        ->execute([
+                            ':sv' => $stateVersion,
+                            ':cs' => json_encode($callerState, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+                            ':id' => $sessionId,
+                        ]);
+                }
+                $finalRow = $row;
+                $pdo->commit();
+            } elseif (empty($drawnKeys)) {
+                if ($expiredChanged) {
+                    $stateVersion++;
+                    $row['state_version'] = $stateVersion;
+                    $pdo->prepare('UPDATE game_sessions SET state_version = :sv, caller_state_json = :cs WHERE id = :id')
+                        ->execute([
+                            ':sv' => $stateVersion,
+                            ':cs' => json_encode($callerState, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+                            ':id' => $sessionId,
+                        ]);
+                }
+                $finalRow = $row;
+                $pdo->commit();
+            } else {
+                $undoneKey = array_pop($drawnKeys);
+                $didUndo = true;
+                $started = count($drawnKeys) > 0;
+                if (!$started) {
+                    $callerState['timerActive'] = false;
+                    $callerState['timerPaused'] = false;
+                    $callerState['timerNextAtMs'] = null;
+                    $callerState['timerRemainingMs'] = null;
+                    $callerState['pauseOverlayVisible'] = false;
+                }
+                $stateVersion++;
+                $dkJson = json_encode(array_values($drawnKeys), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+                $csJson = json_encode($callerState, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+                $upd = $pdo->prepare(
+                    "UPDATE game_sessions
+                     SET started = :st,
+                         started_at = CASE WHEN :st2 = 1 THEN COALESCE(started_at, UTC_TIMESTAMP()) ELSE NULL END,
+                         drawn_keys_json = :dk,
+                         state_version = :sv,
+                         caller_state_json = :cs,
+                         expires_at = UTC_TIMESTAMP() + INTERVAL " . self::SESSION_TTL_HOURS . " HOUR
+                     WHERE id = :id"
+                );
+                $upd->execute([
+                    ':st' => $started ? 1 : 0,
+                    ':st2' => $started ? 1 : 0,
+                    ':dk' => $dkJson,
+                    ':sv' => $stateVersion,
+                    ':cs' => $csJson,
+                    ':id' => $sessionId,
+                ]);
+                $row['started'] = $started ? 1 : 0;
+                $row['drawn_keys_json'] = $dkJson;
+                $row['state_version'] = $stateVersion;
+                $row['caller_state_json'] = $csJson;
+                $finalRow = $row;
+                $pdo->commit();
+            }
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        $sessionState = self::formatAuthoritativeState($finalRow, $callerState, $nowMs);
+        if ($didUndo || $expiredChanged) {
+            self::writeLiveHeartbeat(
+                $code,
+                (int)$sessionState['drawnCount'],
+                (int)$sessionState['minDrawsForBingo'],
+                (int)$sessionState['roundNumber'],
+                (int)$sessionState['cardPriceCents'],
+                'active',
+                !empty($callerState['timerPaused']) || !empty($callerState['pauseOverlayVisible'])
+            );
+            self::writeDisplaySnapshot($pdo, $sessionId, $didUndo ? 'DRAW_UPDATE' : 'STATE_SYNC');
+        }
+
+        if ($didConflict) {
+            Http::json(409, [
+                'ok' => false,
+                'conflict' => true,
+                'error' => 'Session updated on another device.',
+                'serverNowMs' => $nowMs,
+                'sessionState' => $sessionState,
+            ]);
+        }
+
+        $resp = [
+            'ok' => true,
+            'noop' => !$didUndo,
+            'serverNowMs' => $nowMs,
+            'sessionState' => $sessionState,
+        ];
+        if ($undoneKey !== null) {
+            $resp['undoneKey'] = $undoneKey;
+        }
+        return $resp;
+    }
+
+    /**
+     * Host-only server-authoritative caller state mutation endpoint (POST /sessions/{code}/caller-state).
+     *
+     * @param array<string, mixed> $body
+     * @return array<string, mixed>
+     */
+    public static function updateCallerState(PDO $pdo, int $hostUserId, string $rawCode, array $body): array
+    {
+        $code = self::sanitizeCode($rawCode);
+        if ($code === null) {
+            Http::json(400, ['ok' => false, 'error' => 'Invalid game code.']);
+        }
+        $nowMs = self::nowMs();
+        $sessionId = 0;
+        $finalRow = null;
+        $callerState = null;
+        $changed = false;
+        $eventType = 'STATE_SYNC';
+
+        $pdo->beginTransaction();
+        try {
+            $sel = $pdo->prepare(
+                "SELECT gs.*, l.name AS library_name,
+                        gs.has_free_space AS session_has_free_space,
+                        l.has_free_space AS library_has_free_space
+                 FROM game_sessions gs
+                 INNER JOIN libraries l ON l.id = gs.library_id
+                 WHERE gs.code = :c AND gs.host_user_id = :uid AND gs.status = 'active' AND gs.expires_at > UTC_TIMESTAMP()
+                 LIMIT 1 FOR UPDATE"
+            );
+            $sel->execute([':c' => $code, ':uid' => $hostUserId]);
+            $row = $sel->fetch();
+            if (!is_array($row)) {
+                $pdo->rollBack();
+                Http::json(404, ['ok' => false, 'error' => 'Active game session not found.']);
+            }
+            $sessionId = (int)$row['id'];
+            $stateVersion = max(1, (int)($row['state_version'] ?? 1));
+            $drawnKeys = self::drawnKeysFromRow($row);
+            $drawnCount = count($drawnKeys);
+            $callerState = self::callerStateFromRow($row);
+            if (self::lazyExpireOverlay($callerState, $nowMs)) {
+                $changed = true;
+            }
+
+            $newFreeSpace = null;
+            if (array_key_exists('hasFreeSpace', $body) && $body['hasFreeSpace'] !== null) {
+                $requestedFree = (bool)$body['hasFreeSpace'];
+                $currentFree = self::resolveHasFreeSpace($row);
+                if ($requestedFree !== $currentFree) {
+                    $pCntStmt = $pdo->prepare('SELECT COUNT(*) FROM session_players WHERE session_id = :sid AND left_at IS NULL');
+                    $pCntStmt->execute([':sid' => $sessionId]);
+                    $activePlayers = (int)$pCntStmt->fetchColumn();
+                    if ($drawnCount > 0 || $activePlayers > 0) {
+                        $pdo->rollBack();
+                        Http::json(409, [
+                            'ok' => false,
+                            'error' => 'Free space setting can only be changed before any players join or numbers are drawn.',
+                        ]);
+                    }
+                    $newFreeSpace = $requestedFree ? 1 : 0;
+                    $changed = true;
+                }
+            }
+
+            if (array_key_exists('showLabel', $body)) {
+                $callerState['showLabel'] = (bool)$body['showLabel'];
+                $changed = true;
+            }
+            if (array_key_exists('waitToShowLabel', $body)) {
+                $callerState['waitToShowLabel'] = (bool)$body['waitToShowLabel'];
+                $changed = true;
+            }
+            $newShowQr = null;
+            if (array_key_exists('showQrLobby', $body)) {
+                $callerState['showQrLobby'] = (bool)$body['showQrLobby'];
+                $newShowQr = $callerState['showQrLobby'] ? 1 : 0;
+                $changed = true;
+            }
+            $newAutoDrawDb = null;
+            $updateAutoDrawDb = false;
+            if (array_key_exists('autoDrawSeconds', $body) && is_numeric($body['autoDrawSeconds'])) {
+                $adSec = max(5, min(120, (int)$body['autoDrawSeconds']));
+                $callerState['autoDrawSeconds'] = $adSec;
+                $updateAutoDrawDb = true;
+                $newAutoDrawDb = !empty($callerState['timedDrawsEnabled']) ? $adSec : null;
+                $changed = true;
+            }
+            if (array_key_exists('timedDrawsEnabled', $body)) {
+                $enabled = (bool)$body['timedDrawsEnabled'];
+                $callerState['timedDrawsEnabled'] = $enabled;
+                $adSec = max(5, min(120, (int)($callerState['autoDrawSeconds'] ?? 15)));
+                $updateAutoDrawDb = true;
+                $newAutoDrawDb = $enabled ? $adSec : null;
+                if (!$enabled) {
+                    $callerState['timerActive'] = false;
+                    $callerState['timerPaused'] = false;
+                    $callerState['timerNextAtMs'] = null;
+                    $callerState['timerRemainingMs'] = null;
+                } elseif ($drawnCount > 0 && empty($callerState['timerActive'])) {
+                    $callerState['timerActive'] = true;
+                    $callerState['timerPaused'] = false;
+                    $callerState['timerNextAtMs'] = $nowMs + ($adSec * 1000);
+                    $callerState['timerRemainingMs'] = null;
+                }
+                $changed = true;
+            }
+
+            $action = strtolower(trim((string)($body['action'] ?? '')));
+            switch ($action) {
+                case 'pause':
+                    if (!empty($callerState['timerActive']) && empty($callerState['timerPaused']) && $callerState['timerNextAtMs'] !== null) {
+                        $callerState['timerRemainingMs'] = max(1000, (int)$callerState['timerNextAtMs'] - $nowMs);
+                    }
+                    $callerState['timerPaused'] = true;
+                    $callerState['pauseOverlayVisible'] = true;
+                    $eventType = 'PAUSE_STATE';
+                    $changed = true;
+                    break;
+
+                case 'resume':
+                    $callerState['timerPaused'] = false;
+                    $callerState['pauseOverlayVisible'] = false;
+                    if (!empty($callerState['timerActive'])) {
+                        $adSec = max(5, min(120, (int)($callerState['autoDrawSeconds'] ?? 15)));
+                        $remMs = isset($callerState['timerRemainingMs']) && $callerState['timerRemainingMs'] !== null
+                            ? max(1000, (int)$callerState['timerRemainingMs'])
+                            : ($adSec * 1000);
+                        $callerState['timerNextAtMs'] = $nowMs + $remMs;
+                        $callerState['timerRemainingMs'] = null;
+                    } elseif (!empty($callerState['timedDrawsEnabled']) && $drawnCount > 0) {
+                        $adSec = max(5, min(120, (int)($callerState['autoDrawSeconds'] ?? 15)));
+                        $callerState['timerActive'] = true;
+                        $callerState['timerNextAtMs'] = $nowMs + ($adSec * 1000);
+                        $callerState['timerRemainingMs'] = null;
+                    }
+                    $eventType = 'PAUSE_STATE';
+                    $changed = true;
+                    break;
+
+                case 'dismiss_pause_overlay':
+                    $callerState['pauseOverlayVisible'] = false;
+                    $eventType = 'PAUSE_STATE';
+                    $changed = true;
+                    break;
+
+                case 'dismiss_overlay':
+                    $reqOid = isset($body['overlayId']) && is_string($body['overlayId']) ? trim($body['overlayId']) : '';
+                    $curOid = is_string($callerState['overlayId'] ?? null) ? (string)$callerState['overlayId'] : '';
+                    if ($reqOid === '' || $curOid === '' || hash_equals($curOid, $reqOid)) {
+                        $callerState['overlayState'] = null;
+                        $callerState['overlayId'] = null;
+                        $callerState['overlayExpiresAtMs'] = null;
+                        if (!empty($callerState['wasRunningBeforeOverlay'])) {
+                            $callerState['wasRunningBeforeOverlay'] = false;
+                            if (!empty($callerState['timerActive']) && !empty($callerState['timerPaused'])) {
+                                $callerState['timerPaused'] = false;
+                                $adSec = max(5, min(120, (int)($callerState['autoDrawSeconds'] ?? 15)));
+                                $remMs = isset($callerState['timerRemainingMs']) && $callerState['timerRemainingMs'] !== null
+                                    ? max(1000, (int)$callerState['timerRemainingMs'])
+                                    : ($adSec * 1000);
+                                $callerState['timerNextAtMs'] = $nowMs + $remMs;
+                                $callerState['timerRemainingMs'] = null;
+                            }
+                        }
+                        $eventType = 'CLEAR_OVERLAY';
+                        $changed = true;
+                    }
+                    break;
+
+                case 'set_overlay':
+                    $ov = is_array($body['overlayState'] ?? null) ? $body['overlayState'] : null;
+                    if ($ov === null) {
+                        $callerState['overlayState'] = null;
+                        $callerState['overlayId'] = null;
+                        $callerState['overlayExpiresAtMs'] = null;
+                        $eventType = 'CLEAR_OVERLAY';
+                    } else {
+                        $st = strtolower(trim((string)($ov['status'] ?? $ov['type'] ?? '')));
+                        if ($st === 'no_bingo') {
+                            $st = 'no-bingo';
+                        }
+                        if ($st !== '') {
+                            $ov['status'] = $st;
+                            $ov['type'] = $st;
+                        }
+                        $oid = (isset($ov['overlayId']) && is_string($ov['overlayId']) && $ov['overlayId'] !== '')
+                            ? $ov['overlayId']
+                            : bin2hex(random_bytes(8));
+                        $ov['overlayId'] = $oid;
+                        $callerState['overlayId'] = $oid;
+                        $callerState['overlayState'] = $ov;
+                        if (isset($body['overlayExpiresAtMs']) && is_numeric($body['overlayExpiresAtMs'])) {
+                            $callerState['overlayExpiresAtMs'] = (int)$body['overlayExpiresAtMs'];
+                        } elseif (isset($body['durationMs']) && is_numeric($body['durationMs']) && (int)$body['durationMs'] > 0) {
+                            $callerState['overlayExpiresAtMs'] = $nowMs + (int)$body['durationMs'];
+                        } elseif ($st === 'no-bingo') {
+                            $callerState['overlayExpiresAtMs'] = $nowMs + 4000;
+                        } else {
+                            $callerState['overlayExpiresAtMs'] = null;
+                        }
+                        $eventType = 'VERIFY_OVERLAY';
+                    }
+                    $changed = true;
+                    break;
+
+                case 'end_round_summary':
+                    $callerState['roundSummary'] = is_array($body['roundSummary'] ?? null) ? $body['roundSummary'] : [];
+                    $callerState['overlayState'] = null;
+                    $callerState['overlayId'] = null;
+                    $callerState['overlayExpiresAtMs'] = null;
+                    $callerState['verifyingClaimId'] = null;
+                    $callerState['timerActive'] = false;
+                    $callerState['timerPaused'] = false;
+                    $callerState['timerNextAtMs'] = null;
+                    $callerState['timerRemainingMs'] = null;
+                    $callerState['pauseOverlayVisible'] = false;
+                    $callerState['wasRunningBeforeOverlay'] = false;
+                    $eventType = 'ROUND_SUMMARY';
+                    $changed = true;
+                    break;
+
+                case 'clear_round_summary':
+                    $callerState['roundSummary'] = null;
+                    $eventType = 'STATE_SYNC';
+                    $changed = true;
+                    break;
+            }
+
+            if ($changed) {
+                $stateVersion++;
+                $csJson = json_encode($callerState, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+                $sets = ['state_version = :sv', 'caller_state_json = :cs'];
+                $params = [':sv' => $stateVersion, ':cs' => $csJson, ':id' => $sessionId];
+                if ($newFreeSpace !== null) {
+                    $sets[] = 'has_free_space = :hfs';
+                    $params[':hfs'] = $newFreeSpace;
+                    $row['session_has_free_space'] = $newFreeSpace;
+                }
+                if ($newShowQr !== null) {
+                    $sets[] = 'show_qr_lobby = :qr';
+                    $params[':qr'] = $newShowQr;
+                    $row['show_qr_lobby'] = $newShowQr;
+                }
+                if ($updateAutoDrawDb) {
+                    $sets[] = 'auto_draw_seconds = :ad';
+                    $params[':ad'] = $newAutoDrawDb;
+                    $row['auto_draw_seconds'] = $newAutoDrawDb;
+                }
+                $pdo->prepare('UPDATE game_sessions SET ' . implode(', ', $sets) . ' WHERE id = :id')->execute($params);
+                $row['state_version'] = $stateVersion;
+                $row['caller_state_json'] = $csJson;
+            }
+            $finalRow = $row;
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        $sessionState = self::formatAuthoritativeState($finalRow, $callerState, $nowMs);
+        if ($changed) {
+            self::writeLiveHeartbeat(
+                $code,
+                (int)$sessionState['drawnCount'],
+                (int)$sessionState['minDrawsForBingo'],
+                (int)$sessionState['roundNumber'],
+                (int)$sessionState['cardPriceCents'],
+                'active',
+                !empty($callerState['timerPaused']) || !empty($callerState['pauseOverlayVisible'])
+            );
+            self::writeDisplaySnapshot($pdo, $sessionId, $eventType);
+        }
+
+        return [
+            'ok' => true,
+            'serverNowMs' => $nowMs,
+            'sessionState' => $sessionState,
+        ];
     }
 
     /**
@@ -1374,6 +2594,8 @@ final class SessionRepo
 
             $pdo->commit();
 
+            self::writeDisplaySnapshot($pdo, $sessionId, 'STATE_SYNC');
+
             return [
                 'ok' => true,
                 'seeds' => $validSeeds,
@@ -1751,6 +2973,7 @@ final class SessionRepo
                 }
             }
         }
+        self::writeDisplaySnapshot($pdo, $sid, 'STATE_SYNC');
         return ['ok' => true];
     }
 
@@ -1943,7 +3166,7 @@ final class SessionRepo
             Http::json(400, ['ok' => false, 'error' => 'Invalid game code.']);
         }
         $stmt = $pdo->prepare(
-            "SELECT gs.*, gs.has_free_space AS session_has_free_space, l.has_free_space AS library_has_free_space
+            "SELECT gs.*, l.name AS library_name, gs.has_free_space AS session_has_free_space, l.has_free_space AS library_has_free_space
              FROM game_sessions gs
              INNER JOIN libraries l ON l.id = gs.library_id
              WHERE gs.code = :c AND gs.host_user_id = :uid AND gs.status = 'active' AND gs.expires_at > UTC_TIMESTAMP()
@@ -1956,10 +3179,56 @@ final class SessionRepo
         }
 
         $sid = (int)$sess['id'];
+        $nowMs = self::nowMs();
+        $drawnKeys = self::drawnKeysFromRow($sess);
+        $callerState = self::callerStateFromRow($sess);
+        $stateVersion = max(1, (int)($sess['state_version'] ?? 1));
+        $expiredChanged = self::lazyExpireOverlay($callerState, $nowMs);
+        if ($expiredChanged) {
+            $pdo->beginTransaction();
+            try {
+                $lk = $pdo->prepare('SELECT state_version, caller_state_json, auto_draw_seconds, show_qr_lobby FROM game_sessions WHERE id = :id FOR UPDATE');
+                $lk->execute([':id' => $sid]);
+                $lkRow = $lk->fetch();
+                if (is_array($lkRow)) {
+                    $callerState = self::callerStateFromRow($lkRow);
+                    $stateVersion = max(1, (int)($lkRow['state_version'] ?? 1));
+                    if (self::lazyExpireOverlay($callerState, $nowMs)) {
+                        $stateVersion++;
+                        $pdo->prepare('UPDATE game_sessions SET state_version = :sv, caller_state_json = :cs WHERE id = :id')
+                            ->execute([
+                                ':sv' => $stateVersion,
+                                ':cs' => json_encode($callerState, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+                                ':id' => $sid,
+                            ]);
+                    } else {
+                        $expiredChanged = false;
+                    }
+                }
+                $pdo->commit();
+            } catch (\Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $e;
+            }
+        }
         $roundNumber = max(1, (int)($sess['round_number'] ?? 1));
-        $drawnCount = self::countDrawnKeys(is_string($sess['drawn_keys_json'] ?? null) ? $sess['drawn_keys_json'] : null);
+        $drawnCount = count($drawnKeys);
         $effectiveFreeSpace = self::resolveHasFreeSpace($sess);
         $minDraws = self::minDrawsForFreeSpace($effectiveFreeSpace);
+        if ($expiredChanged) {
+            self::writeLiveHeartbeat(
+                $code,
+                $drawnCount,
+                $minDraws,
+                $roundNumber,
+                (int)($sess['card_price_cents'] ?? 0),
+                'active',
+                !empty($callerState['timerPaused']) || !empty($callerState['pauseOverlayVisible'])
+            );
+            self::writeDisplaySnapshot($pdo, $sid, 'CLEAR_OVERLAY');
+        }
 
         // Active players ordered strictly by joined_at ASC.
         // Free games ($0.00) BETWEEN rounds (not started & 0 drawn): exclude players away > 90s.
@@ -2099,14 +3368,20 @@ final class SessionRepo
 
         return [
             'ok' => true,
+            'serverNowMs' => $nowMs,
+            'stateVersion' => $stateVersion,
+            'libraryId' => (int)($sess['library_id'] ?? 0),
+            'libraryName' => (string)($sess['library_name'] ?? 'Custom Bingo'),
             'hasFreeSpace' => $effectiveFreeSpace,
             'roundNumber' => $roundNumber,
+            'drawnKeys' => $drawnKeys,
             'drawnCount' => $drawnCount,
             'minDrawsForBingo' => $minDraws,
             'started' => !empty($sess['started']) || $drawnCount > 0,
-            'showQrLobby' => array_key_exists('show_qr_lobby', $sess) ? !empty($sess['show_qr_lobby']) : true,
+            'showQrLobby' => !empty($callerState['showQrLobby']),
             'playAlongEnabled' => !empty($sess['play_along_enabled']),
             'autoDrawSeconds' => isset($sess['auto_draw_seconds']) && $sess['auto_draw_seconds'] !== null ? (int)$sess['auto_draw_seconds'] : null,
+            'callerState' => $callerState,
             'hostWonSeeds' => $hostWonSeeds,
             'players' => $players,
             'pendingClaims' => $pendingClaims,
@@ -2241,6 +3516,7 @@ final class SessionRepo
 
     /**
      * Host-only: resolves a claim in the FIFO queue ('verifying' | 'bingo' | 'no_bingo').
+     * Uses an atomic pending -> verifying lease inside FOR UPDATE to prevent double-verification.
      *
      * @param array<string, mixed> $body
      * @return array<string, mixed>
@@ -2260,137 +3536,256 @@ final class SessionRepo
             Http::json(400, ['ok' => false, 'error' => 'Valid claimId and result (verifying|bingo|no_bingo) are required.']);
         }
 
-        $sel = $pdo->prepare(
-            "SELECT gs.id, gs.round_number
-             FROM game_sessions gs
-             WHERE gs.code = :c AND gs.host_user_id = :uid AND gs.status = 'active'
-             LIMIT 1"
-        );
-        $sel->execute([':c' => $code, ':uid' => $hostUserId]);
-        $sess = $sel->fetch();
-        if (!is_array($sess)) {
-            Http::json(404, ['ok' => false, 'error' => 'Active game session not found.']);
-        }
-        $sid = (int)$sess['id'];
-
-        $cSel = $pdo->prepare('SELECT id, round_number FROM session_bingo_claims WHERE id = :cid AND session_id = :sid LIMIT 1');
-        $cSel->execute([':cid' => $claimId, ':sid' => $sid]);
-        $claim = $cSel->fetch();
-        if (!is_array($claim)) {
-            Http::json(404, ['ok' => false, 'error' => 'Claim not found for this session.']);
-        }
-
+        $nowMs = self::nowMs();
+        $alreadyClaimed = false;
         $winningCards = [];
-        if (isset($body['winningCards']) && is_array($body['winningCards'])) {
-            foreach ($body['winningCards'] as $wc) {
-                if (!is_array($wc)) {
-                    continue;
-                }
-                $wcSeed = isset($wc['seed']) ? (int)$wc['seed'] : 0;
-                if ($wcSeed <= 0) {
-                    continue;
-                }
-                $wcLines = isset($wc['linesText']) ? trim((string)$wc['linesText']) : '';
-                $wcNum = isset($wc['cardNumber']) ? max(1, (int)$wc['cardNumber']) : (isset($wc['cardIndex']) ? max(1, (int)$wc['cardIndex']) : 1);
-                $winningCards[] = [
-                    'seed' => $wcSeed,
-                    'linesText' => mb_substr($wcLines, 0, 250),
-                    'cardNumber' => $wcNum,
-                ];
-            }
-        }
+        $winningSeed = null;
+        $sid = 0;
+        $finalRow = null;
+        $callerState = null;
+        $eventType = 'VERIFY_OVERLAY';
 
-        $winningSeed = isset($body['winningSeed']) && (int)$body['winningSeed'] > 0 ? (int)$body['winningSeed'] : null;
-        $detailText = '';
-        $winningDetailJson = null;
-        if (array_key_exists('winningDetail', $body) && $body['winningDetail'] !== null) {
-            if (is_string($body['winningDetail'])) {
-                $detailText = trim($body['winningDetail']);
-                $winningDetailJson = json_encode(['text' => $detailText], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $pdo->beginTransaction();
+        try {
+            $sel = $pdo->prepare(
+                "SELECT gs.*, l.name AS library_name,
+                        gs.has_free_space AS session_has_free_space,
+                        l.has_free_space AS library_has_free_space
+                 FROM game_sessions gs
+                 INNER JOIN libraries l ON l.id = gs.library_id
+                 WHERE gs.code = :c AND gs.host_user_id = :uid AND gs.status = 'active'
+                 LIMIT 1 FOR UPDATE"
+            );
+            $sel->execute([':c' => $code, ':uid' => $hostUserId]);
+            $sess = $sel->fetch();
+            if (!is_array($sess)) {
+                $pdo->rollBack();
+                Http::json(404, ['ok' => false, 'error' => 'Active game session not found.']);
+            }
+            $sid = (int)$sess['id'];
+            $stateVersion = max(1, (int)($sess['state_version'] ?? 1));
+            $callerState = self::callerStateFromRow($sess);
+
+            $cSel = $pdo->prepare('SELECT id, round_number, display_name, status FROM session_bingo_claims WHERE id = :cid AND session_id = :sid LIMIT 1 FOR UPDATE');
+            $cSel->execute([':cid' => $claimId, ':sid' => $sid]);
+            $claim = $cSel->fetch();
+            if (!is_array($claim)) {
+                $pdo->rollBack();
+                Http::json(404, ['ok' => false, 'error' => 'Claim not found for this session.']);
+            }
+
+            $claimStatus = (string)($claim['status'] ?? '');
+            $claimName = (string)($claim['display_name'] ?? 'Player');
+
+            if ($result === 'verifying' && $claimStatus !== 'pending') {
+                $alreadyClaimed = true;
+                $finalRow = $sess;
+                $pdo->commit();
             } else {
-                $winningDetailJson = json_encode($body['winningDetail'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-                if (is_array($body['winningDetail']) && isset($body['winningDetail']['text'])) {
-                    $detailText = trim((string)$body['winningDetail']['text']);
+                if (isset($body['winningCards']) && is_array($body['winningCards'])) {
+                    foreach ($body['winningCards'] as $wc) {
+                        if (!is_array($wc)) {
+                            continue;
+                        }
+                        $wcSeed = isset($wc['seed']) ? (int)$wc['seed'] : 0;
+                        if ($wcSeed <= 0) {
+                            continue;
+                        }
+                        $wcLines = isset($wc['linesText']) ? trim((string)$wc['linesText']) : '';
+                        $wcNum = isset($wc['cardNumber']) ? max(1, (int)$wc['cardNumber']) : (isset($wc['cardIndex']) ? max(1, (int)$wc['cardIndex']) : 1);
+                        $winningCards[] = [
+                            'seed' => $wcSeed,
+                            'linesText' => mb_substr($wcLines, 0, 250),
+                            'cardNumber' => $wcNum,
+                        ];
+                    }
                 }
-            }
-        }
 
-        // Normalize fallback single winningSeed into winningCards
-        if ($result === 'bingo' && empty($winningCards) && $winningSeed !== null) {
-            $winningCards[] = [
-                'seed' => $winningSeed,
-                'linesText' => mb_substr($detailText, 0, 250),
-                'cardNumber' => 1,
-            ];
-        }
-        if (!empty($winningCards) && $winningSeed === null) {
-            $winningSeed = (int)$winningCards[0]['seed'];
-        }
-        $winningSeedsJson = !empty($winningCards)
-            ? json_encode($winningCards, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
-            : null;
-        if ($winningDetailJson === null && !empty($winningCards)) {
-            $summaryText = count($winningCards) === 1
-                ? (string)$winningCards[0]['linesText']
-                : implode(' · ', array_map(
-                    static fn (array $wc): string => 'Card ' . (int)$wc['cardNumber'] . ($wc['linesText'] !== '' ? ': ' . $wc['linesText'] : ''),
-                    $winningCards
-                ));
-            $winningDetailJson = json_encode(['text' => $summaryText], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        }
+                $winningSeed = isset($body['winningSeed']) && (int)$body['winningSeed'] > 0 ? (int)$body['winningSeed'] : null;
+                $detailText = '';
+                $winningDetailJson = null;
+                if (array_key_exists('winningDetail', $body) && $body['winningDetail'] !== null) {
+                    if (is_string($body['winningDetail'])) {
+                        $detailText = trim($body['winningDetail']);
+                        $winningDetailJson = json_encode(['text' => $detailText], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                    } else {
+                        $winningDetailJson = json_encode($body['winningDetail'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                        if (is_array($body['winningDetail']) && isset($body['winningDetail']['text'])) {
+                            $detailText = trim((string)$body['winningDetail']['text']);
+                        }
+                    }
+                }
 
-        $isTerminal = ($result === 'bingo' || $result === 'no_bingo');
-        $upd = $pdo->prepare(
-            'UPDATE session_bingo_claims
-             SET status = :st,
-                 winning_seed = COALESCE(:ws, winning_seed),
-                 winning_detail_json = COALESCE(:wd, winning_detail_json),
-                 winning_seeds_json = COALESCE(:wsj, winning_seeds_json),
-                 resolved_at = CASE WHEN :term = 1 THEN UTC_TIMESTAMP() ELSE resolved_at END
-             WHERE id = :cid'
-        );
-        $upd->execute([
-            ':st' => $result,
-            ':ws' => $winningSeed,
-            ':wd' => $winningDetailJson,
-            ':wsj' => $winningSeedsJson,
-            ':term' => $isTerminal ? 1 : 0,
-            ':cid' => $claimId,
-        ]);
+                if ($result === 'bingo' && empty($winningCards) && $winningSeed !== null) {
+                    $winningCards[] = [
+                        'seed' => $winningSeed,
+                        'linesText' => mb_substr($detailText, 0, 250),
+                        'cardNumber' => 1,
+                    ];
+                }
+                if (!empty($winningCards) && $winningSeed === null) {
+                    $winningSeed = (int)$winningCards[0]['seed'];
+                }
+                $winningSeedsJson = !empty($winningCards)
+                    ? json_encode($winningCards, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+                    : null;
+                if ($winningDetailJson === null && !empty($winningCards)) {
+                    $summaryText = count($winningCards) === 1
+                        ? (string)$winningCards[0]['linesText']
+                        : implode(' · ', array_map(
+                            static fn (array $wc): string => 'Card ' . (int)$wc['cardNumber'] . ($wc['linesText'] !== '' ? ': ' . $wc['linesText'] : ''),
+                            $winningCards
+                        ));
+                    $winningDetailJson = json_encode(['text' => $summaryText], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                }
 
-        // Mark EVERY winning seed as won in session_issued_seeds for this round
-        if ($result === 'bingo' && !empty($winningCards)) {
-            $markWon = $pdo->prepare(
-                'UPDATE session_issued_seeds
-                 SET won_at = COALESCE(won_at, UTC_TIMESTAMP()),
-                     winning_detail = :detail
-                 WHERE session_id = :sid AND round_number = :rnd AND seed = :seed'
-            );
-            foreach ($winningCards as $wc) {
-                $markWon->execute([
-                    ':detail' => mb_substr((string)$wc['linesText'], 0, 255),
-                    ':sid' => $sid,
-                    ':rnd' => (int)$claim['round_number'],
-                    ':seed' => (int)$wc['seed'],
+                $isTerminal = ($result === 'bingo' || $result === 'no_bingo');
+                $upd = $pdo->prepare(
+                    'UPDATE session_bingo_claims
+                     SET status = :st,
+                         winning_seed = COALESCE(:ws, winning_seed),
+                         winning_detail_json = COALESCE(:wd, winning_detail_json),
+                         winning_seeds_json = COALESCE(:wsj, winning_seeds_json),
+                         resolved_at = CASE WHEN :term = 1 THEN UTC_TIMESTAMP() ELSE resolved_at END
+                     WHERE id = :cid'
+                );
+                $upd->execute([
+                    ':st' => $result,
+                    ':ws' => $winningSeed,
+                    ':wd' => $winningDetailJson,
+                    ':wsj' => $winningSeedsJson,
+                    ':term' => $isTerminal ? 1 : 0,
+                    ':cid' => $claimId,
                 ]);
+
+                if ($result === 'bingo' && !empty($winningCards)) {
+                    $markWon = $pdo->prepare(
+                        'UPDATE session_issued_seeds
+                         SET won_at = COALESCE(won_at, UTC_TIMESTAMP()),
+                             winning_detail = :detail
+                         WHERE session_id = :sid AND round_number = :rnd AND seed = :seed'
+                    );
+                    foreach ($winningCards as $wc) {
+                        $markWon->execute([
+                            ':detail' => mb_substr((string)$wc['linesText'], 0, 255),
+                            ':sid' => $sid,
+                            ':rnd' => (int)$claim['round_number'],
+                            ':seed' => (int)$wc['seed'],
+                        ]);
+                    }
+                }
+
+                if (!empty($body['supersedeRemaining'])) {
+                    $sup = $pdo->prepare(
+                        "UPDATE session_bingo_claims
+                         SET status = 'superseded', resolved_at = UTC_TIMESTAMP()
+                         WHERE session_id = :sid AND round_number = :rnd AND id <> :cid AND status IN ('pending', 'verifying')"
+                    );
+                    $sup->execute([
+                        ':sid' => $sid,
+                        ':rnd' => (int)$claim['round_number'],
+                        ':cid' => $claimId,
+                    ]);
+                }
+
+                // Sync callerState overlay & timer pause
+                $overlayId = bin2hex(random_bytes(8));
+                $callerState['overlayId'] = $overlayId;
+                $callerState['roundSummary'] = null;
+
+                if ($result === 'verifying') {
+                    $callerState['verifyingClaimId'] = $claimId;
+                    if (!empty($callerState['timerActive']) && empty($callerState['timerPaused'])) {
+                        $callerState['wasRunningBeforeOverlay'] = true;
+                        $callerState['timerPaused'] = true;
+                        $callerState['timerRemainingMs'] = $callerState['timerNextAtMs'] !== null
+                            ? max(1000, (int)$callerState['timerNextAtMs'] - $nowMs)
+                            : (max(5, (int)($callerState['autoDrawSeconds'] ?? 15)) * 1000);
+                    }
+                    $callerState['overlayState'] = [
+                        'status' => 'verifying',
+                        'type' => 'verifying',
+                        'overlayId' => $overlayId,
+                        'claimId' => $claimId,
+                        'playerName' => $claimName,
+                    ];
+                    $callerState['overlayExpiresAtMs'] = null;
+                    $eventType = 'CLAIM_VERIFYING';
+                } elseif ($result === 'no_bingo') {
+                    $callerState['verifyingClaimId'] = null;
+                    $callerState['overlayState'] = [
+                        'status' => 'no-bingo',
+                        'type' => 'no-bingo',
+                        'overlayId' => $overlayId,
+                        'claimId' => $claimId,
+                        'playerName' => $claimName,
+                    ];
+                    $callerState['overlayExpiresAtMs'] = $nowMs + 4000;
+                    $eventType = 'VERIFY_OVERLAY';
+                } else {
+                    $callerState['verifyingClaimId'] = null;
+                    $detailOut = null;
+                    if ($winningDetailJson !== null) {
+                        $dDec = json_decode($winningDetailJson, true);
+                        $detailOut = is_array($dDec) ? ($dDec['text'] ?? null) : null;
+                    }
+                    $callerState['overlayState'] = [
+                        'status' => 'bingo',
+                        'type' => 'bingo',
+                        'overlayId' => $overlayId,
+                        'claimId' => $claimId,
+                        'playerName' => $claimName,
+                        'winningSeed' => $winningSeed,
+                        'winningCards' => $winningCards,
+                        'detail' => $detailOut,
+                    ];
+                    $callerState['overlayExpiresAtMs'] = null;
+                    $eventType = 'VERIFY_OVERLAY';
+                }
+
+                $stateVersion++;
+                $csJson = json_encode($callerState, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+                $pdo->prepare('UPDATE game_sessions SET state_version = :sv, caller_state_json = :cs WHERE id = :id')
+                    ->execute([':sv' => $stateVersion, ':cs' => $csJson, ':id' => $sid]);
+                $sess['state_version'] = $stateVersion;
+                $sess['caller_state_json'] = $csJson;
+                $finalRow = $sess;
+                $pdo->commit();
             }
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
         }
 
-        if (!empty($body['supersedeRemaining'])) {
-            $sup = $pdo->prepare(
-                "UPDATE session_bingo_claims
-                 SET status = 'superseded', resolved_at = UTC_TIMESTAMP()
-                 WHERE session_id = :sid AND round_number = :rnd AND id <> :cid AND status IN ('pending', 'verifying')"
+        $sessionState = self::formatAuthoritativeState($finalRow, $callerState, $nowMs);
+        if (!$alreadyClaimed) {
+            self::writeLiveHeartbeat(
+                $code,
+                (int)$sessionState['drawnCount'],
+                (int)$sessionState['minDrawsForBingo'],
+                (int)$sessionState['roundNumber'],
+                (int)$sessionState['cardPriceCents'],
+                'active',
+                !empty($callerState['timerPaused']) || !empty($callerState['pauseOverlayVisible'])
             );
-            $sup->execute([
-                ':sid' => $sid,
-                ':rnd' => (int)$claim['round_number'],
-                ':cid' => $claimId,
-            ]);
+            self::writeDisplaySnapshot($pdo, $sid, $eventType);
+        }
+
+        if ($alreadyClaimed) {
+            return [
+                'ok' => true,
+                'alreadyClaimed' => true,
+                'serverNowMs' => $nowMs,
+                'sessionState' => $sessionState,
+            ];
         }
 
         return [
             'ok' => true,
+            'serverNowMs' => $nowMs,
+            'sessionState' => $sessionState,
             'claim' => [
                 'id' => $claimId,
                 'status' => $result,
@@ -2479,6 +3874,24 @@ final class SessionRepo
                 ? ($body['autoDrawSeconds'] === null ? null : max(5, min(120, (int)$body['autoDrawSeconds'])))
                 : (isset($sess['auto_draw_seconds']) && $sess['auto_draw_seconds'] !== null ? (int)$sess['auto_draw_seconds'] : null);
 
+            $callerState = self::callerStateFromRow($sess);
+            $callerState['showQrLobby'] = (bool)$showQrLobby;
+            if ($autoDraw !== null) {
+                $callerState['autoDrawSeconds'] = $autoDraw;
+                $callerState['timedDrawsEnabled'] = true;
+            }
+            $callerState['timerActive'] = false;
+            $callerState['timerPaused'] = false;
+            $callerState['timerNextAtMs'] = null;
+            $callerState['timerRemainingMs'] = null;
+            $callerState['pauseOverlayVisible'] = false;
+            $callerState['wasRunningBeforeOverlay'] = false;
+            $callerState['verifyingClaimId'] = null;
+            $callerState['overlayId'] = null;
+            $callerState['overlayState'] = null;
+            $callerState['overlayExpiresAtMs'] = null;
+            $callerState['roundSummary'] = null;
+
             $upd = $pdo->prepare(
                 "UPDATE game_sessions
                  SET library_id = :lid,
@@ -2490,6 +3903,8 @@ final class SessionRepo
                      show_qr_lobby = :qr,
                      play_along_enabled = :pa,
                      auto_draw_seconds = :ad,
+                     state_version = state_version + 1,
+                     caller_state_json = :cs,
                      expires_at = UTC_TIMESTAMP() + INTERVAL " . self::SESSION_TTL_HOURS . " HOUR
                  WHERE id = :id"
             );
@@ -2500,6 +3915,7 @@ final class SessionRepo
                 ':qr' => $showQrLobby,
                 ':pa' => $playAlong,
                 ':ad' => $autoDraw,
+                ':cs' => json_encode($callerState, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
                 ':id' => $sid,
             ]);
 
@@ -2555,8 +3971,10 @@ final class SessionRepo
             (int)$summary['minDrawsForBingo'],
             (int)$summary['roundNumber'],
             (int)$summary['cardPriceCents'],
-            'active'
+            'active',
+            false
         );
+        self::writeDisplaySnapshot($pdo, $sid, 'STATE_SYNC');
         return $summary;
     }
 }

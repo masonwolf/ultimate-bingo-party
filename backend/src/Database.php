@@ -442,6 +442,35 @@ final class Database
     }
 
     /**
+     * Idempotently applies Migration 010 (game_sessions.state_version, caller_state_json)
+     * and ensures schema_version = '10'.
+     */
+    public static function ensureSessionSyncSchema(PDO $pdo): bool
+    {
+        $sessCols = [];
+        foreach ($pdo->query('SHOW COLUMNS FROM game_sessions')->fetchAll() as $c) {
+            if (isset($c['Field'])) {
+                $sessCols[(string)$c['Field']] = true;
+            }
+        }
+        if (!isset($sessCols['state_version'])) {
+            $pdo->exec('ALTER TABLE game_sessions ADD COLUMN state_version INT UNSIGNED NOT NULL DEFAULT 1 AFTER show_qr_lobby');
+        }
+        if (!isset($sessCols['caller_state_json'])) {
+            $pdo->exec('ALTER TABLE game_sessions ADD COLUMN caller_state_json LONGTEXT NULL AFTER state_version');
+        }
+
+        $stmt = $pdo->prepare(
+            "INSERT INTO site_settings (setting_key, setting_value, is_secret)
+             VALUES ('schema_version', '10', 0)
+             ON DUPLICATE KEY UPDATE setting_value = '10'"
+        );
+        $stmt->execute();
+
+        return true;
+    }
+
+    /**
      * Fast-path idempotent schema bootstrapper.
      * Normal requests do at most 1 tiny PK lookup on site_settings('schema_version').
      */
@@ -453,7 +482,7 @@ final class Database
 
         try {
             $ver = $pdo->query("SELECT setting_value FROM site_settings WHERE setting_key = 'schema_version' LIMIT 1")->fetchColumn();
-            if ($ver === '9') {
+            if ($ver === '10') {
                 self::$schemaEnsured = true;
                 return true;
             }
@@ -469,6 +498,7 @@ final class Database
         self::ensureFreeSpaceToggleSchema($pdo);
         self::ensureEmailTokensAndStripeOrdersSchema($pdo);
         self::ensureAuthorizedCardSellersSchema($pdo);
+        self::ensureSessionSyncSchema($pdo);
         self::$schemaEnsured = true;
         return true;
     }

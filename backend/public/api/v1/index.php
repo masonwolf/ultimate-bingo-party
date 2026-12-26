@@ -372,6 +372,7 @@ try {
             ':json' => json_encode($normalized, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
             ':id' => (int)$user['id'],
         ]);
+        SessionRepo::writeDisplaySnapshotForHost($pdo, (int)$user['id'], 'DISPLAY_SETTINGS');
         Http::json(200, ['ok' => true, 'displaySettings' => $normalized]);
     }
 
@@ -594,12 +595,32 @@ try {
     }
 
     if ($route === '/sessions/progress' && $method === 'POST') {
+        Auth::requireUser($pdo, true);
+        Http::json(409, [
+            'ok' => false,
+            'error' => 'This app version uses deprecated unversioned draw sync. Please update to the latest version.',
+        ]);
+    }
+
+    if (preg_match('#^/sessions/([A-Za-z0-9]{3,10})/draw$#', $route, $m) && $method === 'POST') {
         $user = Auth::requireUser($pdo, true);
         $body = Http::readJsonBody();
-        $code = (string)($body['code'] ?? '');
-        $drawn = is_array($body['drawnKeys'] ?? null) ? $body['drawnKeys'] : [];
-        $res = SessionRepo::updateProgress($pdo, (int)$user['id'], $code, $drawn);
-        Http::json(200, array_merge(['ok' => true], $res));
+        $res = SessionRepo::drawNext($pdo, (int)$user['id'], $m[1], $body);
+        Http::json(200, $res);
+    }
+
+    if (preg_match('#^/sessions/([A-Za-z0-9]{3,10})/undo$#', $route, $m) && $method === 'POST') {
+        $user = Auth::requireUser($pdo, true);
+        $body = Http::readJsonBody();
+        $res = SessionRepo::undoLastDraw($pdo, (int)$user['id'], $m[1], $body);
+        Http::json(200, $res);
+    }
+
+    if (preg_match('#^/sessions/([A-Za-z0-9]{3,10})/caller-state$#', $route, $m) && $method === 'POST') {
+        $user = Auth::requireUser($pdo, true);
+        $body = Http::readJsonBody();
+        $res = SessionRepo::updateCallerState($pdo, (int)$user['id'], $m[1], $body);
+        Http::json(200, $res);
     }
 
     if (preg_match('#^/sessions/([A-Za-z0-9]{3,10})/ledger$#', $route, $m) && $method === 'GET') {
@@ -638,16 +659,33 @@ try {
         $user = Auth::requireUser($pdo, true);
         $body = Http::readJsonBody();
         $session = SessionRepo::startNewRound($pdo, (int)$user['id'], $m[1], $body);
-        Http::json(200, ['ok' => true, 'session' => $session]);
+        $serverNowMs = (int)($session['serverNowMs'] ?? SessionRepo::nowMs());
+        Http::json(200, [
+            'ok' => true,
+            'serverNowMs' => $serverNowMs,
+            'session' => $session,
+            'sessionState' => [
+                'serverNowMs' => $serverNowMs,
+                'stateVersion' => (int)($session['stateVersion'] ?? 1),
+                'code' => (string)($session['code'] ?? ''),
+                'libraryId' => (int)($session['libraryId'] ?? 0),
+                'libraryName' => (string)($session['libraryName'] ?? 'Custom Bingo'),
+                'hasFreeSpace' => !empty($session['hasFreeSpace']),
+                'drawnKeys' => is_array($session['drawnKeys'] ?? null) ? $session['drawnKeys'] : [],
+                'drawnCount' => (int)($session['drawnCount'] ?? 0),
+                'roundNumber' => (int)($session['roundNumber'] ?? 1),
+                'started' => !empty($session['started']),
+                'minDrawsForBingo' => (int)($session['minDrawsForBingo'] ?? 4),
+                'cardPriceCents' => (int)($session['cardPriceCents'] ?? 0),
+                'maxCardsPerPlayer' => (int)($session['maxCardsPerPlayer'] ?? 1),
+                'callerState' => $session['callerState'] ?? SessionRepo::defaultCallerState(),
+            ],
+        ]);
     }
 
     if (preg_match('#^/sessions/([A-Za-z0-9]{3,10})/display-sync$#', $route, $m) && $method === 'POST') {
-        $user = Auth::requireUser($pdo, true);
-        $body = Http::readJsonBody();
-        $type = (string)($body['type'] ?? '');
-        $payload = is_array($body['payload'] ?? null) ? $body['payload'] : [];
-        $res = SessionRepo::pushDisplaySync($pdo, (int)$user['id'], $m[1], $type, $payload);
-        Http::json(200, $res);
+        Auth::requireUser($pdo, true);
+        Http::json(200, ['ok' => true, 'deprecated' => true]);
     }
 
     if ($route === '/sessions/end' && $method === 'POST') {

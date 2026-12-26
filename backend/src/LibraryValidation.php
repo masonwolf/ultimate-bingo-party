@@ -149,6 +149,160 @@ final class LibraryValidation
     }
 
     /**
+     * Canonical deterministic item key: "number|lowercase-trimmed-label".
+     * Exact parity with web/shared/prng.js:getItemKey() and BingoPrng.kt.
+     */
+    public static function canonicalItemKey(int $number, string $label): string
+    {
+        return $number . '|' . mb_strtolower(trim($label), 'UTF-8');
+    }
+
+    /**
+     * Deterministically sorts library items by numeric value ascending,
+     * then label lexicographically as tie-breaker.
+     * Exact parity with web/shared/prng.js:normalizeLibrary().
+     *
+     * @param array<int, array<string, mixed>> $items
+     * @return array<int, array<string, mixed>>
+     */
+    public static function sortLibraryItems(array $items): array
+    {
+        $sorted = array_values($items);
+        usort($sorted, static function (array $a, array $b): int {
+            $numA = (int)($a['number'] ?? 0);
+            $numB = (int)($b['number'] ?? 0);
+            if ($numA !== $numB) {
+                return $numA <=> $numB;
+            }
+            $lblA = (string)($a['label'] ?? '');
+            $lblB = (string)($b['label'] ?? '');
+            $cmp = strcasecmp($lblA, $lblB);
+            return $cmp !== 0 ? $cmp : strcmp($lblA, $lblB);
+        });
+        return $sorted;
+    }
+
+    /**
+     * Partitions a library into 5 columns (1..5 left to right).
+     * Exact parity with web/shared/prng.js:partitionLibraryIntoColumns():
+     * - Items with explicit `column` (1..5) are placed into that column.
+     * - Remaining "Auto" items use classic quintile split when no items are pinned
+     *   ([5, 5, 4, 5, 5] when N === 24), or water-fill shortest columns first when
+     *   some items are pinned.
+     *
+     * @param array<int, array<string, mixed>> $items
+     * @return array{
+     *   columns: array<int, array<int, array<string, mixed>>>,
+     *   columnByKey: array<string, int>,
+     *   columnByNumber: array<int, int>,
+     *   columnRanges: array<int, array{col: int, count: int, pinnedCount: int, autoCount: int, min: int|null, max: int|null}>
+     * }
+     */
+    public static function partitionLibraryIntoColumns(array $items): array
+    {
+        $sorted = self::sortLibraryItems($items);
+        $n = count($sorted);
+
+        $pinnedByCol = [[], [], [], [], []];
+        $autoItems = [];
+        $pinnedCount = 0;
+
+        for ($i = 0; $i < $n; $i++) {
+            $item = $sorted[$i];
+            $pCol = null;
+            if (array_key_exists('column', $item) && $item['column'] !== null && $item['column'] !== '') {
+                $cVal = (int)$item['column'];
+                if ($cVal >= 1 && $cVal <= 5) {
+                    $pCol = $cVal;
+                }
+            }
+            if ($pCol !== null) {
+                $pinnedByCol[$pCol - 1][] = $item;
+                $pinnedCount++;
+            } else {
+                $autoItems[] = $item;
+            }
+        }
+
+        $autoSizes = [0, 0, 0, 0, 0];
+        if ($pinnedCount === 0) {
+            if ($n === 24) {
+                $autoSizes = [5, 5, 4, 5, 5];
+            } else {
+                $base = intdiv($n, 5);
+                $rem = $n % 5;
+                for ($c = 0; $c < 5; $c++) {
+                    $autoSizes[$c] = $base + ($c < $rem ? 1 : 0);
+                }
+            }
+        } elseif (count($autoItems) > 0) {
+            $totals = [
+                count($pinnedByCol[0]),
+                count($pinnedByCol[1]),
+                count($pinnedByCol[2]),
+                count($pinnedByCol[3]),
+                count($pinnedByCol[4]),
+            ];
+            $remaining = count($autoItems);
+            while ($remaining > 0) {
+                $minIdx = 0;
+                for ($c = 1; $c < 5; $c++) {
+                    if ($totals[$c] < $totals[$minIdx]) {
+                        $minIdx = $c;
+                    }
+                }
+                $totals[$minIdx]++;
+                $autoSizes[$minIdx]++;
+                $remaining--;
+            }
+        }
+
+        $columns = [[], [], [], [], []];
+        $columnByKey = [];
+        $columnByNumber = [];
+        $columnRanges = [];
+        $offset = 0;
+
+        for ($c = 0; $c < 5; $c++) {
+            $autoSlice = array_slice($autoItems, $offset, $autoSizes[$c]);
+            $offset += $autoSizes[$c];
+            if (count($pinnedByCol[$c]) > 0 && count($autoSlice) > 0) {
+                $combined = self::sortLibraryItems(array_merge($pinnedByCol[$c], $autoSlice));
+            } elseif (count($pinnedByCol[$c]) > 0) {
+                $combined = $pinnedByCol[$c];
+            } else {
+                $combined = $autoSlice;
+            }
+
+            $columns[$c] = $combined;
+            foreach ($combined as $it) {
+                $key = self::canonicalItemKey((int)($it['number'] ?? 0), (string)($it['label'] ?? ''));
+                $columnByKey[$key] = $c + 1;
+                $num = (int)($it['number'] ?? 0);
+                if (!array_key_exists($num, $columnByNumber)) {
+                    $columnByNumber[$num] = $c + 1;
+                }
+            }
+
+            $columnRanges[] = [
+                'col' => $c + 1,
+                'count' => count($combined),
+                'pinnedCount' => count($pinnedByCol[$c]),
+                'autoCount' => count($autoSlice),
+                'min' => count($combined) > 0 ? (int)($combined[0]['number'] ?? 0) : null,
+                'max' => count($combined) > 0 ? (int)($combined[count($combined) - 1]['number'] ?? 0) : null,
+            ];
+        }
+
+        return [
+            'columns' => $columns,
+            'columnByKey' => $columnByKey,
+            'columnByNumber' => $columnByNumber,
+            'columnRanges' => $columnRanges,
+        ];
+    }
+
+    /**
      * Strips any legacy base64/uploaded templateImages from template_json (zero-upload policy).
      *
      * @param array<string, mixed>|null $raw
