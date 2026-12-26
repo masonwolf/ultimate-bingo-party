@@ -397,8 +397,8 @@ class BingoCastManager(
         sendEnvelope("VERIFY_OVERLAY", payload)
     }
 
-    fun sendRoundSummary(roundNumber: Int, winners: List<RoundWinner>) {
-        sendEnvelope("ROUND_SUMMARY", buildRoundSummaryJson(roundNumber, winners))
+    fun sendRoundSummary(roundNumber: Int, winners: List<RoundWinner>, sessionEnded: Boolean = false) {
+        sendEnvelope("ROUND_SUMMARY", buildRoundSummaryJson(roundNumber, winners, sessionEnded))
     }
 
     private fun buildPlayersJson(players: List<LobbyPlayer>) = buildJsonArray {
@@ -412,8 +412,9 @@ class BingoCastManager(
         }
     }
 
-    private fun buildRoundSummaryJson(roundNumber: Int, winners: List<RoundWinner>) = buildJsonObject {
+    private fun buildRoundSummaryJson(roundNumber: Int, winners: List<RoundWinner>, sessionEnded: Boolean = false) = buildJsonObject {
         put("roundNumber", roundNumber)
+        if (sessionEnded) put("sessionEnded", true)
         put("winners", buildJsonArray {
             winners.forEach { w ->
                 add(buildJsonObject {

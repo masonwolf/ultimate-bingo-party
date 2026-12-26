@@ -2368,6 +2368,9 @@
       }
     } catch (e) {
       if (e && (e.status === 404 || e.status === 410) && state.activeSession && state.activeSession.code === code) {
+        const endedRoundNumber = (state.roundSummary && state.roundSummary.roundNumber) || (state.activeSession && state.activeSession.roundNumber) || 1;
+        const endedWinners = (state.roundSummary && Array.isArray(state.roundSummary.winners)) ? state.roundSummary.winners.slice() : [];
+        const castConnected = Boolean(Cast && Cast.isConnected());
         stopAutoDrawTimer({ clearPause: true, resetRemaining: true });
         state.activeSession = null;
         state.stateVersion = 0;
@@ -2381,6 +2384,9 @@
         renderSessionBanners();
         syncTimedDrawsUi();
         broadcastDisplayState();
+        if (castConnected) {
+          Cast.sendMessage('ROUND_SUMMARY', { roundNumber: endedRoundNumber, winners: endedWinners, sessionEnded: true });
+        }
         toast('Game ' + code + ' has ended.', 'info');
       }
       // ignore transient network errors
@@ -2553,7 +2559,11 @@
     try {
       await Api.request('/sessions/end', { method: 'POST', body: { code: code } });
       state.hostSessions = state.hostSessions.filter((s) => s.code !== code);
-      if (state.activeSession && state.activeSession.code === code) {
+      const wasCurrent = Boolean(state.activeSession && state.activeSession.code === code);
+      const endedRoundNumber = (state.roundSummary && state.roundSummary.roundNumber) || (state.activeSession && state.activeSession.roundNumber) || 1;
+      const endedWinners = (state.roundSummary && Array.isArray(state.roundSummary.winners)) ? state.roundSummary.winners.slice() : [];
+      const castConnected = Boolean(Cast && Cast.isConnected());
+      if (wasCurrent) {
         stopAutoDrawTimer({ clearPause: true, resetRemaining: true });
         state.activeSession = null;
         state.stateVersion = 0;
@@ -2574,6 +2584,9 @@
       renderSessionBanners();
       syncTimedDrawsUi();
       broadcastDisplayState();
+      if (wasCurrent && castConnected) {
+        Cast.sendMessage('ROUND_SUMMARY', { roundNumber: endedRoundNumber, winners: endedWinners, sessionEnded: true });
+      }
       toast('Ended Game Code ' + code + '.', 'ok');
     } catch (err) {
       toast('Could not end session: ' + err.message, 'err');

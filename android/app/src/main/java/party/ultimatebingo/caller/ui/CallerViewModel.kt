@@ -1578,6 +1578,9 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
             }
             .onFailure { err ->
                 if (err is ApiException && (err.statusCode == 404 || err.statusCode == 410) && _ui.value.activeSession?.code == code) {
+                    val endedRoundNumber = _ui.value.roundNumber
+                    val endedWinners = _ui.value.roundWinners
+                    val castConnected = castManager.state.value.connected
                     stopAllSessionLoops()
                     _ui.update {
                         it.copy(
@@ -1601,7 +1604,11 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                             showQrSheet = false
                         )
                     }
-                    pushFullCastSync()
+                    if (castConnected) {
+                        castManager.sendRoundSummary(endedRoundNumber, endedWinners, sessionEnded = true)
+                    } else {
+                        pushFullCastSync()
+                    }
                     showToast("Game $code has ended.")
                 }
             }
@@ -2062,6 +2069,9 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
             runCatching { api.endSession(code) }
                 .onSuccess {
                     val wasCurrent = _ui.value.activeSession?.code == code
+                    val endedRoundNumber = _ui.value.roundNumber
+                    val endedWinners = _ui.value.roundWinners
+                    val castConnected = castManager.state.value.connected
                     if (wasCurrent) {
                         stopAllSessionLoops()
                     }
@@ -2086,7 +2096,13 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                             showQrSheet = if (wasCurrent) false else it.showQrSheet
                         )
                     }
-                    if (wasCurrent) pushFullCastSync()
+                    if (wasCurrent) {
+                        if (castConnected) {
+                            castManager.sendRoundSummary(endedRoundNumber, endedWinners, sessionEnded = true)
+                        } else {
+                            pushFullCastSync()
+                        }
+                    }
                     showToast("Ended Game Code $code.")
                 }
                 .onFailure { e -> showToast(e.message ?: "Could not end session.") }
