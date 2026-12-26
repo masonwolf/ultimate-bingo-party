@@ -500,8 +500,9 @@
             </div>
           </div>
           <div class="toolbar-group">
+            <button id="btnCallerResumeSession" class="btn btn-sm btn-primary" type="button">🔗 Join Session</button>
             <button id="btnCallerSwitchActiveGame" class="btn btn-sm btn-warn" type="button" style="display:none;">🔄 Switch Game to This Library</button>
-            <button id="btnCallerResumeSession" class="btn btn-sm btn-primary" type="button">▶ Resume Session</button>
+            <button id="btnCallerStartNewSession" class="btn btn-sm btn-danger" type="button" style="display:none;">↻ Start New Session</button>
             <button id="btnCallerEndBannerSession" class="btn btn-sm btn-danger" type="button">✕ End Session</button>
           </div>
         </div>
@@ -515,6 +516,7 @@
                 <span id="callerFreeBadge" class="user-pill">FREE Space On</span>
               </div>
 
+              <button id="btnStartNewRound" class="btn btn-draw-next" type="button" style="display:none; background:linear-gradient(135deg,#059669,#10b981);">▶ Start New Round</button>
               <button id="btnDrawNext" class="btn btn-draw-next" type="button">Draw Next</button>
 
               <div id="callerTimerActions" style="display:none; margin-top:8px;">
@@ -546,6 +548,7 @@
               <div class="toolbar-group" style="margin-top:12px;">
                 <button id="btnUndoDraw" class="btn btn-sm" type="button" disabled>↩ Undo</button>
                 <button id="btnResetGame" class="btn btn-sm btn-danger" type="button">↻ New Game / Reset</button>
+                <button id="btnEndSessionCaller" class="btn btn-sm btn-danger" type="button" style="display:none;">⏹ End Session</button>
                 <button id="btnDismissOverlay" class="btn btn-sm" type="button" style="display:none;">✕ Dismiss Display Banner</button>
               </div>
 
@@ -1008,6 +1011,6 @@
   <script src="../shared/qr.js?v=1"></script>
   <script src="../shared/sync.js?v=2"></script>
   <script src="../shared/cast-sender.js?v=2"></script>
-  <script src="studio.js?v=44"></script>
+  <script src="studio.js?v=45"></script>
 </body>
 </html>

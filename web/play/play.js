@@ -499,6 +499,7 @@
         const drawAdvanced = newDraw > liveDrawnCount;
         liveDrawnCount = newDraw;
         liveMinDraws = newMin;
+        isHostPaused = Boolean(hb.ps);
 
         if (drawAdvanced && activeClaimId === null && lastClaimedDraw >= 0 && liveDrawnCount > lastClaimedDraw) {
           setClaimStatusBanner('', '');

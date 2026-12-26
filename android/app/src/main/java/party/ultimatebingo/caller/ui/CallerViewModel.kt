@@ -4,7 +4,6 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,13 +11,18 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import party.ultimatebingo.caller.BuildConfig
 import party.ultimatebingo.caller.cast.AutoDrawTimerPayload
 import party.ultimatebingo.caller.cast.BingoCastManager
 import party.ultimatebingo.caller.cast.CastUiState
+import party.ultimatebingo.caller.core.AuthoritativeSessionStateDto
 import party.ultimatebingo.caller.core.BingoLibrary
 import party.ultimatebingo.caller.core.BingoPrng
+import party.ultimatebingo.caller.core.CallerStateDto
 import party.ultimatebingo.caller.core.CatalogPackSummary
 import party.ultimatebingo.caller.core.DisplaySettings
 import party.ultimatebingo.caller.core.GameSession
@@ -92,7 +96,15 @@ data class CallerUiState(
     val activeClaimBanner: String? = null,
     val postBingoWinner: PostBingoWinnerState? = null,
     val roundSummaryMode: Boolean = false,
-    val castDisconnectBanner: String? = null
+    val castDisconnectBanner: String? = null,
+    // Phase C: Server-authoritative multi-controller sync state
+    val stateVersion: Int = 0,
+    val clockOffsetMs: Long = 0L,
+    val drawInFlight: Boolean = false,
+    val activeOverlayId: String? = null,
+    val timerActive: Boolean = false,
+    val timerNextAtMs: Long? = null,
+    val timerRemainingMs: Long? = null
 )
 
 class CallerViewModel(application: Application) : AndroidViewModel(application) {
@@ -127,20 +139,11 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
     private var hostExitedSessionCode: String? = null
     private var pendingDeepLinkLibraryId: Int? = null
     private var hasPendingDeepLink: Boolean = false
-    private val displaySyncChannel = Channel<Pair<String, JsonObject>>(Channel.UNLIMITED)
+    private var autoDrawBackoffUntilMs: Long = 0L
 
     init {
-        castManager.onDisplayEnvelope = { type, payload ->
-            enqueueWebDisplaySync(type, payload)
-        }
-        viewModelScope.launch {
-            for ((type, payload) in displaySyncChannel) {
-                val code = _ui.value.activeSession?.code ?: continue
-                runCatching { api.pushDisplaySync(code, type, payload) }
-            }
-        }
         bootstrap()
-        // Auto-collapse flashboard on Cast connect + guard auto-draw on Cast disconnect
+        // Auto-collapse flashboard on Cast connect; do NOT pause the global server timer on Cast disconnect
         viewModelScope.launch {
             castState.collect { cs ->
                 if (cs.connected) {
@@ -152,15 +155,11 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                             )
                         }
                     }
-                } else if (wasCastConnected) {
-                    val s = _ui.value
-                    if (s.playAlongEnabled) {
-                        pauseAutoDrawInternal()
-                        _ui.update {
-                            it.copy(
-                                castDisconnectBanner = "Cast disconnected — Auto-Draw paused. Reconnect to resume."
-                            )
-                        }
+                } else if (wasCastConnected && _ui.value.screen == AppScreen.CALLER) {
+                    _ui.update {
+                        it.copy(
+                            castDisconnectBanner = "Cast disconnected. The session timer continues running for other controllers."
+                        )
                     }
                 }
                 wasCastConnected = cs.connected
@@ -404,16 +403,14 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
     // ==================== OPEN / RESUME / END GAME ====================
     fun openLibrary(library: BingoLibrary, resumeSession: GameSession? = null) {
         stopAllSessionLoops()
-        // Only resume an existing session/draws when the user explicitly taps "Resume Game"
+        // Auto-attach if an active session already exists for this library
         val matchingSession = resumeSession
+            ?: _ui.value.activeSessions.firstOrNull { it.libraryId == library.id }
         val initialDraws = matchingSession?.drawnKeys ?: emptyList()
-        if (matchingSession == null) {
-            tokenStore.saveLocalDraws(library.id, emptyList())
-        }
         val casting = castState.value.connected
         val isFree = _ui.value.displaySettings.cardPriceCents == 0 && (matchingSession?.cardPriceCents ?: 0) == 0
         val resumePlayAlong = (matchingSession?.playAlongEnabled == true) && isFree
-        val resumeAutoSec = (matchingSession?.autoDrawSeconds ?: _ui.value.autoDrawSeconds).coerceIn(5, 60)
+        val resumeAutoSec = (matchingSession?.callerState?.autoDrawSeconds ?: matchingSession?.autoDrawSeconds ?: _ui.value.autoDrawSeconds).coerceIn(5, 60)
         hostExitedSessionCode = null
 
         val matchingForLib = matchingSession?.takeIf { it.libraryId == library.id }
@@ -421,10 +418,10 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
             it.copy(
                 screen = AppScreen.CALLER,
                 selectedLibrary = library,
-                activeSession = matchingSession,
-                drawnKeys = initialDraws,
+                activeSession = matchingForLib,
+                drawnKeys = if (matchingForLib != null) initialDraws else emptyList(),
                 sessionIssuedSeeds = emptyMap(),
-                sessionSeedCounts = matchingSession?.seedCounts ?: SeedCounts(paper = library.paperSeeds.size),
+                sessionSeedCounts = matchingForLib?.seedCounts ?: SeedCounts(paper = library.paperSeeds.size),
                 sessionHasFreeSpace = if (library.items.size < 25) true else (matchingForLib?.hasFreeSpace ?: library.hasFreeSpace),
                 verifyResult = null,
                 showFlashboard = !casting,
@@ -432,16 +429,24 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                 showQrSheet = false,
                 showPaperVerifier = false,
                 lobbyPlayers = emptyList(),
-                roundNumber = matchingSession?.roundNumber ?: 1,
+                roundNumber = matchingForLib?.roundNumber ?: 1,
                 roundWinners = emptyList(),
-                showQrLobby = matchingSession?.showQrLobby ?: true,
+                showQrLobby = matchingForLib?.callerState?.showQrLobby ?: matchingForLib?.showQrLobby ?: true,
+                showCallLabel = matchingForLib?.callerState?.showLabel ?: it.showCallLabel,
+                waitToShowCallLabel = matchingForLib?.callerState?.waitToShowLabel ?: it.waitToShowCallLabel,
                 playAlongEnabled = resumePlayAlong,
-                timedDrawsEnabled = resumePlayAlong,
-                gamePaused = false,
-                pauseOverlayVisible = false,
+                timedDrawsEnabled = matchingForLib?.callerState?.timedDrawsEnabled ?: resumePlayAlong,
+                gamePaused = (matchingForLib?.callerState?.timerPaused == true) || (matchingForLib?.callerState?.pauseOverlayVisible == true),
+                pauseOverlayVisible = matchingForLib?.callerState?.pauseOverlayVisible ?: false,
                 autoDrawSeconds = resumeAutoSec,
-                autoDrawRunning = false,
+                autoDrawRunning = (matchingForLib?.callerState?.timerActive == true) && (matchingForLib.callerState.timerPaused == false),
                 autoDrawRemainingSec = resumeAutoSec,
+                stateVersion = 0, // force full hydrate from first poll
+                drawInFlight = false,
+                activeOverlayId = matchingForLib?.callerState?.overlayId,
+                timerActive = matchingForLib?.callerState?.timerActive ?: false,
+                timerNextAtMs = matchingForLib?.callerState?.timerNextAtMs,
+                timerRemainingMs = matchingForLib?.callerState?.timerRemainingMs,
                 hostPlayerToken = null,
                 hostSeeds = emptyList(),
                 hostWonSeeds = emptySet(),
@@ -450,17 +455,18 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                 isPlayAlongPlaying = false,
                 activeClaimBanner = null,
                 postBingoWinner = null,
-                roundSummaryMode = false,
+                roundSummaryMode = matchingForLib?.callerState?.roundSummary != null,
                 castDisconnectBanner = null
             )
         }
 
         pushFullCastSync()
-        if (matchingSession != null) {
-            startLedgerPolling(matchingSession.code)
-            startSessionPolling(matchingSession.code)
+        if (matchingForLib != null) {
+            startLedgerPolling(matchingForLib.code)
+            startSessionPolling(matchingForLib.code)
+            viewModelScope.launch { pollSessionOnce(matchingForLib.code) }
             if (resumePlayAlong) {
-                joinHostForPlayAlong(matchingSession.code)
+                joinHostForPlayAlong(matchingForLib.code)
             }
         }
     }
@@ -574,80 +580,218 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    // ==================== LIVE CALLER ACTIONS ====================
+    // ==================== LIVE CALLER ACTIONS (SERVER-AUTHORITATIVE) ====================
+    private fun attachedSessionForSelectedLibrary(): GameSession? {
+        val s = _ui.value
+        val sess = s.activeSession ?: return null
+        val lib = s.selectedLibrary ?: return null
+        return if (sess.libraryId == lib.id) sess else null
+    }
+
+    private fun serverNowMs(): Long = System.currentTimeMillis() + _ui.value.clockOffsetMs
+
+    private fun applyCallerStateToUi(
+        serverNowMs: Long,
+        stateVersion: Int,
+        libraryId: Int,
+        hasFreeSpace: Boolean,
+        drawnKeys: List<String>,
+        roundNumber: Int,
+        started: Boolean,
+        cs: CallerStateDto
+    ) {
+        val offset = if (serverNowMs > 0L) serverNowMs - System.currentTimeMillis() else _ui.value.clockOffsetMs
+        val nowServer = System.currentTimeMillis() + offset
+        val durationSec = cs.autoDrawSeconds.coerceIn(5, 120)
+        val remainingSec = when {
+            cs.timerActive && cs.timerPaused && cs.timerRemainingMs != null ->
+                kotlin.math.ceil(cs.timerRemainingMs / 1000.0).toInt().coerceIn(0, durationSec)
+            cs.timerActive && !cs.timerPaused && cs.timerNextAtMs != null ->
+                kotlin.math.ceil((cs.timerNextAtMs - nowServer) / 1000.0).toInt().coerceIn(0, durationSec)
+            else -> durationSec
+        }
+        val isPaused = cs.timerPaused || cs.pauseOverlayVisible
+        val isRunning = cs.timerActive && !cs.timerPaused && !cs.pauseOverlayVisible && cs.roundSummary == null && cs.overlayState == null
+        val shouldSwitchLib = libraryId > 0 && _ui.value.selectedLibrary?.id != libraryId
+
+        _ui.update { st ->
+            val nextLib = if (shouldSwitchLib) {
+                st.libraries.firstOrNull { it.id == libraryId } ?: st.selectedLibrary
+            } else {
+                st.selectedLibrary
+            }
+            st.copy(
+                clockOffsetMs = offset,
+                stateVersion = stateVersion,
+                selectedLibrary = nextLib,
+                drawnKeys = drawnKeys,
+                roundNumber = roundNumber,
+                sessionHasFreeSpace = hasFreeSpace,
+                showCallLabel = cs.showLabel,
+                waitToShowCallLabel = cs.waitToShowLabel,
+                showQrLobby = cs.showQrLobby,
+                timedDrawsEnabled = cs.timedDrawsEnabled,
+                autoDrawSeconds = durationSec,
+                gamePaused = isPaused,
+                pauseOverlayVisible = cs.pauseOverlayVisible,
+                activeOverlayId = cs.overlayId,
+                timerActive = cs.timerActive,
+                timerNextAtMs = cs.timerNextAtMs,
+                timerRemainingMs = cs.timerRemainingMs,
+                autoDrawRunning = isRunning,
+                autoDrawRemainingSec = remainingSec,
+                roundSummaryMode = cs.roundSummary != null,
+                verifyResult = if (cs.overlayState == null) null else st.verifyResult,
+                activeSession = st.activeSession?.copy(
+                    libraryId = if (libraryId > 0) libraryId else st.activeSession.libraryId,
+                    hasFreeSpace = hasFreeSpace,
+                    drawnKeys = drawnKeys,
+                    drawnCount = drawnKeys.size,
+                    roundNumber = roundNumber,
+                    started = started,
+                    stateVersion = stateVersion,
+                    showQrLobby = cs.showQrLobby,
+                    autoDrawSeconds = durationSec,
+                    callerState = cs
+                )
+            )
+        }
+
+        if (shouldSwitchLib && _ui.value.libraries.none { it.id == libraryId }) {
+            viewModelScope.launch {
+                runCatching { api.listLibraries() }.onSuccess { libs ->
+                    val found = libs.firstOrNull { it.id == libraryId }
+                    _ui.update { st ->
+                        st.copy(
+                            libraries = libs,
+                            selectedLibrary = found ?: st.selectedLibrary
+                        )
+                    }
+                    pushFullCastSync()
+                }
+            }
+        }
+
+        if (cs.timerActive && !cs.timerPaused && cs.timerNextAtMs != null && cs.roundSummary == null && cs.overlayState == null) {
+            ensureServerTimerTickerRunning()
+        } else {
+            autoDrawJob?.cancel()
+            autoDrawJob = null
+        }
+
+        pushFullCastSync()
+    }
+
+    private fun applyAuthoritativeState(state: AuthoritativeSessionStateDto) {
+        applyCallerStateToUi(
+            serverNowMs = state.serverNowMs,
+            stateVersion = state.stateVersion,
+            libraryId = state.libraryId,
+            hasFreeSpace = state.hasFreeSpace,
+            drawnKeys = state.drawnKeys,
+            roundNumber = state.roundNumber,
+            started = state.started,
+            cs = state.callerState
+        )
+    }
+
+    private fun ensureServerTimerTickerRunning() {
+        if (autoDrawJob?.isActive == true) return
+        autoDrawJob = viewModelScope.launch {
+            while (isActive) {
+                delay(250L)
+                val st = _ui.value
+                val sess = attachedSessionForSelectedLibrary() ?: break
+                if (!st.timerActive || st.gamePaused || st.activeClaimBanner != null || st.postBingoWinner != null || st.roundSummaryMode) {
+                    continue
+                }
+                val nextAt = st.timerNextAtMs ?: continue
+                val nowServer = System.currentTimeMillis() + st.clockOffsetMs
+                val remMs = nextAt - nowServer
+                val remSec = kotlin.math.ceil(remMs / 1000.0).toInt().coerceIn(0, st.autoDrawSeconds.coerceIn(5, 120))
+                if (remSec != st.autoDrawRemainingSec) {
+                    _ui.update { it.copy(autoDrawRemainingSec = remSec) }
+                }
+                if (remMs <= 0L && !st.drawInFlight && System.currentTimeMillis() >= autoDrawBackoffUntilMs) {
+                    _ui.update { it.copy(drawInFlight = true) }
+                    val res = runCatching { api.drawNext(sess.code, expectedVersion = null, reason = "auto_draw") }
+                    _ui.update { it.copy(drawInFlight = false) }
+                    res.onSuccess { resp ->
+                        resp.sessionState?.let { applyAuthoritativeState(it) }
+                        if (resp.noop) {
+                            autoDrawBackoffUntilMs = System.currentTimeMillis() + 1000L
+                            if (resp.reason == "deck_empty") {
+                                showToast("All labels have been drawn!")
+                            }
+                        }
+                    }.onFailure {
+                        autoDrawBackoffUntilMs = System.currentTimeMillis() + 1000L
+                    }
+                }
+            }
+        }
+    }
+
     fun drawNext(): Boolean {
-        val lib = _ui.value.selectedLibrary ?: return false
-        val next = BingoPrng.drawRandomUnselected(lib.items, _ui.value.drawnKeys.toSet())
-        if (next == null) {
-            pauseAutoDrawInternal()
-            showToast("All labels have been drawn!")
+        val sess = attachedSessionForSelectedLibrary()
+        if (sess == null) {
+            showToast("Start a round first to draw.")
             return false
         }
-        val updated = _ui.value.drawnKeys + BingoPrng.getItemKey(next)
-        applyDrawList(lib, updated)
+        val s = _ui.value
+        if (s.drawInFlight) return false
+        _ui.update { it.copy(drawInFlight = true) }
+        viewModelScope.launch {
+            runCatching { api.drawNext(sess.code, expectedVersion = s.stateVersion.takeIf { it > 0 }, reason = "manual") }
+                .onSuccess { resp ->
+                    _ui.update { it.copy(drawInFlight = false) }
+                    resp.sessionState?.let { applyAuthoritativeState(it) }
+                    if (resp.conflict) {
+                        showToast("Synced latest draw from another controller.")
+                    } else if (resp.noop && resp.reason == "deck_empty") {
+                        showToast("All labels have been drawn!")
+                    }
+                }
+                .onFailure { e ->
+                    _ui.update { it.copy(drawInFlight = false) }
+                    showToast(e.message ?: "Could not draw next item.")
+                }
+        }
         return true
     }
 
     fun undoDraw() {
-        val lib = _ui.value.selectedLibrary ?: return
-        if (_ui.value.drawnKeys.isEmpty()) return
-        val updated = _ui.value.drawnKeys.dropLast(1)
-        applyDrawList(lib, updated)
+        val sess = attachedSessionForSelectedLibrary()
+        if (sess == null) {
+            showToast("Start a round first.")
+            return
+        }
+        if (_ui.value.drawnKeys.isEmpty() || _ui.value.drawInFlight) return
+        val expected = _ui.value.stateVersion.takeIf { it > 0 }
+        _ui.update { it.copy(drawInFlight = true) }
+        viewModelScope.launch {
+            runCatching { api.undoLastDraw(sess.code, expectedVersion = expected) }
+                .onSuccess { resp ->
+                    _ui.update { it.copy(drawInFlight = false) }
+                    resp.sessionState?.let { applyAuthoritativeState(it) }
+                    if (resp.conflict) {
+                        showToast("Synced latest state from another controller.")
+                    }
+                }
+                .onFailure { e ->
+                    _ui.update { it.copy(drawInFlight = false) }
+                    showToast(e.message ?: "Could not undo draw.")
+                }
+        }
     }
 
     fun resetGame() {
-        val lib = _ui.value.selectedLibrary ?: return
-        pauseAutoDrawInternal()
-        autoDrawWasRunningBeforeClaim = false
-        _ui.update {
-            it.copy(
-                postBingoWinner = null,
-                activeClaimBanner = null,
-                roundSummaryMode = false,
-                gamePaused = false,
-                pauseOverlayVisible = false,
-                hostWonSeeds = emptySet(),
-                hostDaubedKeysBySeed = emptyMap(),
-                hostLastClaimedDraw = -1,
-                isPlayAlongPlaying = false
-            )
+        val sess = attachedSessionForSelectedLibrary()
+        if (sess == null) {
+            showToast("Start a round first.")
+            return
         }
-        applyDrawList(lib, emptyList())
-        showToast("Started a fresh round.")
-    }
-
-    private fun applyDrawList(lib: BingoLibrary, updatedKeys: List<String>) {
-        tokenStore.saveLocalDraws(lib.id, updatedKeys)
-        val sess = _ui.value.activeSession
-        _ui.update {
-            it.copy(
-                drawnKeys = updatedKeys,
-                verifyResult = null,
-                gamePaused = false,
-                pauseOverlayVisible = false,
-                activeSession = sess?.copy(
-                    drawnKeys = updatedKeys,
-                    drawnCount = updatedKeys.size,
-                    started = updatedKeys.isNotEmpty()
-                )
-            )
-        }
-        castManager.sendDrawUpdate(
-            library = lib,
-            drawnKeys = updatedKeys,
-            gameCode = sess?.code,
-            showQrLobby = _ui.value.showQrLobby,
-            players = _ui.value.lobbyPlayers,
-            autoDrawTimer = currentAutoDrawTimerPayload(),
-            showLabel = _ui.value.showCallLabel,
-            waitToShowLabel = _ui.value.waitToShowCallLabel
-        )
-
-        if (sess != null) {
-            viewModelScope.launch {
-                runCatching { api.updateSessionProgress(sess.code, updatedKeys) }
-            }
-        }
+        startNewRoundSameLibrary()
     }
 
     // ==================== SETTINGS: PRICING & PLAY-ALONG ====================
@@ -784,6 +928,11 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setTimedDrawsEnabled(enabled: Boolean) {
+        val sess = attachedSessionForSelectedLibrary()
+        if (enabled && sess == null) {
+            showToast("Start a round first to use Timed Draws.")
+            return
+        }
         if (enabled) {
             _ui.update {
                 it.copy(
@@ -798,17 +947,45 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
             }
             pauseAutoDrawInternal()
             autoDrawWasRunningBeforeClaim = false
-            _ui.update {
-                it.copy(
-                    timedDrawsEnabled = false
-                )
+            _ui.update { it.copy(timedDrawsEnabled = false) }
+        }
+        if (sess != null) {
+            viewModelScope.launch {
+                runCatching {
+                    api.updateCallerState(
+                        sess.code,
+                        buildJsonObject {
+                            put("timedDrawsEnabled", enabled)
+                            put("autoDrawSeconds", _ui.value.autoDrawSeconds)
+                        }
+                    )
+                }.onSuccess { resp ->
+                    resp.sessionState?.let { applyAuthoritativeState(it) }
+                }
             }
         }
     }
 
     fun toggleHostPause() {
+        val sess = attachedSessionForSelectedLibrary()
         val s = _ui.value
-        if (!s.gamePaused) {
+        val nextPaused = !s.gamePaused
+        if (sess != null) {
+            viewModelScope.launch {
+                runCatching {
+                    api.updateCallerState(
+                        sess.code,
+                        buildJsonObject {
+                            put("action", if (nextPaused) "pause" else "resume")
+                        }
+                    )
+                }.onSuccess { resp ->
+                    resp.sessionState?.let { applyAuthoritativeState(it) }
+                }
+            }
+            return
+        }
+        if (nextPaused) {
             autoDrawJob?.cancel()
             autoDrawJob = null
             autoDrawWasRunningBeforeClaim = false
@@ -825,37 +1002,32 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                 autoDrawTimer = currentAutoDrawTimerPayload()
             )
         } else {
-            _ui.update {
-                it.copy(
-                    gamePaused = false,
-                    pauseOverlayVisible = false
-                )
-            }
-            val now = _ui.value
-            val canResumeTimer = (now.timedDrawsEnabled || now.playAlongEnabled) &&
-                now.drawnKeys.isNotEmpty() &&
-                !now.roundSummaryMode &&
-                now.activeClaimBanner == null &&
-                now.postBingoWinner == null
-            if (canResumeTimer) {
-                startAutoDrawLoop(clearPauseOverlay = true)
-            } else {
-                castManager.sendPauseState(
-                    paused = false,
-                    showOverlay = false,
-                    autoDrawTimer = currentAutoDrawTimerPayload()
-                )
-            }
+            _ui.update { it.copy(gamePaused = false, pauseOverlayVisible = false) }
+            castManager.sendPauseState(
+                paused = false,
+                showOverlay = false,
+                autoDrawTimer = currentAutoDrawTimerPayload()
+            )
         }
     }
 
     fun dismissPauseOverlay() {
         if (!_ui.value.gamePaused) return
-        _ui.update {
-            it.copy(
-                pauseOverlayVisible = false
-            )
+        val sess = attachedSessionForSelectedLibrary()
+        if (sess != null) {
+            viewModelScope.launch {
+                runCatching {
+                    api.updateCallerState(
+                        sess.code,
+                        buildJsonObject { put("action", "dismiss_pause_overlay") }
+                    )
+                }.onSuccess { resp ->
+                    resp.sessionState?.let { applyAuthoritativeState(it) }
+                }
+            }
+            return
         }
+        _ui.update { it.copy(pauseOverlayVisible = false) }
         castManager.sendPauseState(
             paused = true,
             showOverlay = false,
@@ -908,8 +1080,17 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                 autoDrawRemainingSec = if (it.autoDrawRunning) it.autoDrawRemainingSec.coerceAtMost(clamped) else clamped
             )
         }
-        _ui.value.activeSession?.let { sess ->
-            syncSessionFlagsToServer(sess.code, autoDraw = clamped)
+        attachedSessionForSelectedLibrary()?.let { sess ->
+            viewModelScope.launch {
+                runCatching {
+                    api.updateCallerState(
+                        sess.code,
+                        buildJsonObject { put("autoDrawSeconds", clamped) }
+                    )
+                }.onSuccess { resp ->
+                    resp.sessionState?.let { applyAuthoritativeState(it) }
+                }
+            }
         }
     }
 
@@ -927,7 +1108,19 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setShowQrLobby(show: Boolean) {
         _ui.update { it.copy(showQrLobby = show) }
-        if (_ui.value.drawnKeys.isEmpty()) {
+        val sess = attachedSessionForSelectedLibrary()
+        if (sess != null) {
+            viewModelScope.launch {
+                runCatching {
+                    api.updateCallerState(
+                        sess.code,
+                        buildJsonObject { put("showQrLobby", show) }
+                    )
+                }.onSuccess { resp ->
+                    resp.sessionState?.let { applyAuthoritativeState(it) }
+                }
+            }
+        } else if (_ui.value.drawnKeys.isEmpty()) {
             pushFullCastSync()
         }
     }
@@ -935,13 +1128,41 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
     fun setShowCallLabel(show: Boolean) {
         tokenStore.saveShowCallLabel(show)
         _ui.update { it.copy(showCallLabel = show) }
-        pushFullCastSync()
+        val sess = attachedSessionForSelectedLibrary()
+        if (sess != null) {
+            viewModelScope.launch {
+                runCatching {
+                    api.updateCallerState(
+                        sess.code,
+                        buildJsonObject { put("showLabel", show) }
+                    )
+                }.onSuccess { resp ->
+                    resp.sessionState?.let { applyAuthoritativeState(it) }
+                }
+            }
+        } else {
+            pushFullCastSync()
+        }
     }
 
     fun setWaitToShowCallLabel(wait: Boolean) {
         tokenStore.saveWaitToShowCallLabel(wait)
         _ui.update { it.copy(waitToShowCallLabel = wait) }
-        pushFullCastSync()
+        val sess = attachedSessionForSelectedLibrary()
+        if (sess != null) {
+            viewModelScope.launch {
+                runCatching {
+                    api.updateCallerState(
+                        sess.code,
+                        buildJsonObject { put("waitToShowLabel", wait) }
+                    )
+                }.onSuccess { resp ->
+                    resp.sessionState?.let { applyAuthoritativeState(it) }
+                }
+            }
+        } else {
+            pushFullCastSync()
+        }
     }
 
     private fun syncSessionFlagsToServer(
@@ -996,6 +1217,11 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
     fun toggleAutoDrawPlayPause() {
         val s = _ui.value
         val lib = s.selectedLibrary ?: return
+        val currentSess = attachedSessionForSelectedLibrary()
+        if (currentSess == null) {
+            showToast("Start a round first to use Timed Draws.")
+            return
+        }
 
         // Standalone Timed Draws mode (works on free & paid games, with or without Cast)
         if (s.timedDrawsEnabled && !s.playAlongEnabled) {
@@ -1024,88 +1250,34 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
 
-        val currentSess = s.activeSession
-        if (currentSess == null) {
-            val needed = if (s.sessionHasFreeSpace) 24 else 25
-            if (lib.items.size < needed) {
-                showToast("Library needs at least $needed items to start Play-Along.")
-                return
-            }
-            viewModelScope.launch {
-                _ui.update { it.copy(busy = true) }
+        viewModelScope.launch {
+            // Ensure host is joined BEFORE draw #1 marks the session started
+            if (_ui.value.hostPlayerToken == null || _ui.value.hostSeeds.isEmpty()) {
                 runCatching {
-                    api.publishSession(
-                        libraryId = lib.id,
-                        code = null,
-                        oldCode = null,
-                        forceNewCode = false,
-                        cardPriceCents = 0,
-                        maxCardsPerPlayer = s.displaySettings.maxCardsPerPlayer,
-                        drawnKeys = s.drawnKeys,
-                        showQrLobby = s.showQrLobby,
-                        playAlongEnabled = true,
-                        autoDrawSeconds = s.autoDrawSeconds,
-                        hasFreeSpace = s.sessionHasFreeSpace
+                    api.hostJoinSession(
+                        currentSess.code,
+                        displayName = _ui.value.hostPlayerName.trim().ifBlank { "Host" },
+                        playerToken = _ui.value.hostPlayerToken
                     )
-                }.onSuccess { sess ->
-                    // Join host BEFORE drawing card #1 so session isn't marked started yet
-                    val hostRes = runCatching {
-                        api.hostJoinSession(
-                            sess.code,
-                            displayName = _ui.value.hostPlayerName.trim().ifBlank { "Host" }
-                        )
-                    }.getOrNull()
+                }.onSuccess { res ->
                     _ui.update {
-                        it.copy(
-                            busy = false,
-                            activeSession = sess,
-                            playAlongEnabled = true,
-                            isPlayAlongPlaying = true,
-                            roundNumber = sess.roundNumber,
-                            sessionSeedCounts = sess.seedCounts,
-                            hostPlayerToken = hostRes?.playerToken ?: it.hostPlayerToken,
-                            hostSeeds = hostRes?.seeds ?: it.hostSeeds,
-                            hostWonSeeds = it.hostWonSeeds + (hostRes?.wonSeeds?.toSet() ?: emptySet())
+                        if (it.activeSession?.code != currentSess.code) it
+                        else it.copy(
+                            hostPlayerToken = res.playerToken,
+                            hostSeeds = res.seeds,
+                            hostWonSeeds = it.hostWonSeeds + res.wonSeeds.toSet()
                         )
                     }
-                    startLedgerPolling(sess.code)
-                    startSessionPolling(sess.code)
-                    startAutoDrawLoop(sendAtomicStateSync = true)
-                }.onFailure { e ->
-                    _ui.update { it.copy(busy = false) }
-                    showToast(e.message ?: "Could not publish Game Code.")
                 }
             }
-        } else {
-            viewModelScope.launch {
-                // Ensure host is joined BEFORE draw #1 marks the session started
-                if (_ui.value.hostPlayerToken == null || _ui.value.hostSeeds.isEmpty()) {
-                    runCatching {
-                        api.hostJoinSession(
-                            currentSess.code,
-                            displayName = _ui.value.hostPlayerName.trim().ifBlank { "Host" },
-                            playerToken = _ui.value.hostPlayerToken
-                        )
-                    }.onSuccess { res ->
-                        _ui.update {
-                            if (it.activeSession?.code != currentSess.code) it
-                            else it.copy(
-                                hostPlayerToken = res.playerToken,
-                                hostSeeds = res.seeds,
-                                hostWonSeeds = it.hostWonSeeds + res.wonSeeds.toSet()
-                            )
-                        }
-                    }
-                }
-                _ui.update {
-                    it.copy(
-                        isPlayAlongPlaying = true,
-                        gamePaused = false,
-                        pauseOverlayVisible = false
-                    )
-                }
-                startAutoDrawLoop(sendAtomicStateSync = true)
+            _ui.update {
+                it.copy(
+                    isPlayAlongPlaying = true,
+                    gamePaused = false,
+                    pauseOverlayVisible = false
+                )
             }
+            startAutoDrawLoop(sendAtomicStateSync = true)
         }
     }
 
@@ -1183,97 +1355,38 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun startAutoDrawLoop(sendAtomicStateSync: Boolean = false, clearPauseOverlay: Boolean = false) {
-        autoDrawJob?.cancel()
-        val interval = _ui.value.autoDrawSeconds.coerceIn(5, 60)
+        val sess = attachedSessionForSelectedLibrary() ?: run {
+            showToast("Start a round first.")
+            return
+        }
         val isFreshStart = _ui.value.drawnKeys.isEmpty()
-        val initialRemaining = if (isFreshStart || _ui.value.autoDrawRemainingSec <= 0) {
-            interval
-        } else {
-            _ui.value.autoDrawRemainingSec.coerceIn(1, interval)
-        }
-        _ui.update {
-            it.copy(
-                autoDrawRunning = true,
-                gamePaused = false,
-                pauseOverlayVisible = false,
-                autoDrawRemainingSec = initialRemaining,
-                castDisconnectBanner = null
-            )
-        }
-
-        // On a fresh round (0 drawn), reveal card #1 immediately in ONE atomic Cast message
-        // (no back-to-back STATE_SYNC + DRAW_UPDATE + AUTO_DRAW_TIMER burst that Cast can drop)
         if (isFreshStart) {
-            val lib = _ui.value.selectedLibrary
-            if (lib == null) {
-                pauseAutoDrawInternal()
-                return
-            }
-            val first = BingoPrng.drawRandomUnselected(lib.items, emptySet())
-            if (first == null) {
-                pauseAutoDrawInternal()
-                showToast("All labels have been drawn!")
-                return
-            }
-            val updatedKeys = listOf(BingoPrng.getItemKey(first))
-            tokenStore.saveLocalDraws(lib.id, updatedKeys)
-            val sess = _ui.value.activeSession
-            _ui.update {
-                it.copy(
-                    drawnKeys = updatedKeys,
-                    verifyResult = null,
-                    autoDrawRemainingSec = interval,
-                    activeSession = sess?.copy(
-                        drawnKeys = updatedKeys,
-                        drawnCount = updatedKeys.size,
-                        started = true
+            viewModelScope.launch {
+                runCatching {
+                    api.updateCallerState(
+                        sess.code,
+                        buildJsonObject {
+                            put("timedDrawsEnabled", true)
+                            put("autoDrawSeconds", _ui.value.autoDrawSeconds.coerceIn(5, 60))
+                        }
                     )
-                )
-            }
-            // Send ONE atomic STATE_SYNC with items + card #1 + full running timer!
-            pushFullCastSync()
-            if (sess != null) {
-                viewModelScope.launch {
-                    runCatching { api.updateSessionProgress(sess.code, updatedKeys) }
+                }.onSuccess { resp ->
+                    resp.sessionState?.let { applyAuthoritativeState(it) }
+                    drawNext()
                 }
             }
-        } else if (sendAtomicStateSync) {
-            pushFullCastSync()
-        } else if (clearPauseOverlay) {
-            castManager.sendPauseState(
-                paused = false,
-                showOverlay = false,
-                autoDrawTimer = currentAutoDrawTimerPayload()
-            )
         } else {
-            val activeRem = _ui.value.autoDrawRemainingSec.coerceIn(1, interval)
-            castManager.sendAutoDrawTimer(
-                active = true,
-                paused = false,
-                durationSec = interval,
-                remainingSec = activeRem
-            )
-        }
-
-        autoDrawJob = viewModelScope.launch {
-            while (isActive) {
-                delay(1000L)
-                val st = _ui.value
-                if (!st.autoDrawRunning || st.gamePaused || st.activeClaimBanner != null || st.postBingoWinner != null || st.roundSummaryMode) {
-                    continue
-                }
-                val nextRem = st.autoDrawRemainingSec - 1
-                if (nextRem <= 0) {
-                    val resetInterval = _ui.value.autoDrawSeconds.coerceIn(5, 60)
-                    _ui.update { it.copy(autoDrawRemainingSec = resetInterval) }
-                    // drawNext() -> applyDrawList() sends ONE atomic DRAW_UPDATE containing the new card + reset timer
-                    val drew = drawNext()
-                    if (!drew) {
-                        pauseAutoDrawInternal()
-                        break
-                    }
-                } else {
-                    _ui.update { it.copy(autoDrawRemainingSec = nextRem) }
+            viewModelScope.launch {
+                runCatching {
+                    api.updateCallerState(
+                        sess.code,
+                        buildJsonObject {
+                            put("timedDrawsEnabled", true)
+                            put("action", "resume")
+                        }
+                    )
+                }.onSuccess { resp ->
+                    resp.sessionState?.let { applyAuthoritativeState(it) }
                 }
             }
         }
@@ -1377,6 +1490,7 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                     prev.hostSeeds.isEmpty() &&
                     prev.displaySettings.cardPriceCents == 0 &&
                     !prev.roundSummaryMode
+                val versionAdvanced = poll.stateVersion > prev.stateVersion
                 _ui.update {
                     if (it.activeSession?.code != code) it
                     else it.copy(
@@ -1385,15 +1499,25 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                         roundWinners = poll.roundWinners,
                         hostWonSeeds = if (syncedHostWon.isNotEmpty()) it.hostWonSeeds + syncedHostWon else it.hostWonSeeds,
                         playAlongEnabled = if (shouldRestoreHostSeat) true else it.playAlongEnabled,
-                        timedDrawsEnabled = if (shouldRestoreHostSeat) true else it.timedDrawsEnabled,
                         hostPlayerName = if (shouldRestoreHostSeat && it.hostPlayerName.isBlank()) hostLobbyPlayer!!.displayName else it.hostPlayerName
                     )
                 }
+                if (versionAdvanced) {
+                    applyCallerStateToUi(
+                        serverNowMs = poll.serverNowMs,
+                        stateVersion = poll.stateVersion,
+                        libraryId = poll.libraryId,
+                        hasFreeSpace = poll.hasFreeSpace,
+                        drawnKeys = poll.drawnKeys,
+                        roundNumber = poll.roundNumber,
+                        started = poll.started,
+                        cs = poll.callerState
+                    )
+                } else if (playersChanged && _ui.value.drawnKeys.isEmpty()) {
+                    pushFullCastSync()
+                }
                 if (shouldRestoreHostSeat) {
                     joinHostForPlayAlong(code)
-                }
-                if (playersChanged && _ui.value.drawnKeys.isEmpty()) {
-                    pushFullCastSync()
                 }
                 if (poll.pendingClaims.isNotEmpty() && claimQueueJob?.isActive != true && _ui.value.postBingoWinner == null) {
                     startClaimVerificationQueue(code, poll.pendingClaims)
@@ -1450,8 +1574,15 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                     if (_ui.value.activeSession?.code != code) break
                     val lib = _ui.value.selectedLibrary ?: break
 
+                    // Acquire atomic server-side verification lease before running the 3s animation
+                    val leaseResp = runCatching { api.resolveClaim(code, claim.id, result = "verifying") }.getOrNull()
+                    if (leaseResp?.alreadyClaimed == true) {
+                        leaseResp.sessionState?.let { applyAuthoritativeState(it) }
+                        continue
+                    }
+                    leaseResp?.sessionState?.let { applyAuthoritativeState(it) }
+
                     _ui.update { it.copy(activeClaimBanner = "${claim.displayName} — Verifying...") }
-                    runCatching { api.resolveClaim(code, claim.id, result = "verifying") }
                     castManager.sendClaimVerifying(claim.id, claim.displayName, durationMs = 3000L)
 
                     delay(3000L)
@@ -1588,21 +1719,25 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
 
     // ==================== POST-BINGO & CHAMPION TROPHY FLOW ====================
     fun keepPlayingAfterBingo() {
+        val overlayId = _ui.value.activeOverlayId
         castManager.sendVerifyOverlay(null)
-        _ui.update { it.copy(postBingoWinner = null, activeClaimBanner = null) }
-        val activeCode = _ui.value.activeSession?.code
+        _ui.update { it.copy(postBingoWinner = null, activeClaimBanner = null, activeOverlayId = null) }
+        val activeCode = attachedSessionForSelectedLibrary()?.code
         if (activeCode != null) {
-            viewModelScope.launch { pollSessionOnce(activeCode) }
-        }
-        if ((autoDrawWasRunningBeforeClaim || _ui.value.isPlayAlongPlaying || _ui.value.timedDrawsEnabled) &&
-            (_ui.value.timedDrawsEnabled || _ui.value.playAlongEnabled) &&
-            !_ui.value.gamePaused &&
-            !_ui.value.roundSummaryMode
-        ) {
-            autoDrawWasRunningBeforeClaim = false
-            startAutoDrawLoop()
-        } else {
-            autoDrawWasRunningBeforeClaim = false
+            viewModelScope.launch {
+                runCatching {
+                    api.updateCallerState(
+                        activeCode,
+                        buildJsonObject {
+                            put("action", "dismiss_overlay")
+                            if (!overlayId.isNullOrBlank()) put("overlayId", overlayId)
+                        }
+                    )
+                }.onSuccess { resp ->
+                    resp.sessionState?.let { applyAuthoritativeState(it) }
+                }
+                pollSessionOnce(activeCode)
+            }
         }
     }
 
@@ -1623,6 +1758,33 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
             )
         }
         castManager.sendRoundSummary(s.roundNumber, s.roundWinners)
+        attachedSessionForSelectedLibrary()?.let { sess ->
+            viewModelScope.launch {
+                runCatching {
+                    api.updateCallerState(
+                        sess.code,
+                        buildJsonObject {
+                            put("action", "end_round_summary")
+                            put("roundSummary", buildJsonObject {
+                                put("roundNumber", s.roundNumber)
+                                put("winners", buildJsonArray {
+                                    s.roundWinners.forEach { w ->
+                                        add(buildJsonObject {
+                                            put("playerName", w.displayName)
+                                            put("displayName", w.displayName)
+                                            if (w.winningSeed != null) put("winningSeed", w.winningSeed)
+                                            if (w.linesText.isNotBlank()) put("linesText", w.linesText)
+                                        })
+                                    }
+                                })
+                            })
+                        }
+                    )
+                }.onSuccess { resp ->
+                    resp.sessionState?.let { applyAuthoritativeState(it) }
+                }
+            }
+        }
     }
 
     fun startNewRoundSameLibrary() {
@@ -1693,27 +1855,18 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         _ui.update { it.copy(sessionHasFreeSpace = enabled) }
-        val sess = s.activeSession
-        if (sess != null && sess.libraryId == lib.id) {
-            val ds = s.displaySettings
+        val sess = attachedSessionForSelectedLibrary()
+        if (sess != null) {
             viewModelScope.launch {
                 runCatching {
-                    api.publishSession(
-                        libraryId = lib.id,
-                        code = sess.code,
-                        oldCode = null,
-                        forceNewCode = false,
-                        cardPriceCents = ds.cardPriceCents,
-                        maxCardsPerPlayer = ds.maxCardsPerPlayer,
-                        drawnKeys = emptyList(),
-                        showQrLobby = s.showQrLobby,
-                        playAlongEnabled = s.playAlongEnabled,
-                        autoDrawSeconds = s.autoDrawSeconds,
-                        hasFreeSpace = enabled
+                    api.updateCallerState(
+                        sess.code,
+                        buildJsonObject { put("hasFreeSpace", enabled) }
                     )
-                }.onSuccess { updated ->
-                    _ui.update { if (it.activeSession?.code == sess.code) it.copy(activeSession = updated, sessionHasFreeSpace = updated.hasFreeSpace) else it }
-                    pushFullCastSync()
+                }.onSuccess { resp ->
+                    resp.sessionState?.let { applyAuthoritativeState(it) }
+                }.onFailure { e ->
+                    showToast(e.message ?: "Could not update free space setting.")
                 }
             }
         } else {
@@ -1749,8 +1902,37 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun dismissVerification() {
-        _ui.update { it.copy(verifyResult = null) }
+        val overlayId = _ui.value.activeOverlayId
+        _ui.update { it.copy(verifyResult = null, activeOverlayId = null) }
         castManager.sendVerifyOverlay(null)
+        attachedSessionForSelectedLibrary()?.let { sess ->
+            viewModelScope.launch {
+                runCatching {
+                    api.updateCallerState(
+                        sess.code,
+                        buildJsonObject {
+                            put("action", "dismiss_overlay")
+                            if (!overlayId.isNullOrBlank()) put("overlayId", overlayId)
+                        }
+                    )
+                }.onSuccess { resp ->
+                    resp.sessionState?.let { applyAuthoritativeState(it) }
+                }
+            }
+        }
+    }
+
+    fun startNewSessionEndingOther(oldCode: String) {
+        viewModelScope.launch {
+            runCatching { api.endSession(oldCode) }
+            _ui.update { it.copy(activeSessions = it.activeSessions.filterNot { s -> s.code == oldCode }) }
+            publishGameCode(forceNewCode = false)
+        }
+    }
+
+    fun endActiveSession() {
+        val code = _ui.value.activeSession?.code ?: return
+        endSession(code)
     }
 
     // ==================== PHONE GAME CODE & QR ====================
@@ -1790,7 +1972,9 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                     it.copy(
                         busy = false,
                         activeSession = session,
+                        activeSessions = listOf(session) + it.activeSessions.filterNot { s -> s.code == session.code },
                         roundNumber = session.roundNumber,
+                        stateVersion = 0, // force immediate hydrate from poll
                         drawnKeys = if (forceNewCode) emptyList() else it.drawnKeys,
                         verifyResult = if (forceNewCode) null else it.verifyResult,
                         lobbyPlayers = if (forceNewCode) emptyList() else it.lobbyPlayers,
@@ -1811,6 +1995,7 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                 if (playAlong && (forceNewCode || _ui.value.hostPlayerToken == null)) {
                     joinHostForPlayAlong(session.code)
                 }
+                pollSessionOnce(session.code)
                 showToast(if (forceNewCode) "New Game Code: ${session.code}" else "Published Game Code: ${session.code}")
             }.onFailure { e ->
                 _ui.update { it.copy(busy = false) }
@@ -1936,15 +2121,9 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun enqueueWebDisplaySync(type: String, payload: JsonObject) {
-        if (_ui.value.activeSession?.code == null) return
-        displaySyncChannel.trySend(type to payload)
-    }
-
     override fun onCleared() {
         super.onCleared()
         stopAllSessionLoops()
-        displaySyncChannel.close()
         castManager.destroy()
     }
 }

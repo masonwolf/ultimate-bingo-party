@@ -85,6 +85,12 @@
     lastGeneratedSeeds: [],
     hostSessions: [],
     activeSession: null,
+    stateVersion: 0,
+    clockOffsetMs: 0,
+    drawInFlight: false,
+    callerState: null,
+    autoDrawCooldownUntilMs: 0,
+    autoDrawSecondsDebounceTimer: null,
     sessionIssuedSeeds: {},
     sessionSeedCounts: { paper: 0, mobile: 0, total: 0 },
     sessionHasFreeSpace: true,
@@ -470,13 +476,15 @@
     if (msg.type === 'REQUEST_STATE') {
       broadcastDisplayState();
     } else if (msg.type === 'CMD_DRAW_NEXT') {
-      handleDrawNext();
+      if (isAttachedToActiveLibrary() && !state.isPaused) {
+        handleDrawNext();
+      }
     } else if (msg.type === 'CMD_RESET_GAME') {
-      handleResetGame(true);
+      if (isAttachedToActiveLibrary() && !state.isPaused) {
+        handleResetGame(true);
+      }
     } else if (msg.type === 'CMD_DISMISS_OVERLAY') {
-      state.overlayState = null;
-      $('btnDismissOverlay').style.display = 'none';
-      broadcastDisplayState();
+      dismissOverlayAndResumeTimer();
     } else if ((msg.type === 'CMD_VERIFY_CARD' || msg.type === 'CMD_VERIFY_SEED') && msg.payload) {
       const res = runCardVerification(msg.payload.seed, true, { triggerOverlay: true });
       sync.send('VERIFY_RESULT', res);
@@ -671,6 +679,15 @@
 
   let autoDrawIntervalId = null;
 
+  function isAttachedToActiveLibrary() {
+    const lib = getActiveLib();
+    return Boolean(state.activeSession && lib && Number(state.activeSession.libraryId) === Number(lib.id));
+  }
+
+  function serverNowMs() {
+    return Date.now() + (Number(state.clockOffsetMs) || 0);
+  }
+
   function getAutoDrawIntervalSec() {
     const v = parseInt(state.autoDrawSeconds, 10);
     if (!Number.isFinite(v)) return 15;
@@ -686,7 +703,7 @@
   function getCurrentTimerRemainingMs() {
     const intervalMs = getAutoDrawIntervalSec() * 1000;
     if (state.autoDrawRunning && !state.isPaused && state.autoDrawNextAtMs > 0) {
-      return Math.max(0, state.autoDrawNextAtMs - Date.now());
+      return Math.max(0, state.autoDrawNextAtMs - serverNowMs());
     }
     const rem = Number(state.timerRemainingMs);
     if (!Number.isFinite(rem) || rem < 0) return intervalMs;
@@ -743,6 +760,40 @@
     }
   }
 
+  function ensureAutoDrawTickLoop() {
+    if (!state.autoDrawRunning || state.isPaused || state.overlayState || !state.timedDrawsEnabled) {
+      clearAutoDrawTick();
+      return;
+    }
+    if (autoDrawIntervalId !== null) return;
+    autoDrawIntervalId = setInterval(() => {
+      if (!state.autoDrawRunning || state.isPaused || state.overlayState || !state.timedDrawsEnabled) {
+        clearAutoDrawTick();
+        return;
+      }
+      if (!isAttachedToActiveLibrary()) {
+        clearAutoDrawTick();
+        return;
+      }
+      const leftMs = Math.max(0, state.autoDrawNextAtMs - serverNowMs());
+      state.timerRemainingMs = leftMs;
+      if (leftMs <= 0) {
+        if (state.drawInFlight || Date.now() < (state.autoDrawCooldownUntilMs || 0)) {
+          return;
+        }
+        if (getCurrentRemainingItemsCount() <= 0) {
+          stopAutoDrawTimer({ clearPause: false, resetRemaining: true });
+          syncTimedDrawsUi();
+          broadcastDisplayState();
+          return;
+        }
+        handleDrawNext({ fromTimer: true });
+        return;
+      }
+      syncTimedDrawsUi();
+    }, 200);
+  }
+
   function startAutoDrawTimer(opts) {
     const o = opts || {};
     if (!state.timedDrawsEnabled) return;
@@ -758,34 +809,21 @@
     }
     clearAutoDrawTick();
     const intervalMs = getAutoDrawIntervalSec() * 1000;
-    if (o.resetFull || !Number.isFinite(state.timerRemainingMs) || state.timerRemainingMs <= 0) {
-      state.timerRemainingMs = intervalMs;
+    if (o.nextAtMs && Number(o.nextAtMs) > 0) {
+      state.autoDrawNextAtMs = Number(o.nextAtMs);
+      state.timerRemainingMs = Math.max(0, state.autoDrawNextAtMs - serverNowMs());
     } else {
-      state.timerRemainingMs = Math.min(intervalMs, state.timerRemainingMs);
+      if (o.resetFull || !Number.isFinite(state.timerRemainingMs) || state.timerRemainingMs <= 0) {
+        state.timerRemainingMs = intervalMs;
+      } else {
+        state.timerRemainingMs = Math.min(intervalMs, state.timerRemainingMs);
+      }
+      state.autoDrawNextAtMs = serverNowMs() + state.timerRemainingMs;
     }
     state.autoDrawRunning = true;
     state.isPaused = false;
     state.pauseOverlayVisible = false;
-    state.autoDrawNextAtMs = Date.now() + state.timerRemainingMs;
-
-    autoDrawIntervalId = setInterval(() => {
-      if (!state.autoDrawRunning || state.isPaused || state.overlayState || !state.timedDrawsEnabled) {
-        return;
-      }
-      const leftMs = Math.max(0, state.autoDrawNextAtMs - Date.now());
-      state.timerRemainingMs = leftMs;
-      if (leftMs <= 0) {
-        if (getCurrentRemainingItemsCount() <= 0) {
-          stopAutoDrawTimer({ clearPause: false, resetRemaining: true });
-          syncTimedDrawsUi();
-          broadcastDisplayState();
-          return;
-        }
-        handleDrawNext({ fromTimer: true });
-        return;
-      }
-      syncTimedDrawsUi();
-    }, 200);
+    ensureAutoDrawTickLoop();
 
     syncTimedDrawsUi();
     if (!o.skipBroadcast) {
@@ -793,38 +831,167 @@
     }
   }
 
-  function pauseHostGame() {
-    if (state.drawnKeys.length === 0) return;
-    if (!state.isPaused) {
-      state.timerRemainingMs = getCurrentTimerRemainingMs();
-      clearAutoDrawTick();
-      state.autoDrawRunning = false;
-      state.autoDrawNextAtMs = 0;
-      state.isPaused = true;
-      state.pauseOverlayVisible = true;
-      state.autoDrawWasRunningBeforeOverlay = false;
-      syncTimedDrawsUi();
+  async function ensureLibraryCached(libraryId) {
+    const id = Number(libraryId);
+    if (!id) return null;
+    const existing = state.libraries.find((l) => Number(l.id) === id);
+    if (existing) return existing;
+    try {
+      const res = await Api.request('/libraries/' + encodeURIComponent(id));
+      if (res && res.library) {
+        state.libraries.push(res.library);
+        return res.library;
+      }
+    } catch (err) {
+      toast('Could not load library #' + id + ': ' + (err.message || err), 'err');
+    }
+    return null;
+  }
+
+  async function postCallerState(patch) {
+    if (!isAttachedToActiveLibrary()) return null;
+    const code = state.activeSession.code;
+    try {
+      const res = await Api.request('/sessions/' + encodeURIComponent(code) + '/caller-state', {
+        method: 'POST',
+        body: patch
+      });
+      if (res && typeof res.serverNowMs === 'number') {
+        state.clockOffsetMs = res.serverNowMs - Date.now();
+      }
+      if (res && res.sessionState) {
+        await applyAuthoritativeSessionState(res.sessionState, { skipCastSync: false });
+      }
+      return res;
+    } catch (err) {
+      toast('Could not sync caller setting: ' + (err.message || err), 'err');
+      return null;
+    }
+  }
+
+  async function applyAuthoritativeSessionState(ss, opts) {
+    const o = opts || {};
+    if (!ss || typeof ss !== 'object') return;
+
+    if (typeof ss.serverNowMs === 'number' && Number.isFinite(ss.serverNowMs)) {
+      state.clockOffsetMs = ss.serverNowMs - Date.now();
+    }
+    if (typeof ss.stateVersion === 'number' && ss.stateVersion > 0) {
+      state.stateVersion = ss.stateVersion;
+    }
+
+    let libChanged = false;
+    if (ss.libraryId && Number(ss.libraryId) !== Number(state.activeLibId)) {
+      const fetched = await ensureLibraryCached(ss.libraryId);
+      if (fetched) {
+        state.activeLibId = Number(ss.libraryId);
+        libChanged = true;
+      }
+    }
+
+    if (state.activeSession) {
+      state.activeSession = Object.assign({}, state.activeSession, {
+        libraryId: ss.libraryId || state.activeSession.libraryId,
+        libraryName: ss.libraryName || state.activeSession.libraryName,
+        hasFreeSpace: typeof ss.hasFreeSpace === 'boolean' ? ss.hasFreeSpace : state.activeSession.hasFreeSpace,
+        drawnKeys: Array.isArray(ss.drawnKeys) ? ss.drawnKeys.slice() : state.activeSession.drawnKeys,
+        drawnCount: typeof ss.drawnCount === 'number' ? ss.drawnCount : (Array.isArray(ss.drawnKeys) ? ss.drawnKeys.length : state.activeSession.drawnCount),
+        roundNumber: typeof ss.roundNumber === 'number' ? ss.roundNumber : state.activeSession.roundNumber,
+        started: typeof ss.started === 'boolean' ? ss.started : state.activeSession.started,
+        stateVersion: typeof ss.stateVersion === 'number' ? ss.stateVersion : state.activeSession.stateVersion
+      });
+    }
+
+    if (typeof ss.hasFreeSpace === 'boolean') {
+      state.sessionHasFreeSpace = ss.hasFreeSpace;
+    }
+    if (Array.isArray(ss.drawnKeys)) {
+      state.drawnKeys = ss.drawnKeys.slice();
+    }
+
+    const cs = ss.callerState;
+    if (cs && typeof cs === 'object') {
+      state.callerState = cs;
+      if (typeof cs.showLabel === 'boolean') {
+        state.showLabel = cs.showLabel;
+        try { localStorage.setItem('bingo_show_call_label', String(state.showLabel)); } catch (e) {}
+      }
+      if (typeof cs.waitToShowLabel === 'boolean') {
+        state.waitToShowLabel = cs.waitToShowLabel;
+        try { localStorage.setItem('bingo_wait_show_call_label', String(state.waitToShowLabel)); } catch (e) {}
+      }
+      if (typeof cs.showQrLobby === 'boolean') {
+        state.showQrLobby = cs.showQrLobby;
+        const qrChk = $('chkCallerShowQr');
+        if (qrChk) qrChk.checked = cs.showQrLobby;
+      }
+      if (typeof cs.timedDrawsEnabled === 'boolean') {
+        state.timedDrawsEnabled = cs.timedDrawsEnabled;
+        try { localStorage.setItem('bingo_timed_draws_enabled', String(state.timedDrawsEnabled)); } catch (e) {}
+      }
+      if (typeof cs.autoDrawSeconds === 'number' && Number.isFinite(cs.autoDrawSeconds)) {
+        state.autoDrawSeconds = Math.max(5, Math.min(60, Math.round(cs.autoDrawSeconds)));
+        try { localStorage.setItem('bingo_auto_draw_seconds', String(state.autoDrawSeconds)); } catch (e) {}
+      }
+
+      if (cs.overlayState && typeof cs.overlayState === 'object') {
+        const st = String(cs.overlayState.status || cs.overlayState.type || '').toLowerCase();
+        state.overlayState = Object.assign({}, cs.overlayState, {
+          type: st,
+          status: st,
+          overlayId: cs.overlayId || cs.overlayState.overlayId || null
+        });
+      } else {
+        state.overlayState = null;
+      }
+
+      state.isPaused = Boolean(cs.timerPaused || cs.pauseOverlayVisible);
+      state.pauseOverlayVisible = Boolean(cs.pauseOverlayVisible);
+      state.autoDrawWasRunningBeforeOverlay = Boolean(cs.wasRunningBeforeOverlay);
+
+      const serverTimerRunning = Boolean(cs.timerActive && !cs.timerPaused && !state.overlayState && cs.timerNextAtMs);
+      if (serverTimerRunning) {
+        state.autoDrawRunning = true;
+        state.autoDrawNextAtMs = Number(cs.timerNextAtMs);
+        state.timerRemainingMs = Math.max(0, state.autoDrawNextAtMs - serverNowMs());
+        ensureAutoDrawTickLoop();
+      } else {
+        clearAutoDrawTick();
+        state.autoDrawRunning = false;
+        state.autoDrawNextAtMs = 0;
+        if (typeof cs.timerRemainingMs === 'number' && Number.isFinite(cs.timerRemainingMs)) {
+          state.timerRemainingMs = Math.max(0, cs.timerRemainingMs);
+        } else if (!cs.timerActive) {
+          state.timerRemainingMs = getAutoDrawIntervalSec() * 1000;
+        }
+      }
+    }
+
+    saveLocalStudioState();
+    if (libChanged) {
+      renderLibraryTab();
+      syncDesignerControls();
+    }
+    syncLabelRevealControls();
+    renderCallerTab();
+    if (!o.skipCastSync) {
       broadcastDisplayState();
     }
   }
 
-  function resumeHostGame() {
-    if (!state.isPaused && state.autoDrawRunning) return;
-    state.isPaused = false;
-    state.pauseOverlayVisible = false;
-    if (state.timedDrawsEnabled && getCurrentRemainingItemsCount() > 0 && !state.overlayState) {
-      startAutoDrawTimer({ resetFull: state.timerRemainingMs <= 0 });
-    } else {
-      syncTimedDrawsUi();
-      broadcastDisplayState();
-    }
+  async function pauseHostGame() {
+    if (!isAttachedToActiveLibrary() || state.drawnKeys.length === 0) return;
+    await postCallerState({ action: 'pause' });
   }
 
-  function dismissPauseOverlay() {
-    if (!state.isPaused) return;
-    state.pauseOverlayVisible = false;
-    syncTimedDrawsUi();
-    broadcastDisplayState();
+  async function resumeHostGame() {
+    if (!isAttachedToActiveLibrary()) return;
+    await postCallerState({ action: 'resume' });
+  }
+
+  async function dismissPauseOverlay() {
+    if (!isAttachedToActiveLibrary() || !state.isPaused) return;
+    await postCallerState({ action: 'dismiss_pause_overlay' });
   }
 
   function syncTimedDrawsUi() {
@@ -839,15 +1006,27 @@
     const statusEl = $('callerTimerStatus');
     const btnDismissPause = $('btnDismissPauseOverlay');
     const btnDraw = $('btnDrawNext');
+    const btnStartRound = $('btnStartNewRound');
+    const btnEndCaller = $('btnEndSessionCaller');
+    const btnUndo = $('btnUndoDraw');
+    const btnReset = $('btnResetGame');
 
+    const attached = isAttachedToActiveLibrary();
     const intervalSec = getAutoDrawIntervalSec();
     const enabled = Boolean(state.timedDrawsEnabled);
     const remaining = getCurrentRemainingItemsCount();
     const drawnCount = state.drawnKeys.length;
     const total = remaining + drawnCount;
+    const isVerifying = Boolean(state.overlayState && state.overlayState.type === 'verifying');
 
-    if (chk) chk.checked = enabled;
-    if (cfg) cfg.style.display = enabled ? 'block' : 'none';
+    if (btnStartRound) btnStartRound.style.display = attached ? 'none' : 'inline-flex';
+    if (btnEndCaller) btnEndCaller.style.display = attached ? 'inline-flex' : 'none';
+
+    if (chk) {
+      chk.checked = enabled;
+      chk.disabled = !attached;
+    }
+    if (cfg) cfg.style.display = (enabled && attached) ? 'block' : 'none';
     if (lbl) {
       lbl.style.display = enabled ? 'inline' : 'none';
       lbl.textContent = intervalSec + 's';
@@ -860,8 +1039,20 @@
       });
     }
 
+    if (btnUndo) btnUndo.disabled = !attached || drawnCount === 0 || state.drawInFlight;
+    if (btnReset) btnReset.disabled = !attached;
+
     if (btnDraw) {
-      if (state.isPaused) {
+      if (!attached) {
+        btnDraw.disabled = true;
+        btnDraw.textContent = 'Start Round to Draw';
+      } else if (state.drawInFlight) {
+        btnDraw.disabled = true;
+        btnDraw.textContent = 'Drawing…';
+      } else if (isVerifying) {
+        btnDraw.disabled = true;
+        btnDraw.textContent = 'Verifying Bingo…';
+      } else if (state.isPaused) {
         btnDraw.disabled = true;
         btnDraw.textContent = 'Game Paused';
       } else if (remaining === 0 && total > 0) {
@@ -873,14 +1064,14 @@
       }
     }
 
-    const showActions = drawnCount > 0 && (enabled || state.isPaused);
+    const showActions = attached && drawnCount > 0 && (enabled || state.isPaused);
     if (actionsWrap) actionsWrap.style.display = showActions ? 'block' : 'none';
     if (btnPause) {
       const showResume = state.isPaused || (enabled && !state.autoDrawRunning);
       btnPause.textContent = (remaining === 0 && !state.isPaused)
         ? 'All Drawn'
         : (showResume ? '▶ Resume' : '⏸ Pause');
-      btnPause.disabled = remaining === 0 && !state.isPaused;
+      btnPause.disabled = !attached || (remaining === 0 && !state.isPaused);
       btnPause.className = 'btn btn-sm btn-full ' + (showResume ? 'btn-success' : 'btn-warn');
     }
     if (statusEl) {
@@ -904,7 +1095,7 @@
       }
     }
     if (btnDismissPause) {
-      btnDismissPause.style.display = (state.isPaused && state.pauseOverlayVisible) ? 'inline-flex' : 'none';
+      btnDismissPause.style.display = (attached && state.isPaused && state.pauseOverlayVisible) ? 'inline-flex' : 'none';
     }
   }
 
@@ -1561,9 +1752,6 @@
     $('statDrawn').textContent = String(drawnCount);
     $('statRemaining').textContent = String(remaining);
     $('statTotal').textContent = String(total);
-    $('btnDrawNext').disabled = remaining === 0 || state.isPaused;
-    $('btnDrawNext').textContent = state.isPaused ? 'Game Paused' : (remaining === 0 && total > 0 ? 'All Labels Drawn' : 'Draw Next');
-    $('btnUndoDraw').disabled = drawnCount === 0;
     $('btnDismissOverlay').style.display = state.overlayState ? 'inline-flex' : 'none';
     syncTimedDrawsUi();
 
@@ -1832,15 +2020,19 @@
       $('callerResumeMeta').textContent =
         bannerSess.drawnCount + ' drawn · ' + mCnt + ' phone card' + (mCnt === 1 ? '' : 's') +
         ' · ' + (bannerSess.started ? 'In Progress' : 'Open for Joins');
-      $('btnCallerResumeSession').textContent = isOtherLib ? '▶ Switch & Resume' : '▶ Resume Session';
+      $('btnCallerResumeSession').textContent = isOtherLib ? ('🔗 Join Session ' + bannerSess.code) : ('▶ Resume Session ' + bannerSess.code);
       const btnSwitchGame = $('btnCallerSwitchActiveGame');
       if (btnSwitchGame) {
         if (isOtherLib && lib) {
           btnSwitchGame.style.display = 'inline-flex';
-          btnSwitchGame.textContent = '🔄 Switch Game ' + bannerSess.code + ' to This Library (New Round)';
+          btnSwitchGame.textContent = '🔄 Switch ' + bannerSess.code + ' to This Library (New Round)';
         } else {
           btnSwitchGame.style.display = 'none';
         }
+      }
+      const btnStartNew = $('btnCallerStartNewSession');
+      if (btnStartNew) {
+        btnStartNew.style.display = isOtherLib ? 'inline-flex' : 'none';
       }
     } else {
       callerBanner.style.display = 'none';
@@ -1851,8 +2043,8 @@
     const o = Object.assign({ switchToCaller: false }, opts || {});
     if (!sessionObj) return;
     if (Number(state.activeLibId) !== Number(sessionObj.libraryId)) {
-      const exists = state.libraries.some((l) => Number(l.id) === Number(sessionObj.libraryId));
-      if (exists) {
+      const fetched = await ensureLibraryCached(sessionObj.libraryId);
+      if (fetched) {
         state.activeLibId = Number(sessionObj.libraryId);
       }
     }
@@ -1861,7 +2053,21 @@
       ? sessionObj.hasFreeSpace
       : getEffectiveSessionFreeSpace(getActiveLib());
     state.drawnKeys = Array.isArray(sessionObj.drawnKeys) ? sessionObj.drawnKeys.slice() : [];
+    state.stateVersion = typeof sessionObj.stateVersion === 'number' ? sessionObj.stateVersion : 0;
     state.sessionSeedCounts = sessionObj.seedCounts || { paper: 0, mobile: 0, total: 0 };
+
+    // Hydrate full authoritative state from server poll endpoint
+    try {
+      const poll = await Api.request('/sessions/' + encodeURIComponent(sessionObj.code) + '/poll');
+      if (poll && poll.ok) {
+        await applyAuthoritativeSessionState(poll, { skipCastSync: true });
+        if (Array.isArray(poll.players)) {
+          state.lobbyPlayers = poll.players;
+          state.lastLobbyPlayersSig = poll.players.map((p) => String(p.id || p.playerToken || p.displayName || '') + ':' + (p.isHost ? '1' : '0') + ':' + String(p.displayName || '')).join('|');
+        }
+      }
+    } catch (e) {}
+
     saveLocalStudioState();
     renderLibraryTab();
     syncDesignerControls();
@@ -1938,15 +2144,18 @@
     }
   }
 
-  function dismissOverlayAndResumeTimer() {
+  async function dismissOverlayAndResumeTimer() {
     clearAutoDismissOverlayTimer();
+    const oid = state.overlayState && state.overlayState.overlayId
+      ? state.overlayState.overlayId
+      : (state.callerState && state.callerState.overlayId ? state.callerState.overlayId : '');
+    if (isAttachedToActiveLibrary()) {
+      await postCallerState(oid ? { action: 'dismiss_overlay', overlayId: oid } : { action: 'dismiss_overlay' });
+      return;
+    }
     state.overlayState = null;
     const btn = $('btnDismissOverlay');
     if (btn) btn.style.display = 'none';
-    if (state.autoDrawWasRunningBeforeOverlay && state.timedDrawsEnabled && !state.isPaused && getCurrentRemainingItemsCount() > 0) {
-      state.autoDrawWasRunningBeforeOverlay = false;
-      startAutoDrawTimer({ resetFull: false, skipBroadcast: true });
-    }
     if (Cast && Cast.isConnected()) {
       Cast.sendMessage('VERIFY_OVERLAY', { status: 'clear' });
     }
@@ -1965,14 +2174,24 @@
     resolvingClaimIds.add(claimId);
     clearAutoDismissOverlayTimer();
 
-    // Immediately pause Timed Draws while verifying/displaying the claim
-    if (state.autoDrawRunning) {
-      state.timerRemainingMs = getCurrentTimerRemainingMs();
-      state.autoDrawWasRunningBeforeOverlay = true;
-      clearAutoDrawTick();
-      state.autoDrawRunning = false;
-      state.autoDrawNextAtMs = 0;
-      syncTimedDrawsUi();
+    // 1. Acquire atomic pending -> verifying lease on server first
+    try {
+      const leaseRes = await Api.request('/sessions/' + encodeURIComponent(code) + '/claims/resolve', {
+        method: 'POST',
+        body: { claimId: claimId, result: 'verifying' }
+      });
+      if (leaseRes && leaseRes.alreadyClaimed) {
+        if (leaseRes.sessionState) {
+          await applyAuthoritativeSessionState(leaseRes.sessionState);
+        }
+        return;
+      }
+      if (leaseRes && leaseRes.sessionState) {
+        await applyAuthoritativeSessionState(leaseRes.sessionState);
+      }
+    } catch (err) {
+      resolvingClaimIds.delete(claimId);
+      return;
     }
 
     const playerName = String(claim.displayName || 'Player').trim() || 'Player';
@@ -2043,10 +2262,13 @@
         };
 
     try {
-      await Api.request('/sessions/' + encodeURIComponent(code) + '/claims/resolve', {
+      const resolveRes = await Api.request('/sessions/' + encodeURIComponent(code) + '/claims/resolve', {
         method: 'POST',
         body: resolveBody
       });
+      if (resolveRes && resolveRes.sessionState) {
+        await applyAuthoritativeSessionState(resolveRes.sessionState);
+      }
     } catch (err) {
       toast('Could not resolve BINGO claim on server: ' + (err && err.message ? err.message : err), 'err');
     }
@@ -2057,20 +2279,6 @@
       const detailText = winningCards.length > 1
         ? linesText
         : (linesText ? ('Card #' + firstWin.seed + ' · ' + linesText) : ('Card #' + firstWin.seed));
-      state.overlayState = {
-        type: 'bingo',
-        status: 'bingo',
-        playerName: playerName,
-        seed: firstWin.seed,
-        linesText: linesText,
-        detailText: detailText,
-        winningCards: winningCards,
-        ts: Date.now()
-      };
-      const btn = $('btnDismissOverlay');
-      if (btn) btn.style.display = 'inline-flex';
-      syncTimedDrawsUi();
-      broadcastDisplayState();
       if (Cast && Cast.isConnected()) {
         Cast.sendMessage('VERIFY_OVERLAY', {
           status: 'bingo',
@@ -2085,20 +2293,6 @@
     } else {
       const firstSeed = seedsToCheck.length > 0 ? seedsToCheck[0] : null;
       const notYetDetail = 'Not a valid Bingo yet';
-      state.overlayState = {
-        type: 'no-bingo',
-        status: 'no-bingo',
-        playerName: playerName,
-        seed: firstSeed,
-        linesText: '',
-        detailText: notYetDetail,
-        winningCards: [],
-        ts: Date.now()
-      };
-      const btn = $('btnDismissOverlay');
-      if (btn) btn.style.display = 'inline-flex';
-      syncTimedDrawsUi();
-      broadcastDisplayState();
       if (Cast && Cast.isConnected()) {
         Cast.sendMessage('VERIFY_OVERLAY', {
           status: 'no-bingo',
@@ -2110,35 +2304,41 @@
         });
       }
       toast('Not yet — ' + playerName, 'warn');
-      clearAutoDismissOverlayTimer();
-      autoDismissOverlayTimerId = setTimeout(() => {
-        autoDismissOverlayTimerId = null;
-        if (state.overlayState && state.overlayState.type === 'no-bingo' && state.overlayState.playerName === playerName) {
-          dismissOverlayAndResumeTimer();
-        }
-      }, 4500);
     }
   }
 
   async function refreshActiveSessionPlayers() {
     if (lobbyPollBusy || !state.user || !state.activeSession) return;
-    const lib = getActiveLib();
-    if (!lib || Number(state.activeSession.libraryId) !== Number(lib.id)) return;
     const code = state.activeSession.code;
     lobbyPollBusy = true;
     try {
       const res = await Api.request('/sessions/' + encodeURIComponent(code) + '/poll');
       if (!state.activeSession || state.activeSession.code !== code) return;
+
+      if (typeof res.serverNowMs === 'number' && Number.isFinite(res.serverNowMs)) {
+        state.clockOffsetMs = res.serverNowMs - Date.now();
+      }
+
       const list = Array.isArray(res && res.players) ? res.players : [];
       const sig = list.map((p) => String(p.id || p.playerToken || p.displayName || '') + ':' + (p.isHost ? '1' : '0') + ':' + String(p.displayName || '')).join('|');
-      if (sig !== state.lastLobbyPlayersSig) {
+      const playersChanged = sig !== state.lastLobbyPlayersSig;
+      if (playersChanged) {
         state.lobbyPlayers = list;
         state.lastLobbyPlayersSig = sig;
+      }
+
+      const activeLib = getActiveLib();
+      const serverVer = typeof res.stateVersion === 'number' ? res.stateVersion : 0;
+      const libChanged = Boolean(res.libraryId && (!activeLib || Number(res.libraryId) !== Number(activeLib.id)));
+      if (serverVer > (state.stateVersion || 0) || libChanged) {
+        await applyAuthoritativeSessionState(res, { skipCastSync: false });
+      } else if (playersChanged) {
         broadcastDisplayState();
       }
+
       const pending = Array.isArray(res && res.pendingClaims) ? res.pendingClaims : [];
       if (pending.length > 0 && !(state.overlayState && state.overlayState.type === 'bingo')) {
-        const nextClaim = pending.find((c) => c && c.id && !resolvingClaimIds.has(Number(c.id)));
+        const nextClaim = pending.find((c) => c && c.id && c.status === 'pending' && !resolvingClaimIds.has(Number(c.id)));
         if (nextClaim) {
           await handleIncomingBingoClaim(code, nextClaim);
         }
@@ -2147,6 +2347,8 @@
       if (e && (e.status === 404 || e.status === 410) && state.activeSession && state.activeSession.code === code) {
         stopAutoDrawTimer({ clearPause: true, resetRemaining: true });
         state.activeSession = null;
+        state.stateVersion = 0;
+        state.callerState = null;
         state.hostSessions = state.hostSessions.filter((s) => s.code !== code);
         state.lobbyPlayers = [];
         state.lastLobbyPlayersSig = '';
@@ -2166,20 +2368,8 @@
 
   async function syncSessionProgress() {
     saveLocalStudioState();
-    if (!state.activeSession) return;
-    const code = state.activeSession.code;
-    const keys = state.drawnKeys.slice();
-    state.activeSession.drawnKeys = keys;
-    state.activeSession.drawnCount = keys.length;
-    state.activeSession.started = keys.length > 0;
     renderPhoneCardsPanel();
     renderSessionBanners();
-    try {
-      await Api.request('/sessions/progress', {
-        method: 'POST',
-        body: { code: code, drawnKeys: keys }
-      });
-    } catch (e) {}
   }
 
   function buildQrPopupHtml(code, joinUrl, libName, svgStr) {
@@ -2297,6 +2487,8 @@
         clearVerification();
       }
       state.activeSession = sess;
+      state.stateVersion = typeof sess.stateVersion === 'number' ? sess.stateVersion : 1;
+      state.callerState = sess.callerState || state.callerState;
       state.sessionSeedCounts = sess.seedCounts || { paper: 0, mobile: 0, total: 0 };
       // Replace or prepend in hostSessions list
       state.hostSessions = state.hostSessions.filter((x) => {
@@ -2308,6 +2500,7 @@
       renderCallerTab();
       broadcastDisplayState();
       refreshActiveSessionLedger();
+      refreshActiveSessionPlayers();
 
       if (o.openQrPopup) {
         renderQrIntoPopupOrModal(popupWin, sess.code, lib.name);
@@ -2333,7 +2526,10 @@
       await Api.request('/sessions/end', { method: 'POST', body: { code: code } });
       state.hostSessions = state.hostSessions.filter((s) => s.code !== code);
       if (state.activeSession && state.activeSession.code === code) {
+        stopAutoDrawTimer({ clearPause: true, resetRemaining: true });
         state.activeSession = null;
+        state.stateVersion = 0;
+        state.callerState = null;
         state.sessionIssuedSeeds = {};
         state.sessionSeedCounts = { paper: 0, mobile: 0, total: 0 };
         state.lobbyPlayers = [];
@@ -2341,6 +2537,7 @@
       }
       renderPhoneCardsPanel();
       renderSessionBanners();
+      syncTimedDrawsUi();
       broadcastDisplayState();
       toast('Ended Game Code ' + code + '.', 'ok');
     } catch (err) {
@@ -2371,95 +2568,124 @@
     }
   }, 2500);
 
-  function handleDrawNext(opts) {
+  async function handleDrawNext(opts) {
     const o = opts || {};
+    if (!isAttachedToActiveLibrary()) {
+      if (!o.fromTimer) toast('Start a new round or join an active session before drawing.', 'warn');
+      return;
+    }
+    if (state.drawInFlight) return;
     if (!o.fromTimer && state.isPaused) return;
-    const lib = getActiveLib();
-    const items = lib ? (lib.items || []) : [];
-    if (items.length === 0) {
-      stopAutoDrawTimer({ clearPause: false, resetRemaining: true });
-      return toast('Add items to your library first!', 'err');
+    if (o.fromTimer && (state.isPaused || state.overlayState || !state.timedDrawsEnabled)) return;
+
+    const code = state.activeSession.code;
+    state.drawInFlight = true;
+    syncTimedDrawsUi();
+    try {
+      const body = o.fromTimer
+        ? { reason: 'auto_draw' }
+        : { expectedVersion: state.stateVersion || 1, reason: 'manual' };
+      const res = await Api.request('/sessions/' + encodeURIComponent(code) + '/draw', {
+        method: 'POST',
+        body: body
+      });
+      if (res && typeof res.serverNowMs === 'number') {
+        state.clockOffsetMs = res.serverNowMs - Date.now();
+      }
+      if (res && res.sessionState) {
+        await applyAuthoritativeSessionState(res.sessionState);
+      }
+      if (res && res.noop) {
+        if (o.fromTimer) {
+          state.autoDrawCooldownUntilMs = Date.now() + 1000;
+        }
+        if (res.reason === 'deck_empty' && !o.fromTimer) {
+          toast('All labels have been drawn!', 'ok');
+        }
+      }
+    } catch (err) {
+      if (err && err.status === 409 && err.data && err.data.sessionState) {
+        await applyAuthoritativeSessionState(err.data.sessionState);
+        toast('Synced latest draw from another controller.', 'info');
+      } else {
+        if (o.fromTimer) state.autoDrawCooldownUntilMs = Date.now() + 1000;
+        toast('Could not draw: ' + (err && err.message ? err.message : err), 'err');
+      }
+    } finally {
+      state.drawInFlight = false;
+      syncTimedDrawsUi();
     }
-    state.overlayState = null;
-    state.autoDrawWasRunningBeforeOverlay = false;
-    const next = Core.drawRandomUnselected(items, new Set(state.drawnKeys));
-    if (!next) {
-      stopAutoDrawTimer({ clearPause: false, resetRemaining: true });
-      renderCallerTab();
-      broadcastDisplayState();
-      return toast('All labels have been drawn!', 'ok');
-    }
-    state.drawnKeys.push(Core.getItemKey(next));
-    const remainingAfter = Math.max(0, items.length - state.drawnKeys.length);
-    if (remainingAfter === 0) {
-      stopAutoDrawTimer({ clearPause: false, resetRemaining: true });
-    } else if (state.timedDrawsEnabled) {
-      startAutoDrawTimer({ resetFull: true, skipBroadcast: true });
-    }
-    renderCallerTab();
-    broadcastDisplayState();
-    syncSessionProgress();
   }
 
-  function handleUndoDraw() {
-    if (state.drawnKeys.length === 0) return;
-    state.overlayState = null;
-    state.autoDrawWasRunningBeforeOverlay = false;
-    state.drawnKeys.pop();
-    if (state.drawnKeys.length === 0) {
-      stopAutoDrawTimer({ clearPause: true, resetRemaining: true });
+  async function handleUndoDraw() {
+    if (!isAttachedToActiveLibrary() || state.drawInFlight || state.drawnKeys.length === 0) return;
+    const code = state.activeSession.code;
+    state.drawInFlight = true;
+    syncTimedDrawsUi();
+    try {
+      const res = await Api.request('/sessions/' + encodeURIComponent(code) + '/undo', {
+        method: 'POST',
+        body: { expectedVersion: state.stateVersion || 1 }
+      });
+      if (res && typeof res.serverNowMs === 'number') {
+        state.clockOffsetMs = res.serverNowMs - Date.now();
+      }
+      if (res && res.sessionState) {
+        await applyAuthoritativeSessionState(res.sessionState);
+      }
+    } catch (err) {
+      if (err && err.status === 409 && err.data && err.data.sessionState) {
+        await applyAuthoritativeSessionState(err.data.sessionState);
+        toast('Synced latest state from another controller.', 'info');
+      } else {
+        toast('Could not undo: ' + (err && err.message ? err.message : err), 'err');
+      }
+    } finally {
+      state.drawInFlight = false;
+      syncTimedDrawsUi();
     }
-    renderCallerTab();
-    broadcastDisplayState();
-    syncSessionProgress();
   }
 
   async function handleResetGame(skipConfirm) {
+    if (!isAttachedToActiveLibrary()) {
+      if (!skipConfirm) toast('Start a new round or join an active session first.', 'warn');
+      return;
+    }
+    if (skipConfirm && state.isPaused) return;
     if (!skipConfirm && state.drawnKeys.length > 0 && !window.confirm('Start a new game and clear all drawn labels?')) {
       return;
     }
     stopAutoDrawTimer({ clearPause: true, resetRemaining: true });
     clearAutoDismissOverlayTimer();
     resolvingClaimIds.clear();
-    const lib = getActiveLib();
-    const activeSess = (!skipConfirm && state.activeSession && lib && Number(state.activeSession.libraryId) === Number(lib.id))
-      ? state.activeSession
-      : null;
+    const activeSess = state.activeSession;
 
-    if (activeSess && activeSess.code) {
-      try {
-        const res = await Api.request('/sessions/' + encodeURIComponent(activeSess.code) + '/new-round', {
-          method: 'POST',
-          body: JSON.stringify({})
-        });
-        if (res && res.session) {
-          state.activeSession = Object.assign({}, state.activeSession, res.session);
-          const idx = state.hostSessions.findIndex((s) => s.code === activeSess.code);
-          if (idx >= 0) {
-            state.hostSessions[idx] = Object.assign({}, state.hostSessions[idx], res.session);
-          }
+    try {
+      const res = await Api.request('/sessions/' + encodeURIComponent(activeSess.code) + '/new-round', {
+        method: 'POST',
+        body: {}
+      });
+      if (res && res.session) {
+        state.activeSession = Object.assign({}, state.activeSession, res.session);
+        const idx = state.hostSessions.findIndex((s) => s.code === activeSess.code);
+        if (idx >= 0) {
+          state.hostSessions[idx] = Object.assign({}, state.hostSessions[idx], res.session);
         }
+      }
+      if (res && res.sessionState) {
+        await applyAuthoritativeSessionState(res.sessionState);
+      } else {
         state.drawnKeys = [];
         state.overlayState = null;
-        clearVerification();
         renderCallerTab();
         broadcastDisplayState();
-        const roundNum = state.activeSession && state.activeSession.roundNumber ? state.activeSession.roundNumber : null;
-        toast(roundNum ? ('Started Round ' + roundNum + ' — player cards cleared.') : 'Started a fresh game.', 'ok');
-        return;
-      } catch (err) {
-        toast('Could not start new round on server: ' + (err.message || err), 'err');
-        return;
       }
+      clearVerification();
+      const roundNum = state.activeSession && state.activeSession.roundNumber ? state.activeSession.roundNumber : null;
+      toast(roundNum ? ('Started Round ' + roundNum + ' — player cards cleared.') : 'Started a fresh game.', 'ok');
+    } catch (err) {
+      toast('Could not start new round on server: ' + (err.message || err), 'err');
     }
-
-    state.drawnKeys = [];
-    state.overlayState = null;
-    clearVerification();
-    renderCallerTab();
-    broadcastDisplayState();
-    syncSessionProgress();
-    toast('Started a fresh game.', 'ok');
   }
 
   function clearVerification() {
@@ -2552,23 +2778,22 @@
 
     if (o.triggerOverlay) {
       clearAutoDismissOverlayTimer();
-      if (state.autoDrawRunning) {
-        state.timerRemainingMs = getCurrentTimerRemainingMs();
-        state.autoDrawWasRunningBeforeOverlay = true;
-        clearAutoDrawTick();
-        state.autoDrawRunning = false;
-        state.autoDrawNextAtMs = 0;
-      }
-      state.overlayState = {
+      const manualOverlay = {
         type: validWin ? 'bingo' : 'no-bingo',
+        status: validWin ? 'bingo' : 'no-bingo',
         seed: seed,
         linesText: validWin ? check.winningLines.map((l) => l.name).join(', ') : '',
         detailText: !isRegistered ? ('Card #' + seed + ' is not registered') : ('Card #' + seed),
         ts: Date.now()
       };
-      $('btnDismissOverlay').style.display = 'inline-flex';
-      syncTimedDrawsUi();
-      broadcastDisplayState();
+      if (isAttachedToActiveLibrary()) {
+        postCallerState({ action: 'set_overlay', overlayState: manualOverlay });
+      } else {
+        state.overlayState = manualOverlay;
+        $('btnDismissOverlay').style.display = 'inline-flex';
+        syncTimedDrawsUi();
+        broadcastDisplayState();
+      }
     }
     return { ok: true, hasBingo: validWin, seed: seed };
   }
@@ -4251,29 +4476,9 @@
       }
       const next = Boolean($('chkCallerFreeSpace').checked);
       state.sessionHasFreeSpace = next;
-      if (state.activeSession && Number(state.activeSession.libraryId) === Number(lib.id)) {
-        state.activeSession.hasFreeSpace = next;
-        try {
-          const pricing = readPricingInputs(true);
-          const res = await Api.request('/sessions/publish', {
-            method: 'POST',
-            body: {
-              libraryId: lib.id,
-              code: state.activeSession.code,
-              forceNewCode: false,
-              hasFreeSpace: next,
-              cardPriceCents: pricing.cardPriceCents,
-              maxCardsPerPlayer: pricing.maxCardsPerPlayer,
-              drawnKeys: [],
-              started: false
-            }
-          });
-          if (res && res.session) {
-            state.activeSession = res.session;
-          }
-        } catch (err) {
-          toast('Could not update FREE space setting: ' + err.message, 'err');
-        }
+      if (isAttachedToActiveLibrary()) {
+        await postCallerState({ hasFreeSpace: next });
+        return;
       }
       renderCallerTab();
       broadcastDisplayState();
@@ -4318,7 +4523,11 @@
   if (chkShowQr) {
     chkShowQr.addEventListener('change', () => {
       state.showQrLobby = effectiveShowQrLobby();
-      broadcastDisplayState();
+      if (isAttachedToActiveLibrary()) {
+        postCallerState({ showQrLobby: state.showQrLobby });
+      } else {
+        broadcastDisplayState();
+      }
     });
   }
   const chkShowCallLabel = $('chkShowCallLabel');
@@ -4380,7 +4589,11 @@
       state.showLabel = Boolean(chkShowCallLabel.checked);
       try { localStorage.setItem('bingo_show_call_label', String(state.showLabel)); } catch (e) {}
       syncLabelRevealControls();
-      broadcastDisplayState();
+      if (isAttachedToActiveLibrary()) {
+        postCallerState({ showLabel: state.showLabel });
+      } else {
+        broadcastDisplayState();
+      }
     });
   }
   if (chkWaitShowCallLabel) {
@@ -4388,25 +4601,33 @@
       state.waitToShowLabel = Boolean(chkWaitShowCallLabel.checked);
       try { localStorage.setItem('bingo_wait_show_call_label', String(state.waitToShowLabel)); } catch (e) {}
       syncLabelRevealControls();
-      broadcastDisplayState();
+      if (isAttachedToActiveLibrary()) {
+        postCallerState({ waitToShowLabel: state.waitToShowLabel });
+      } else {
+        broadcastDisplayState();
+      }
     });
   }
 
   // Timed Draws controls (matches Android CallerViewModel / LiveCallerScreen)
-  function applyAutoDrawSeconds(rawSec) {
+  function applyAutoDrawSeconds(rawSec, opts) {
+    const o = opts || {};
     const clamped = Math.max(5, Math.min(60, parseInt(rawSec, 10) || 15));
     state.autoDrawSeconds = clamped;
     try { localStorage.setItem('bingo_auto_draw_seconds', String(clamped)); } catch (e) {}
-    if (state.autoDrawRunning && !state.isPaused) {
-      const maxMs = clamped * 1000;
-      const leftMs = Math.min(maxMs, getCurrentTimerRemainingMs());
-      state.timerRemainingMs = leftMs;
-      state.autoDrawNextAtMs = Date.now() + leftMs;
-    } else {
-      state.timerRemainingMs = clamped * 1000;
-    }
     syncTimedDrawsUi();
-    broadcastDisplayState();
+    if (isAttachedToActiveLibrary()) {
+      clearTimeout(state.autoDrawSecondsDebounceTimer);
+      if (o.debounce) {
+        state.autoDrawSecondsDebounceTimer = setTimeout(() => {
+          postCallerState({ autoDrawSeconds: clamped });
+        }, 300);
+      } else {
+        postCallerState({ autoDrawSeconds: clamped });
+      }
+    } else {
+      broadcastDisplayState();
+    }
   }
   const chkTimedDraws = $('chkTimedDraws');
   const rngTimedDrawsSeconds = $('rngTimedDrawsSeconds');
@@ -4416,18 +4637,14 @@
   const btnDismissPauseOverlay = $('btnDismissPauseOverlay');
   if (chkTimedDraws) {
     chkTimedDraws.addEventListener('change', () => {
+      if (!isAttachedToActiveLibrary()) {
+        chkTimedDraws.checked = Boolean(state.timedDrawsEnabled);
+        return;
+      }
       state.timedDrawsEnabled = Boolean(chkTimedDraws.checked);
       try { localStorage.setItem('bingo_timed_draws_enabled', String(state.timedDrawsEnabled)); } catch (e) {}
-      if (!state.timedDrawsEnabled) {
-        stopAutoDrawTimer({ clearPause: false, resetRemaining: true });
-      } else {
-        state.timerRemainingMs = getAutoDrawIntervalSec() * 1000;
-        if (state.drawnKeys.length > 0 && !state.isPaused && !state.overlayState && getCurrentRemainingItemsCount() > 0) {
-          startAutoDrawTimer({ resetFull: true, skipBroadcast: true });
-        }
-      }
       syncTimedDrawsUi();
-      broadcastDisplayState();
+      postCallerState({ timedDrawsEnabled: state.timedDrawsEnabled });
     });
   }
   if (rngTimedDrawsSeconds) {
@@ -4436,21 +4653,23 @@
       if (selTimedDrawsSeconds) selTimedDrawsSeconds.value = String(v);
       const lbl = $('timedDrawsIntervalLabel');
       if (lbl) lbl.textContent = v + 's';
+      applyAutoDrawSeconds(v, { debounce: true });
     });
-    rngTimedDrawsSeconds.addEventListener('change', () => applyAutoDrawSeconds(rngTimedDrawsSeconds.value));
+    rngTimedDrawsSeconds.addEventListener('change', () => applyAutoDrawSeconds(rngTimedDrawsSeconds.value, { debounce: false }));
   }
   if (selTimedDrawsSeconds) {
-    selTimedDrawsSeconds.addEventListener('change', () => applyAutoDrawSeconds(selTimedDrawsSeconds.value));
+    selTimedDrawsSeconds.addEventListener('change', () => applyAutoDrawSeconds(selTimedDrawsSeconds.value, { debounce: false }));
   }
   if (timedDrawsPresets) {
     timedDrawsPresets.addEventListener('click', (e) => {
       const chip = e.target.closest('.timed-preset-chip');
       if (!chip) return;
-      applyAutoDrawSeconds(chip.dataset.seconds);
+      applyAutoDrawSeconds(chip.dataset.seconds, { debounce: false });
     });
   }
   if (btnPauseResume) {
     btnPauseResume.addEventListener('click', () => {
+      if (!isAttachedToActiveLibrary()) return;
       if (state.isPaused) {
         resumeHostGame();
       } else if (state.timedDrawsEnabled && !state.autoDrawRunning) {
@@ -4464,21 +4683,42 @@
     btnDismissPauseOverlay.addEventListener('click', dismissPauseOverlay);
   }
   syncTimedDrawsUi();
-  $('btnLaunchDisplay').addEventListener('click', async () => {
-    const w = window.open('../display/', 'BingoStudioDisplay', 'width=1280,height=760');
+  $('btnLaunchDisplay').addEventListener('click', () => {
+    const attached = isAttachedToActiveLibrary();
+    const url = attached && state.activeSession && state.activeSession.code
+      ? ('../display/?code=' + encodeURIComponent(state.activeSession.code))
+      : '../display/';
+    const w = window.open(url, 'BingoStudioDisplay', 'width=1280,height=760');
     if (w) sync.registerPeerWindow(w);
-    const lib = getActiveLib();
-    const hasActiveForLib = Boolean(
-      state.activeSession && lib && Number(state.activeSession.libraryId) === Number(lib.id)
-    );
-    if (effectiveShowQrLobby() && !hasActiveForLib && lib) {
-      await publishGameCode({ forceNewCode: false, openQrPopup: false });
-      refreshActiveSessionPlayers();
-    } else {
-      setTimeout(broadcastDisplayState, 600);
-      if (hasActiveForLib) refreshActiveSessionPlayers();
-    }
+    setTimeout(broadcastDisplayState, 600);
+    if (attached) refreshActiveSessionPlayers();
   });
+  const btnStartNewRound = $('btnStartNewRound');
+  if (btnStartNewRound) {
+    btnStartNewRound.addEventListener('click', () => {
+      publishGameCode({ forceNewCode: false, openQrPopup: false });
+    });
+  }
+  const btnEndSessionCaller = $('btnEndSessionCaller');
+  if (btnEndSessionCaller) {
+    btnEndSessionCaller.addEventListener('click', () => {
+      if (state.activeSession && state.activeSession.code) {
+        endSessionByCode(state.activeSession.code, false);
+      }
+    });
+  }
+  const btnCallerStartNewSession = $('btnCallerStartNewSession');
+  if (btnCallerStartNewSession) {
+    btnCallerStartNewSession.addEventListener('click', () => {
+      const code = $('callerResumeBanner').dataset.code;
+      const ok = window.confirm(
+        'Start a brand-new session for this library?\n\n' +
+        'This will END session ' + (code || '') + ' for all connected players and audience displays.'
+      );
+      if (!ok) return;
+      publishGameCode({ forceNewCode: true, openQrPopup: false });
+    });
+  }
   $('btnDrawNext').addEventListener('click', handleDrawNext);
   $('btnUndoDraw').addEventListener('click', handleUndoDraw);
   $('btnResetGame').addEventListener('click', () => handleResetGame(false));
@@ -4582,10 +4822,10 @@
       try {
         const res = await Api.request('/sessions/' + encodeURIComponent(code) + '/new-round', {
           method: 'POST',
-          body: JSON.stringify({
+          body: {
             libraryId: lib.id,
             hasFreeSpace: getEffectiveSessionFreeSpace(lib)
-          })
+          }
         });
         const updatedSess = (res && res.session) ? res.session : Object.assign({}, bannerSess, {
           libraryId: lib.id,
@@ -4600,11 +4840,15 @@
           state.hostSessions[idx] = Object.assign({}, state.hostSessions[idx], updatedSess);
         }
         state.activeSession = Object.assign({}, updatedSess);
-        state.sessionHasFreeSpace = typeof updatedSess.hasFreeSpace === 'boolean'
-          ? updatedSess.hasFreeSpace
-          : getEffectiveSessionFreeSpace(lib);
-        state.drawnKeys = [];
-        state.overlayState = null;
+        if (res && res.sessionState) {
+          await applyAuthoritativeSessionState(res.sessionState);
+        } else {
+          state.sessionHasFreeSpace = typeof updatedSess.hasFreeSpace === 'boolean'
+            ? updatedSess.hasFreeSpace
+            : getEffectiveSessionFreeSpace(lib);
+          state.drawnKeys = [];
+          state.overlayState = null;
+        }
         state.sessionSeedCounts = updatedSess.seedCounts || { paper: (lib.paperSeeds || []).length, mobile: 0, total: (lib.paperSeeds || []).length };
         clearVerification();
         saveLocalStudioState();

@@ -1170,7 +1170,9 @@
     if (msg.type === 'STATE_UPDATE' || msg.type === 'STATE_SYNC') {
       lastCallerContactTs = Date.now();
       receivedCallerState = true;
-      stopRemotePolling();
+      if (!activeRemoteCode) {
+        stopRemotePolling();
+      }
       hideDisplayJoinOverlay();
       renderState(p);
       sync.send('PONG', { ts: Date.now() });
@@ -1663,7 +1665,7 @@
   }
 
   async function pollRemoteDisplayOnce() {
-    if (!activeRemoteCode || receivedCallerState) return;
+    if (!activeRemoteCode) return;
     const code = activeRemoteCode;
     try {
       const resp = await fetch('../assets/live/display_' + encodeURIComponent(code) + '.json?_t=' + Date.now(), {

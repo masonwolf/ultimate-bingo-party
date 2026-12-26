@@ -183,7 +183,10 @@ class MainActivity : AppCompatActivity() {
                         onSwitchLibrary = vm::switchLibraryFromRoundSummary,
                         onDismissCastDisconnect = vm::dismissCastDisconnectBanner,
                         onDisconnectAndEndPlayAlong = vm::disconnectAndEndPlayAlongGame,
-                        onExitPlayAlongToPanel = vm::exitPlayAlongToPanel
+                        onExitPlayAlongToPanel = vm::exitPlayAlongToPanel,
+                        onJoinSession = vm::resumeSessionFromBanner,
+                        onSwitchOtherSessionToLibrary = vm::switchSessionToLibrary,
+                        onStartNewSessionEndingOther = vm::startNewSessionEndingOther
                     )
                 }
             }

@@ -3,13 +3,17 @@ package party.ultimatebingo.caller.data
 import android.os.Build
 import party.ultimatebingo.caller.BuildConfig
 import party.ultimatebingo.caller.core.BingoLibrary
+import party.ultimatebingo.caller.core.CallerStateResponseDto
 import party.ultimatebingo.caller.core.CatalogPackSummary
 import party.ultimatebingo.caller.core.ClaimSubmitResult
 import party.ultimatebingo.caller.core.DisplaySettings
+import party.ultimatebingo.caller.core.DrawResponseDto
 import party.ultimatebingo.caller.core.GameSession
 import party.ultimatebingo.caller.core.HostJoinResult
+import party.ultimatebingo.caller.core.ResolveClaimResponseDto
 import party.ultimatebingo.caller.core.SessionLedger
 import party.ultimatebingo.caller.core.SessionPollResult
+import party.ultimatebingo.caller.core.UndoResponseDto
 import party.ultimatebingo.caller.core.UserProfile
 import party.ultimatebingo.caller.core.WinningCardPayload
 import kotlinx.coroutines.Dispatchers
@@ -137,6 +141,43 @@ class BingoApiClient(private val tokenStore: TokenStore) {
                 throw ApiException(0, "Network error: ${e.message ?: "Unable to reach Ultimate Bingo Party server"}")
             }
         }
+
+    private suspend fun rawRequestAllowConflict(
+        method: String,
+        path: String,
+        bodyJson: String? = null
+    ): Pair<Int, String> = withContext(Dispatchers.IO) {
+        val url = "$baseUrl$path"
+        val builder = Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+        tokenStore.getToken()?.let { tok ->
+            builder.header("Authorization", "Bearer $tok")
+        }
+        when (method) {
+            "GET" -> builder.get()
+            "POST" -> builder.post((bodyJson ?: "{}").toRequestBody(jsonMediaType))
+            "PUT" -> builder.put((bodyJson ?: "{}").toRequestBody(jsonMediaType))
+            else -> throw IllegalArgumentException("Unsupported method $method")
+        }
+        try {
+            http.newCall(builder.build()).execute().use { resp ->
+                val text = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful && resp.code != 409) {
+                    val errMsg = runCatching {
+                        json.decodeFromString<ErrorEnvelope>(text).error
+                    }.getOrNull()?.takeIf { it.isNotBlank() }
+                        ?: "Request failed (HTTP ${resp.code})"
+                    throw ApiException(resp.code, errMsg)
+                }
+                resp.code to text
+            }
+        } catch (e: ApiException) {
+            throw e
+        } catch (e: IOException) {
+            throw ApiException(0, "Network error: ${e.message ?: "Unable to reach Ultimate Bingo Party server"}")
+        }
+    }
 
     suspend fun getMe(): AuthMeResult {
         val text = rawRequest("GET", "/auth/me")
@@ -309,7 +350,7 @@ class BingoApiClient(private val tokenStore: TokenStore) {
         winningDetail: String? = null,
         winningCards: List<WinningCardPayload> = emptyList(),
         supersedeRemaining: Boolean = false
-    ) {
+    ): ResolveClaimResponseDto {
         val body = buildJsonObject {
             put("claimId", claimId)
             put("result", result)
@@ -328,7 +369,8 @@ class BingoApiClient(private val tokenStore: TokenStore) {
             }
             if (supersedeRemaining) put("supersedeRemaining", true)
         }.toString()
-        rawRequest("POST", "/sessions/$code/claims/resolve", body)
+        val text = rawRequest("POST", "/sessions/$code/claims/resolve", body)
+        return json.decodeFromString<ResolveClaimResponseDto>(text)
     }
 
     suspend fun startNewRound(
@@ -351,12 +393,38 @@ class BingoApiClient(private val tokenStore: TokenStore) {
             ?: throw ApiException(500, "Could not start new round.")
     }
 
-    suspend fun updateSessionProgress(code: String, drawnKeys: List<String>) {
+    suspend fun drawNext(
+        code: String,
+        expectedVersion: Int?,
+        reason: String = "manual"
+    ): DrawResponseDto {
         val body = buildJsonObject {
-            put("code", code)
-            put("drawnKeys", buildJsonArray { drawnKeys.forEach { add(JsonPrimitive(it)) } })
+            if (expectedVersion != null) put("expectedVersion", expectedVersion)
+            put("reason", reason)
         }.toString()
-        rawRequest("POST", "/sessions/progress", body)
+        val (status, text) = rawRequestAllowConflict("POST", "/sessions/$code/draw", body)
+        val parsed = json.decodeFromString<DrawResponseDto>(text)
+        return if (status == 409) parsed.copy(conflict = true) else parsed
+    }
+
+    suspend fun undoLastDraw(
+        code: String,
+        expectedVersion: Int?
+    ): UndoResponseDto {
+        val body = buildJsonObject {
+            if (expectedVersion != null) put("expectedVersion", expectedVersion)
+        }.toString()
+        val (status, text) = rawRequestAllowConflict("POST", "/sessions/$code/undo", body)
+        val parsed = json.decodeFromString<UndoResponseDto>(text)
+        return if (status == 409) parsed.copy(conflict = true) else parsed
+    }
+
+    suspend fun updateCallerState(
+        code: String,
+        patch: JsonObject
+    ): CallerStateResponseDto {
+        val text = rawRequest("POST", "/sessions/$code/caller-state", patch.toString())
+        return json.decodeFromString<CallerStateResponseDto>(text)
     }
 
     suspend fun getSessionLedger(code: String): SessionLedger {
@@ -367,14 +435,6 @@ class BingoApiClient(private val tokenStore: TokenStore) {
     suspend fun endSession(code: String) {
         val body = buildJsonObject { put("code", code) }.toString()
         rawRequest("POST", "/sessions/end", body)
-    }
-
-    suspend fun pushDisplaySync(code: String, type: String, payload: JsonObject) {
-        val body = buildJsonObject {
-            put("type", type)
-            put("payload", payload)
-        }.toString()
-        rawRequest("POST", "/sessions/$code/display-sync", body)
     }
 
     suspend fun saveDisplaySettings(settings: DisplaySettings): DisplaySettings {

@@ -110,6 +110,82 @@ data class IssuedSeedEntry(
 )
 
 @Serializable
+data class CallerStateDto(
+    val showLabel: Boolean = true,
+    val waitToShowLabel: Boolean = false,
+    val showQrLobby: Boolean = true,
+    val timedDrawsEnabled: Boolean = false,
+    val autoDrawSeconds: Int = 15,
+    val timerActive: Boolean = false,
+    val timerPaused: Boolean = false,
+    val timerNextAtMs: Long? = null,
+    val timerRemainingMs: Long? = null,
+    val pauseOverlayVisible: Boolean = false,
+    val wasRunningBeforeOverlay: Boolean = false,
+    val verifyingClaimId: Long? = null,
+    val overlayId: String? = null,
+    val overlayState: JsonObject? = null,
+    val overlayExpiresAtMs: Long? = null,
+    val roundSummary: JsonObject? = null
+)
+
+@Serializable
+data class AuthoritativeSessionStateDto(
+    val serverNowMs: Long = 0L,
+    val stateVersion: Int = 1,
+    val code: String = "",
+    val libraryId: Int = 0,
+    val libraryName: String = "",
+    val hasFreeSpace: Boolean = true,
+    val drawnKeys: List<String> = emptyList(),
+    val drawnCount: Int = 0,
+    val roundNumber: Int = 1,
+    val started: Boolean = false,
+    val minDrawsForBingo: Int = 4,
+    val cardPriceCents: Int = 0,
+    val maxCardsPerPlayer: Int = 1,
+    val callerState: CallerStateDto = CallerStateDto()
+)
+
+@Serializable
+data class DrawResponseDto(
+    val ok: Boolean = false,
+    val noop: Boolean = false,
+    val conflict: Boolean = false,
+    val reason: String? = null,
+    val drawnKey: String? = null,
+    val error: String? = null,
+    val serverNowMs: Long = 0L,
+    val sessionState: AuthoritativeSessionStateDto? = null
+)
+
+@Serializable
+data class UndoResponseDto(
+    val ok: Boolean = false,
+    val noop: Boolean = false,
+    val conflict: Boolean = false,
+    val undoneKey: String? = null,
+    val error: String? = null,
+    val serverNowMs: Long = 0L,
+    val sessionState: AuthoritativeSessionStateDto? = null
+)
+
+@Serializable
+data class CallerStateResponseDto(
+    val ok: Boolean = false,
+    val serverNowMs: Long = 0L,
+    val sessionState: AuthoritativeSessionStateDto? = null
+)
+
+@Serializable
+data class ResolveClaimResponseDto(
+    val ok: Boolean = false,
+    val alreadyClaimed: Boolean = false,
+    val serverNowMs: Long = 0L,
+    val sessionState: AuthoritativeSessionStateDto? = null
+)
+
+@Serializable
 data class GameSession(
     val id: Int = 0,
     val code: String,
@@ -118,6 +194,7 @@ data class GameSession(
     val hasFreeSpace: Boolean = true,
     val started: Boolean = false,
     val roundNumber: Int = 1,
+    val stateVersion: Int = 1,
     val drawnKeys: List<String> = emptyList(),
     val drawnCount: Int = 0,
     val minDrawsForBingo: Int = 4,
@@ -126,6 +203,7 @@ data class GameSession(
     val playAlongEnabled: Boolean = false,
     val autoDrawSeconds: Int? = null,
     val showQrLobby: Boolean = true,
+    val callerState: CallerStateDto? = null,
     val seedCounts: SeedCounts = SeedCounts()
 )
 
@@ -179,13 +257,20 @@ data class RoundWinner(
 @Serializable
 data class SessionPollResult(
     val ok: Boolean = false,
+    val serverNowMs: Long = 0L,
+    val stateVersion: Int = 1,
+    val libraryId: Int = 0,
+    val libraryName: String = "",
+    val hasFreeSpace: Boolean = true,
     val roundNumber: Int = 1,
+    val drawnKeys: List<String> = emptyList(),
     val drawnCount: Int = 0,
     val minDrawsForBingo: Int = 4,
     val started: Boolean = false,
     val showQrLobby: Boolean = true,
     val playAlongEnabled: Boolean = false,
     val autoDrawSeconds: Int? = null,
+    val callerState: CallerStateDto = CallerStateDto(),
     val hostWonSeeds: List<Long> = emptyList(),
     val players: List<LobbyPlayer> = emptyList(),
     val pendingClaims: List<PendingBingoClaim> = emptyList(),

@@ -101,8 +101,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import party.ultimatebingo.caller.cast.CastUiState
+import party.ultimatebingo.caller.core.BingoLibrary
 import party.ultimatebingo.caller.core.BingoPrng
 import party.ultimatebingo.caller.core.DisplaySettings
+import party.ultimatebingo.caller.core.GameSession
 import party.ultimatebingo.caller.core.QrBitmapGenerator
 import party.ultimatebingo.caller.ui.CallerUiState
 import party.ultimatebingo.caller.ui.theme.BingoColors
@@ -153,7 +155,10 @@ fun LiveCallerScreen(
     onSwitchLibrary: () -> Unit,
     onDismissCastDisconnect: () -> Unit,
     onDisconnectAndEndPlayAlong: () -> Unit,
-    onExitPlayAlongToPanel: () -> Unit
+    onExitPlayAlongToPanel: () -> Unit,
+    onJoinSession: (GameSession) -> Unit = {},
+    onSwitchOtherSessionToLibrary: (BingoLibrary, GameSession) -> Unit = { _, _ -> },
+    onStartNewSessionEndingOther: (String) -> Unit = {}
 ) {
     val lib = ui.selectedLibrary ?: return
     val haptic = LocalHapticFeedback.current
@@ -214,7 +219,10 @@ fun LiveCallerScreen(
     var confirmEndRoundPanel by remember { mutableStateOf(false) }
     var confirmNewCode by remember { mutableStateOf(false) }
     var confirmEndCode by remember { mutableStateOf(false) }
+    var confirmStartNewEndingOther by remember { mutableStateOf(false) }
     var selectedHostCardIdx by remember(ui.hostSeeds) { mutableStateOf(0) }
+    val isAttached = ui.activeSession != null && ui.activeSession.libraryId == lib.id
+    val otherActiveSession = if (!isAttached) ui.activeSessions.firstOrNull { it.libraryId != lib.id } else null
 
     Scaffold(
         containerColor = BingoColors.Bg,
@@ -456,6 +464,58 @@ fun LiveCallerScreen(
                 }
             }
 
+            // ==================== OTHER ACTIVE SESSION BANNER (PHASE C) ====================
+            if (otherActiveSession != null) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.5.dp, Color(0xFF38BDF8), RoundedCornerShape(14.dp))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            "Active Session ${otherActiveSession.code}",
+                            fontWeight = FontWeight.Black,
+                            fontSize = 16.sp,
+                            color = Color(0xFFBAE6FD)
+                        )
+                        Text(
+                            "You have an active session on \"${otherActiveSession.libraryName.ifBlank { "another library" }}\" (${otherActiveSession.drawnCount} drawn). Join it, switch it to this library, or start a new session.",
+                            fontSize = 12.5.sp,
+                            color = BingoColors.Muted
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { onJoinSession(otherActiveSession) },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("Join ${otherActiveSession.code}", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                            }
+                            OutlinedButton(
+                                onClick = { onSwitchOtherSessionToLibrary(lib, otherActiveSession) },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("Switch Here", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { confirmStartNewEndingOther = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFCA5A5))
+                        ) {
+                            Text("Start New Session (End ${otherActiveSession.code})", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                        }
+                    }
+                }
+            }
+
             // ==================== 1. GAME CONTROLS ====================
             Card(
                 colors = CardDefaults.cardColors(containerColor = BingoColors.Card),
@@ -468,7 +528,7 @@ fun LiveCallerScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            if (ui.activeSession != null) "Round ${ui.roundNumber} Controls" else "Game Controls",
+                            if (isAttached) "Round ${ui.roundNumber} Controls" else "Game Controls",
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 16.sp
                         )
@@ -487,7 +547,32 @@ fun LiveCallerScreen(
                         }
                     }
 
-                    if (ui.timedDrawsEnabled || ui.playAlongEnabled) {
+                    if (!isAttached) {
+                        Button(
+                            onClick = {
+                                if (otherActiveSession != null) {
+                                    confirmStartNewEndingOther = true
+                                } else {
+                                    onPublishCode(false)
+                                }
+                            },
+                            enabled = !ui.busy,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(58.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = BingoColors.Success,
+                                contentColor = Color(0xFF052E16)
+                            )
+                        ) {
+                            Text(
+                                "▶ Start New Round",
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Black
+                            )
+                        }
+                    } else if (ui.timedDrawsEnabled || ui.playAlongEnabled) {
                         if (drawnItems.isEmpty()) {
                             Button(
                                 onClick = {
@@ -852,17 +937,27 @@ fun LiveCallerScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = onUndo,
-                            enabled = drawnItems.isNotEmpty(),
+                            enabled = isAttached && drawnItems.isNotEmpty() && !ui.drawInFlight,
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(9.dp)
                         ) { Text("↩ Undo") }
 
                         OutlinedButton(
                             onClick = { if (drawnItems.isNotEmpty()) confirmReset = true else onReset() },
+                            enabled = isAttached,
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(9.dp),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFCA5A5))
                         ) { Text("↻ Reset") }
+
+                        if (isAttached) {
+                            OutlinedButton(
+                                onClick = { confirmEndCode = true },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(9.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFCA5A5))
+                            ) { Text("End") }
+                        }
                     }
                 }
             }
@@ -1389,14 +1484,33 @@ fun LiveCallerScreen(
     if (confirmEndCode && ui.activeSession != null) {
         AlertDialog(
             onDismissRequest = { confirmEndCode = false },
-            title = { Text("End Game Code ${ui.activeSession.code}?") },
-            text = { Text("Phone cards issued for ${ui.activeSession.code} will no longer verify.") },
+            title = { Text("End Session ${ui.activeSession.code}?") },
+            text = { Text("Ending this session disconnects active players/displays, and phone cards issued for ${ui.activeSession.code} will no longer verify.") },
             confirmButton = {
                 TextButton(onClick = { confirmEndCode = false; onEndCode(ui.activeSession.code) }) {
-                    Text("End Code", color = BingoColors.Danger, fontWeight = FontWeight.Bold)
+                    Text("End Session", color = BingoColors.Danger, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = { TextButton(onClick = { confirmEndCode = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (confirmStartNewEndingOther && otherActiveSession != null) {
+        AlertDialog(
+            onDismissRequest = { confirmStartNewEndingOther = false },
+            title = { Text("End Session ${otherActiveSession.code}?") },
+            text = {
+                Text("Starting a new session on \"${lib.name}\" will end session ${otherActiveSession.code} and disconnect active players/displays.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmStartNewEndingOther = false
+                    onStartNewSessionEndingOther(otherActiveSession.code)
+                }) {
+                    Text("End & Start New", color = BingoColors.Danger, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmStartNewEndingOther = false }) { Text("Cancel") } }
         )
     }
 
