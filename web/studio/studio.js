@@ -425,10 +425,7 @@
       const cur = readLocalStudioState();
       cur.activeLibId = state.activeLibId;
       cur.activeTab = state.activeTab;
-      if (!cur.drawsByLib || typeof cur.drawsByLib !== 'object') cur.drawsByLib = {};
-      if (state.activeLibId) {
-        cur.drawsByLib[String(state.activeLibId)] = state.drawnKeys.slice();
-      }
+      if ('drawsByLib' in cur) delete cur.drawsByLib;
       localStorage.setItem(k, JSON.stringify(cur));
     } catch (e) {}
   }
@@ -1065,6 +1062,7 @@
     if (btnReset) btnReset.disabled = !attached;
 
     if (btnDraw) {
+      btnDraw.style.display = attached ? 'inline-flex' : 'none';
       if (!attached) {
         btnDraw.disabled = true;
         btnDraw.textContent = 'Start Round to Draw';
@@ -1738,6 +1736,11 @@
 
   // ==================== TAB 3: LIVE CALLER ====================
   function renderCallerTab() {
+    if (!isAttachedToActiveLibrary()) {
+      state.drawnKeys = [];
+      state.overlayState = null;
+      state.roundSummary = null;
+    }
     updateTopbar();
     const lib = getActiveLib();
     const items = lib ? (lib.items || []) : [];
@@ -2121,6 +2124,10 @@
           state.activeSession = null;
           state.sessionIssuedSeeds = {};
           state.sessionSeedCounts = { paper: 0, mobile: 0, total: 0 };
+          state.drawnKeys = [];
+          state.overlayState = null;
+          state.roundSummary = null;
+          renderCallerTab();
         }
       }
       renderPhoneCardsPanel();
@@ -2146,11 +2153,15 @@
         state.activeSession = null;
         state.sessionIssuedSeeds = {};
         state.sessionSeedCounts = { paper: 0, mobile: 0, total: 0 };
+        state.drawnKeys = [];
+        state.overlayState = null;
+        state.roundSummary = null;
         state.lobbyPlayers = [];
         state.lastLobbyPlayersSig = '';
         state.hostSessions = state.hostSessions.filter((s) => s.code !== code);
         renderPhoneCardsPanel();
         renderSessionBanners();
+        renderCallerTab();
         broadcastDisplayState();
       }
     }
@@ -3419,10 +3430,9 @@
         ? Number(savedLocal.activeLibId)
         : (state.libraries.length > 0 ? state.libraries[0].id : null));
 
-    const savedDraws = (state.activeLibId && savedLocal.drawsByLib && Array.isArray(savedLocal.drawsByLib[String(state.activeLibId)]))
-      ? savedLocal.drawsByLib[String(state.activeLibId)].slice()
-      : [];
-    state.drawnKeys = savedDraws;
+    state.drawnKeys = [];
+    state.overlayState = null;
+    state.roundSummary = null;
     state.activeSession = null;
     state.sessionIssuedSeeds = {};
     state.sessionSeedCounts = { paper: 0, mobile: 0, total: 0 };
@@ -3724,15 +3734,14 @@
     state.lastLobbyPlayersSig = '';
     clearVerification();
 
-    const savedLocal = readLocalStudioState();
     const libSess = getSessionForLibrary(state.activeLibId);
     if (libSess) {
       await attachSession(libSess, { switchToCaller: false });
       return;
     }
-    state.drawnKeys = (state.activeLibId && savedLocal.drawsByLib && Array.isArray(savedLocal.drawsByLib[String(state.activeLibId)]))
-      ? savedLocal.drawsByLib[String(state.activeLibId)].slice()
-      : [];
+    state.drawnKeys = [];
+    state.overlayState = null;
+    state.roundSummary = null;
     const nextLib = getActiveLib();
     state.sessionHasFreeSpace = nextLib ? Boolean(nextLib.hasFreeSpace) : true;
     state.pdfIncludeFreeSpace = nextLib ? Boolean(nextLib.hasFreeSpace) : true;
