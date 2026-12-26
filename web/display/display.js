@@ -765,7 +765,7 @@
         if (code) base.searchParams.set('code', code);
         return base.toString();
       }
-      const u = new URL('../play.html', window.location.href);
+      const u = new URL('../', window.location.href);
       if (code) u.searchParams.set('code', code);
       return u.toString();
     } catch (e) {
@@ -1110,9 +1110,15 @@
       joinUrlFull: effectiveStandaloneCode ? buildFallbackJoinUrl(effectiveStandaloneCode) : null,
       joinUrlShort: (function () {
         try {
-          const u = new URL('./', window.location.href);
-          return (u.protocol === 'http:' || u.protocol === 'https:') ? (u.host + u.pathname.replace(/\/+$/, '')) : 'play.html';
-        } catch (e) { return 'play.html'; }
+          const u = new URL('../', window.location.href);
+          if (u.protocol === 'http:' || u.protocol === 'https:') {
+            const base = u.host + u.pathname.replace(/\/+$/, '');
+            return effectiveStandaloneCode ? (base + '?code=' + encodeURIComponent(effectiveStandaloneCode)) : base;
+          }
+          return effectiveStandaloneCode ? ('ultimatebingo.party?code=' + encodeURIComponent(effectiveStandaloneCode)) : 'ultimatebingo.party';
+        } catch (e) {
+          return effectiveStandaloneCode ? ('ultimatebingo.party?code=' + encodeURIComponent(effectiveStandaloneCode)) : 'ultimatebingo.party';
+        }
       })(),
       freeSpace: localFreeSpace,
       currentItem: currentItem ? {

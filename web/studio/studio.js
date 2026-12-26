@@ -387,10 +387,11 @@
     return code ? ('../?code=' + encodeURIComponent(code)) : '../';
   }
 
-  function buildJoinUrlShort() {
+  function buildJoinUrlShort(code) {
     const base = getPlayerBaseUrl();
     if (base && (base.protocol === 'http:' || base.protocol === 'https:')) {
-      return base.host + base.pathname.replace(/\/+$/, '');
+      const clean = base.host + base.pathname.replace(/\/+$/, '');
+      return code ? (clean + '?code=' + encodeURIComponent(code)) : clean;
     }
     return '';
   }
@@ -538,7 +539,7 @@
       columnColors: getResolvedColColors(lib),
       gameCode: activeCode,
       joinUrlFull: activeCode ? buildJoinUrlFull(activeCode) : null,
-      joinUrlShort: activeCode ? buildJoinUrlShort() : null,
+      joinUrlShort: activeCode ? buildJoinUrlShort(activeCode) : null,
       showQrLobby: effectiveShowQrLobby(),
       showLabel: state.showLabel !== false,
       waitToShowLabel: Boolean(state.waitToShowLabel),
@@ -624,7 +625,7 @@
       currentImageUrl: current ? resolveAssetUrl(current.imageRef || '') : '',
       gameCode: activeCode,
       joinUrl: activeCode ? buildJoinUrlFull(activeCode) : null,
-      joinUrlShort: activeCode ? buildJoinUrlShort() : null,
+      joinUrlShort: activeCode ? buildJoinUrlShort(activeCode) : null,
       showQrLobby: effectiveShowQrLobby(),
       showLabel: state.showLabel !== false,
       waitToShowLabel: Boolean(state.waitToShowLabel),

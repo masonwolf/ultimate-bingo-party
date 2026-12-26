@@ -550,8 +550,8 @@ final class SessionRepo
             $domain = 'ultimatebingo.party';
         }
         $domain = preg_replace('/^https?:\/\//i', '', rtrim($domain, '/')) ?? $domain;
-        $joinUrlShort = $domain . '/play/?code=' . $code;
-        $joinUrl = 'https://' . $joinUrlShort;
+        $joinUrlShort = $domain . '?code=' . $code;
+        $joinUrl = 'https://' . $domain . '/?code=' . $code;
 
         // Active players for TV lobby roster
         $roundNumber = max(1, (int)($row['round_number'] ?? 1));
