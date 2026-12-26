@@ -164,9 +164,9 @@
     const explicitNextAt = Number((st && st.autoDrawNextAtMs) || autoDrawTimerMeta.nextAtMs || 0);
     if (autoDrawTimerMeta.active || explicitNextAt > 0) {
       if (autoDrawTimerMeta.paused || (currentPauseState && currentPauseState.paused)) return true;
-      const remainingMs = explicitNextAt > 0
-        ? (explicitNextAt - Date.now())
-        : (autoDrawTimerMeta.remainingMs - (performance.now() - autoDrawTimerMeta.startPerfMs));
+      const remainingMs = autoDrawTimerMeta.active
+        ? (autoDrawTimerMeta.remainingMs - (performance.now() - autoDrawTimerMeta.startPerfMs))
+        : (explicitNextAt - Date.now());
       return remainingMs > 3000;
     }
     if (currentPauseState && currentPauseState.paused) return true;
@@ -181,11 +181,17 @@
     }
     if (labelRevealCheckTimer !== null) return;
     labelRevealCheckTimer = setInterval(function () {
-      if (!lastState || !lastState.currentItem) {
+      if (!lastState) {
         stopLabelRevealTimer();
         return;
       }
-      if (!shouldHideCurrentLabel(lastState, lastState.currentItem)) {
+      const dItems = Array.isArray(lastState.drawnItems) ? lastState.drawnItems : [];
+      const cur = lastState.currentItem || (dItems.length ? dItems[dItems.length - 1] : null);
+      if (!cur) {
+        stopLabelRevealTimer();
+        return;
+      }
+      if (!shouldHideCurrentLabel(lastState, cur)) {
         stopLabelRevealTimer();
         renderState(lastState, { keepTimer: true });
       }
@@ -913,7 +919,7 @@
       && effectiveRevealFlags.showLabel
       && !effectiveRevealFlags.waitToShowLabel
       && !hideCurrentLabel;
-    renderRecentCallsBar(visibleDrawnItems, effectiveIncludeCurrent, colNames);
+    renderRecentCallsBar(drawnItems, effectiveIncludeCurrent, colNames);
     renderRoundSummaryOverlay(currentRoundSummary);
     renderResultOverlay(currentCustomOverlay || state.overlayState || null, cfg);
     renderPauseOverlay();

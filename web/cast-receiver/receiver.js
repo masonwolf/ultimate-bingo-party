@@ -180,9 +180,9 @@
     const explicitNextAt = Number(autoDrawTimerMeta.nextAtMs || 0);
     if (autoDrawTimerMeta.active || explicitNextAt > 0) {
       if (autoDrawTimerMeta.paused || (state.pauseState && state.pauseState.paused)) return true;
-      const remainingMs = explicitNextAt > 0
-        ? (explicitNextAt - Date.now())
-        : (autoDrawTimerMeta.remainingMs - (performance.now() - autoDrawTimerMeta.startPerfMs));
+      const remainingMs = autoDrawTimerMeta.active
+        ? (autoDrawTimerMeta.remainingMs - (performance.now() - autoDrawTimerMeta.startPerfMs))
+        : (explicitNextAt - Date.now());
       return remainingMs > 3000;
     }
     if (state.pauseState && state.pauseState.paused) return true;
@@ -763,7 +763,7 @@
       && effectiveRevealFlags.showLabel
       && !effectiveRevealFlags.waitToShowLabel
       && !hideCurrentLabel;
-    renderRecentCallsBar(visibleDrawnItems, effectiveIncludeCurrent, colNames);
+    renderRecentCallsBar(drawnItems, effectiveIncludeCurrent, colNames);
     renderRoundSummaryOverlay();
     renderResultOverlay();
     renderPauseOverlay();
