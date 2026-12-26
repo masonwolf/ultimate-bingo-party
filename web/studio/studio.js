@@ -1064,10 +1064,10 @@
       }
     }
 
-    const showActions = attached && drawnCount > 0 && (enabled || state.isPaused);
+    const showActions = attached;
     if (actionsWrap) actionsWrap.style.display = showActions ? 'block' : 'none';
     if (btnPause) {
-      const showResume = state.isPaused || (enabled && !state.autoDrawRunning);
+      const showResume = Boolean(state.isPaused);
       btnPause.textContent = (remaining === 0 && !state.isPaused)
         ? 'All Drawn'
         : (showResume ? '▶ Resume' : '⏸ Pause');
@@ -1075,7 +1075,8 @@
       btnPause.className = 'btn btn-sm btn-full ' + (showResume ? 'btn-success' : 'btn-warn');
     }
     if (statusEl) {
-      if (showActions) {
+      const showStatus = attached && (state.isPaused || enabled);
+      if (showStatus) {
         statusEl.style.display = 'block';
         statusEl.classList.toggle('is-paused', Boolean(state.isPaused || (enabled && !state.autoDrawRunning && remaining > 0)));
         if (state.isPaused && !state.pauseOverlayVisible) {
@@ -4671,8 +4672,6 @@
     btnPauseResume.addEventListener('click', () => {
       if (!isAttachedToActiveLibrary()) return;
       if (state.isPaused) {
-        resumeHostGame();
-      } else if (state.timedDrawsEnabled && !state.autoDrawRunning) {
         resumeHostGame();
       } else {
         pauseHostGame();

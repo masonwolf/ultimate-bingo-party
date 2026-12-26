@@ -732,7 +732,7 @@ fun LiveCallerScreen(
                                 fontWeight = FontWeight.Black
                             )
                         }
-                        if (drawnItems.isNotEmpty()) {
+                        if (isAttached || ui.gamePaused) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
