@@ -548,6 +548,8 @@
       isPaused: Boolean(state.isPaused),
       timerRemainingMs: Math.round(getCurrentTimerRemainingMs()),
       autoDrawTimer: buildAutoDrawTimerPayload(),
+      finalDrawCompleted: Boolean(state.callerState && state.callerState.finalDrawCompleted),
+      finalDrawCompletedAtMs: (state.callerState && state.callerState.finalDrawCompletedAtMs) || null,
       pauseState: buildPauseStatePayload(),
       players: Array.isArray(state.lobbyPlayers) ? state.lobbyPlayers : [],
       freeSpace: getEffectiveSessionFreeSpace(lib),
@@ -632,6 +634,8 @@
       isPaused: Boolean(state.isPaused),
       timerRemainingMs: Math.round(getCurrentTimerRemainingMs()),
       autoDrawTimer: buildAutoDrawTimerPayload(),
+      finalDrawCompleted: Boolean(state.callerState && state.callerState.finalDrawCompleted),
+      finalDrawCompletedAtMs: (state.callerState && state.callerState.finalDrawCompletedAtMs) || null,
       pauseState: buildPauseStatePayload(),
       players: Array.isArray(state.lobbyPlayers) ? state.lobbyPlayers : [],
       displaySettings: Object.assign({}, state.displayConfig, {
@@ -712,12 +716,12 @@
 
   function buildAutoDrawTimerPayload() {
     const durationSec = getAutoDrawIntervalSec();
-    const remainingItems = getCurrentRemainingItemsCount();
     const hasDrawn = state.drawnKeys.length > 0;
+    const finalCompleted = Boolean(state.callerState && state.callerState.finalDrawCompleted);
     const active = Boolean(
       state.timedDrawsEnabled &&
       hasDrawn &&
-      remainingItems > 0 &&
+      !finalCompleted &&
       (state.autoDrawRunning || state.isPaused || state.autoDrawWasRunningBeforeOverlay)
     );
     const remainingMs = getCurrentTimerRemainingMs();
@@ -781,12 +785,6 @@
         if (state.drawInFlight || Date.now() < (state.autoDrawCooldownUntilMs || 0)) {
           return;
         }
-        if (getCurrentRemainingItemsCount() <= 0) {
-          stopAutoDrawTimer({ clearPause: false, resetRemaining: true });
-          syncTimedDrawsUi();
-          broadcastDisplayState();
-          return;
-        }
         handleDrawNext({ fromTimer: true });
         return;
       }
@@ -797,7 +795,8 @@
   function startAutoDrawTimer(opts) {
     const o = opts || {};
     if (!state.timedDrawsEnabled) return;
-    if (getCurrentRemainingItemsCount() <= 0) {
+    const hasServerNextAt = Boolean(o.nextAtMs && Number(o.nextAtMs) > 0);
+    if (!hasServerNextAt && getCurrentRemainingItemsCount() <= 0) {
       stopAutoDrawTimer({ clearPause: false, resetRemaining: true });
       syncTimedDrawsUi();
       return;

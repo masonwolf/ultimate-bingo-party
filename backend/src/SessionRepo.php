@@ -163,6 +163,8 @@ final class SessionRepo
             'timerPaused' => false,
             'timerNextAtMs' => null,
             'timerRemainingMs' => null,
+            'finalDrawCompleted' => false,
+            'finalDrawCompletedAtMs' => null,
             'pauseOverlayVisible' => false,
             'wasRunningBeforeOverlay' => false,
             'verifyingClaimId' => null,
@@ -215,6 +217,14 @@ final class SessionRepo
         if (array_key_exists('timerRemainingMs', $raw)) {
             $out['timerRemainingMs'] = ($raw['timerRemainingMs'] !== null && is_numeric($raw['timerRemainingMs']))
                 ? max(0, (int)$raw['timerRemainingMs'])
+                : null;
+        }
+        if (array_key_exists('finalDrawCompleted', $raw)) {
+            $out['finalDrawCompleted'] = (bool)$raw['finalDrawCompleted'];
+        }
+        if (array_key_exists('finalDrawCompletedAtMs', $raw)) {
+            $out['finalDrawCompletedAtMs'] = ($raw['finalDrawCompletedAtMs'] !== null && is_numeric($raw['finalDrawCompletedAtMs']))
+                ? (int)$raw['finalDrawCompletedAtMs']
                 : null;
         }
         if (array_key_exists('pauseOverlayVisible', $raw)) {
@@ -601,6 +611,8 @@ final class SessionRepo
             'overlayState' => $overlayState,
             'pauseState' => $pauseState,
             'autoDrawTimer' => $autoDrawTimer,
+            'finalDrawCompleted' => !empty($callerState['finalDrawCompleted']),
+            'finalDrawCompletedAtMs' => $callerState['finalDrawCompletedAtMs'] !== null ? (int)$callerState['finalDrawCompletedAtMs'] : null,
         ];
 
         $dir = self::ensureLiveHeartbeatDir();
@@ -1520,18 +1532,27 @@ final class SessionRepo
 
                 if (empty($remaining)) {
                     $noopReason = 'deck_empty';
-                    $wasTimerChanged = !empty($callerState['timerActive']) || !empty($callerState['timerPaused']) || $callerState['timerNextAtMs'] !== null;
+                    $wasTimerChanged = !empty($callerState['timerActive'])
+                        || !empty($callerState['timerPaused'])
+                        || $callerState['timerNextAtMs'] !== null
+                        || empty($callerState['finalDrawCompleted']);
                     $callerState['timerActive'] = false;
                     $callerState['timerPaused'] = false;
                     $callerState['timerNextAtMs'] = null;
                     $callerState['timerRemainingMs'] = null;
+                    if (empty($callerState['finalDrawCompleted'])) {
+                        $callerState['finalDrawCompleted'] = true;
+                        $callerState['finalDrawCompletedAtMs'] = $nowMs;
+                    }
                     if ($expiredChanged || $wasTimerChanged) {
                         $stateVersion++;
                         $row['state_version'] = $stateVersion;
+                        $csJson = json_encode($callerState, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+                        $row['caller_state_json'] = $csJson;
                         $pdo->prepare('UPDATE game_sessions SET state_version = :sv, caller_state_json = :cs WHERE id = :id')
                             ->execute([
                                 ':sv' => $stateVersion,
-                                ':cs' => json_encode($callerState, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+                                ':cs' => $csJson,
                                 ':id' => $sessionId,
                             ]);
                     }
@@ -1545,22 +1566,22 @@ final class SessionRepo
 
                     $callerState['roundSummary'] = null;
                     $callerState['pauseOverlayVisible'] = false;
-                    if (count($remaining) <= 1) {
-                        $callerState['timerActive'] = false;
-                        $callerState['timerPaused'] = false;
-                        $callerState['timerNextAtMs'] = null;
-                        $callerState['timerRemainingMs'] = null;
-                    } elseif (!empty($callerState['timedDrawsEnabled'])) {
+                    $isFinalItemDraw = (count($remaining) <= 1);
+                    if (!empty($callerState['timedDrawsEnabled'])) {
                         $adSec = max(5, min(120, (int)($callerState['autoDrawSeconds'] ?? 15)));
                         $callerState['timerActive'] = true;
                         $callerState['timerPaused'] = false;
                         $callerState['timerNextAtMs'] = $nowMs + ($adSec * 1000);
-                        $callerState['timerRemainingMs'] = null;
+                        $callerState['timerRemainingMs'] = $isFinalItemDraw ? ($adSec * 1000) : null;
+                        $callerState['finalDrawCompleted'] = false;
+                        $callerState['finalDrawCompletedAtMs'] = null;
                     } else {
                         $callerState['timerActive'] = false;
                         $callerState['timerPaused'] = false;
                         $callerState['timerNextAtMs'] = null;
                         $callerState['timerRemainingMs'] = null;
+                        $callerState['finalDrawCompleted'] = $isFinalItemDraw;
+                        $callerState['finalDrawCompletedAtMs'] = $isFinalItemDraw ? $nowMs : null;
                     }
 
                     $stateVersion++;
@@ -1629,6 +1650,9 @@ final class SessionRepo
         ];
         if ($noopReason !== null) {
             $resp['reason'] = $noopReason;
+            if ($noopReason === 'deck_empty') {
+                $resp['allDrawn'] = true;
+            }
         }
         if ($drawnKey !== null) {
             $resp['drawnKey'] = $drawnKey;
@@ -1713,6 +1737,8 @@ final class SessionRepo
             } else {
                 $undoneKey = array_pop($drawnKeys);
                 $didUndo = true;
+                $callerState['finalDrawCompleted'] = false;
+                $callerState['finalDrawCompletedAtMs'] = null;
                 $started = count($drawnKeys) > 0;
                 if (!$started) {
                     $callerState['timerActive'] = false;
@@ -3884,6 +3910,8 @@ final class SessionRepo
             $callerState['timerPaused'] = false;
             $callerState['timerNextAtMs'] = null;
             $callerState['timerRemainingMs'] = null;
+            $callerState['finalDrawCompleted'] = false;
+            $callerState['finalDrawCompletedAtMs'] = null;
             $callerState['pauseOverlayVisible'] = false;
             $callerState['wasRunningBeforeOverlay'] = false;
             $callerState['verifyingClaimId'] = null;

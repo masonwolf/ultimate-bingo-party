@@ -571,6 +571,7 @@ body.is-resizing {
 
 /* ==================== RIGHT: 5-COLUMN RAINBOW FLASHBOARD ==================== */
 .board-panel {
+  position: relative;
   border-radius: 16px;
   background: #000000;
   border: 2px solid var(--d-panel-border);
@@ -588,6 +589,40 @@ body.is-resizing {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 6px;
+}
+
+.all-drawn-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  pointer-events: none;
+  animation: allDrawnFadeIn 0.35s ease-out both;
+}
+
+.all-drawn-badge {
+  padding: 18px 34px;
+  border-radius: 18px;
+  background: rgba(15, 23, 42, 0.94);
+  border: 2px solid rgba(251, 191, 36, 0.75);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+  color: #fef3c7;
+  font-size: clamp(24px, 3vw, 48px);
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-align: center;
+}
+
+@keyframes allDrawnFadeIn {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1); }
 }
 
 .board-col {

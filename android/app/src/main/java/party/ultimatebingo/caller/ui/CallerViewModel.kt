@@ -104,7 +104,9 @@ data class CallerUiState(
     val activeOverlayId: String? = null,
     val timerActive: Boolean = false,
     val timerNextAtMs: Long? = null,
-    val timerRemainingMs: Long? = null
+    val timerRemainingMs: Long? = null,
+    val finalDrawCompleted: Boolean = false,
+    val finalDrawCompletedAtMs: Long? = null
 )
 
 class CallerViewModel(application: Application) : AndroidViewModel(application) {
@@ -638,6 +640,8 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                 timerActive = cs.timerActive,
                 timerNextAtMs = cs.timerNextAtMs,
                 timerRemainingMs = cs.timerRemainingMs,
+                finalDrawCompleted = cs.finalDrawCompleted,
+                finalDrawCompletedAtMs = cs.finalDrawCompletedAtMs,
                 autoDrawRunning = isRunning,
                 autoDrawRemainingSec = remainingSec,
                 roundSummaryMode = cs.roundSummary != null,
@@ -1341,6 +1345,7 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
         val active = (s.timedDrawsEnabled || s.playAlongEnabled) &&
             (s.autoDrawRunning || s.gamePaused || s.isPlayAlongPlaying) &&
             s.drawnKeys.isNotEmpty() &&
+            !s.finalDrawCompleted &&
             !s.roundSummaryMode &&
             s.screen == AppScreen.CALLER
         val duration = s.autoDrawSeconds.coerceIn(5, 60)
@@ -2114,7 +2119,9 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                 pauseState = PauseStatePayload(paused = s.gamePaused, showOverlay = s.pauseOverlayVisible),
                 hasFreeSpace = s.sessionHasFreeSpace,
                 showLabel = s.showCallLabel,
-                waitToShowLabel = s.waitToShowCallLabel
+                waitToShowLabel = s.waitToShowCallLabel,
+                finalDrawCompleted = s.finalDrawCompleted,
+                finalDrawCompletedAtMs = s.finalDrawCompletedAtMs
             )
         } else {
             castManager.sendStandby()

@@ -120,6 +120,8 @@ data class CallerStateDto(
     val timerPaused: Boolean = false,
     val timerNextAtMs: Long? = null,
     val timerRemainingMs: Long? = null,
+    val finalDrawCompleted: Boolean = false,
+    val finalDrawCompletedAtMs: Long? = null,
     val pauseOverlayVisible: Boolean = false,
     val wasRunningBeforeOverlay: Boolean = false,
     val verifyingClaimId: Long? = null,

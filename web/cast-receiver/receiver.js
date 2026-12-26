@@ -67,7 +67,8 @@
     roundSummaryList: document.getElementById('roundSummaryList'),
     pauseOverlay: document.getElementById('pauseOverlay'),
     autoDrawTimerWrap: document.getElementById('autoDrawTimerWrap'),
-    autoDrawTimerFill: document.getElementById('autoDrawTimerFill')
+    autoDrawTimerFill: document.getElementById('autoDrawTimerFill'),
+    allDrawnOverlay: document.getElementById('allDrawnOverlay')
   };
 
   const state = {
@@ -91,6 +92,8 @@
     roundSummary: null,
     overlayState: null,
     pauseState: { paused: false, showOverlay: false },
+    finalDrawCompleted: false,
+    finalDrawCompletedAtMs: null,
     displaySettings: {
       theme: 'dark',
       imageFit: 'cover',
@@ -110,6 +113,9 @@
   let lastSeenCallKey = null;
   let currentCallShownAtMs = 0;
   let labelRevealCheckTimer = null;
+  let finalDrawExpiryCheckTimer = null;
+  let allDrawnOverlayTimer = null;
+  let allDrawnCompletedPerfMs = 0;
   let autoDrawTimerMeta = { active: false, paused: false, durationMs: 0, remainingMs: 0, startPerfMs: 0, nextAtMs: 0 };
   let lastRenderedQrUrl = null;
   let castContext = null;
@@ -160,6 +166,91 @@
     }
   }
 
+  function stopFinalDrawExpiryTimer() {
+    if (finalDrawExpiryCheckTimer !== null) {
+      clearInterval(finalDrawExpiryCheckTimer);
+      finalDrawExpiryCheckTimer = null;
+    }
+  }
+
+  function hideAllDrawnOverlay() {
+    if (!dom.allDrawnOverlay) return;
+    dom.allDrawnOverlay.style.display = 'none';
+    dom.allDrawnOverlay.hidden = true;
+  }
+
+  function clearAllDrawnOverlayState() {
+    if (allDrawnOverlayTimer !== null) {
+      clearTimeout(allDrawnOverlayTimer);
+      allDrawnOverlayTimer = null;
+    }
+    allDrawnCompletedPerfMs = 0;
+    hideAllDrawnOverlay();
+  }
+
+  function syncAllDrawnOverlay(isFinalDrawCompleted) {
+    if (!isFinalDrawCompleted) {
+      clearAllDrawnOverlayState();
+      return;
+    }
+    if (allDrawnCompletedPerfMs <= 0) {
+      allDrawnCompletedPerfMs = performance.now();
+    }
+    const elapsed = performance.now() - allDrawnCompletedPerfMs;
+    const waitMs = Math.max(0, 5000 - elapsed);
+    if (waitMs <= 0) {
+      if (allDrawnOverlayTimer !== null) {
+        clearTimeout(allDrawnOverlayTimer);
+        allDrawnOverlayTimer = null;
+      }
+      if (dom.allDrawnOverlay) {
+        dom.allDrawnOverlay.hidden = false;
+        dom.allDrawnOverlay.style.display = 'flex';
+      }
+      return;
+    }
+    hideAllDrawnOverlay();
+    if (allDrawnOverlayTimer === null) {
+      allDrawnOverlayTimer = setTimeout(() => {
+        allDrawnOverlayTimer = null;
+        if (allDrawnCompletedPerfMs > 0 && dom.allDrawnOverlay) {
+          dom.allDrawnOverlay.hidden = false;
+          dom.allDrawnOverlay.style.display = 'flex';
+        }
+      }, waitMs);
+    }
+  }
+
+  function getAutoDrawRemainingMs() {
+    if (!autoDrawTimerMeta.active) return 0;
+    if (autoDrawTimerMeta.paused || (state.pauseState && state.pauseState.paused)) {
+      return Math.max(0, autoDrawTimerMeta.remainingMs);
+    }
+    return Math.max(0, autoDrawTimerMeta.remainingMs - (performance.now() - autoDrawTimerMeta.startPerfMs));
+  }
+
+  function ensureFinalDrawExpiryTimer(shouldWatch) {
+    if (!shouldWatch) {
+      stopFinalDrawExpiryTimer();
+      return;
+    }
+    if (finalDrawExpiryCheckTimer !== null) return;
+    finalDrawExpiryCheckTimer = setInterval(() => {
+      const allDrawnNow = state.items.length > 0 && state.drawnKeys.length >= state.items.length;
+      if (state.inStandby || !allDrawnNow || !autoDrawTimerMeta.active) {
+        stopFinalDrawExpiryTimer();
+        return;
+      }
+      if (autoDrawTimerMeta.paused || (state.pauseState && state.pauseState.paused)) {
+        return;
+      }
+      if (getAutoDrawRemainingMs() <= 0) {
+        stopFinalDrawExpiryTimer();
+        renderAll();
+      }
+    }, 250);
+  }
+
   function resolveLabelRevealFlags() {
     const cfg = state.displaySettings || {};
     const showLabel = typeof state.showLabel === 'boolean'
@@ -171,8 +262,9 @@
     return { showLabel: showLabel, waitToShowLabel: waitToShowLabel };
   }
 
-  function shouldHideCurrentLabel(currentItem, hasImage) {
+  function shouldHideCurrentLabel(currentItem, hasImage, forceRevealFinal) {
     if (!currentItem || !hasImage) return false;
+    if (forceRevealFinal) return false;
     const flags = resolveLabelRevealFlags();
     if (!flags.showLabel) return true;
     if (!flags.waitToShowLabel) return false;
@@ -656,12 +748,25 @@
       dom.tvGameCodeBadge.style.display = 'none';
     }
 
+    const allDrawn = state.items.length > 0 && drawnItems.length >= state.items.length;
+    const finalDrawTimerRunning = allDrawn && autoDrawTimerMeta.active && (
+      autoDrawTimerMeta.paused ||
+      (state.pauseState && state.pauseState.paused) ||
+      getAutoDrawRemainingMs() > 0
+    );
+    const isFinalDrawCompleted = allDrawn && (Boolean(state.finalDrawCompleted) || !finalDrawTimerRunning);
+    if (isFinalDrawCompleted && allDrawn && autoDrawTimerMeta.active && getAutoDrawRemainingMs() <= 0 && !autoDrawTimerMeta.paused) {
+      applyAutoDrawTimer(null);
+    }
+
     let hideCurrentLabel = false;
     if (!current) {
       lastRenderedDrawKey = null;
       lastSeenCallKey = null;
       currentCallShownAtMs = 0;
       stopLabelRevealTimer();
+      stopFinalDrawExpiryTimer();
+      clearAllDrawnOverlayState();
       dom.stageBox.classList.remove('text-only-draw');
       dom.stageBox.style.background = '';
       dom.stageLabel.style.display = '';
@@ -705,9 +810,10 @@
 
       const rawImg = state.currentImageUrlOverride || current.imageUrl || current.imageDataUrl || '';
       const imgUrl = resolveImageUrl(rawImg);
-      hideCurrentLabel = shouldHideCurrentLabel(current, Boolean(imgUrl));
+      hideCurrentLabel = shouldHideCurrentLabel(current, Boolean(imgUrl), isFinalDrawCompleted);
       const revealFlags = resolveLabelRevealFlags();
       ensureLabelRevealTimer(hideCurrentLabel && revealFlags.showLabel && revealFlags.waitToShowLabel);
+      ensureFinalDrawExpiryTimer(allDrawn && !isFinalDrawCompleted);
 
       if (imgUrl) {
         dom.stageBox.classList.remove('text-only-draw');
@@ -759,11 +865,14 @@
       renderBoard(state.items, new Set(visibleDrawnKeys), visibleCurrentKey, colNames);
     }
     const effectiveRevealFlags = resolveLabelRevealFlags();
-    const effectiveIncludeCurrent = (cfg.includeCurrentInHistory !== false)
-      && effectiveRevealFlags.showLabel
-      && !effectiveRevealFlags.waitToShowLabel
-      && !hideCurrentLabel;
+    const effectiveIncludeCurrent = isFinalDrawCompleted
+      ? true
+      : (cfg.includeCurrentInHistory !== false)
+        && effectiveRevealFlags.showLabel
+        && !effectiveRevealFlags.waitToShowLabel
+        && !hideCurrentLabel;
     renderRecentCallsBar(drawnItems, effectiveIncludeCurrent, colNames);
+    syncAllDrawnOverlay(isFinalDrawCompleted);
     renderRoundSummaryOverlay();
     renderResultOverlay();
     renderPauseOverlay();
@@ -801,7 +910,11 @@
       state.inStandby = true;
       state.overlayState = null;
       state.roundSummary = null;
+      state.finalDrawCompleted = false;
+      state.finalDrawCompletedAtMs = null;
       state.pauseState = { paused: false, showOverlay: false };
+      clearAllDrawnOverlayState();
+      stopFinalDrawExpiryTimer();
       dom.standbyTitle.textContent = p.title || 'Ultimate Bingo Party';
       dom.standbySub.textContent = p.subtitle || 'Connected to TV · Waiting for the caller to select a game…';
       dom.standbyStatusPill.textContent = p.pill || 'Ready for Next Game';
@@ -869,6 +982,16 @@
       } else if (state.roundSummary || state.drawnKeys.length === 0) {
         applyAutoDrawTimer(null);
       }
+      if (typeof p.finalDrawCompleted === 'boolean') {
+        state.finalDrawCompleted = p.finalDrawCompleted;
+      } else {
+        state.finalDrawCompleted = false;
+      }
+      if (p.finalDrawCompletedAtMs !== undefined) {
+        state.finalDrawCompletedAtMs = p.finalDrawCompletedAtMs !== null ? Number(p.finalDrawCompletedAtMs) : null;
+      } else {
+        state.finalDrawCompletedAtMs = null;
+      }
       renderAll();
       return;
     }
@@ -878,6 +1001,16 @@
       state.inStandby = false;
       state.roundSummary = null;
       state.pauseState = { paused: false, showOverlay: false };
+      if (typeof p.finalDrawCompleted === 'boolean') {
+        state.finalDrawCompleted = p.finalDrawCompleted;
+      } else {
+        state.finalDrawCompleted = false;
+      }
+      if (p.finalDrawCompletedAtMs !== undefined) {
+        state.finalDrawCompletedAtMs = p.finalDrawCompletedAtMs !== null ? Number(p.finalDrawCompletedAtMs) : null;
+      } else {
+        state.finalDrawCompletedAtMs = null;
+      }
       if (Array.isArray(p.drawnKeys)) {
         state.drawnKeys = p.drawnKeys.map(String);
       }

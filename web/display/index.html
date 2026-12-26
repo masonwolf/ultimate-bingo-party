@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ultimate Bingo Party — Audience Display</title>
   <link rel="icon" type="image/svg+xml" href="../favicon.svg?v=1" />
-  <link rel="stylesheet" href="display.css?v=10" />
+  <link rel="stylesheet" href="display.css?v=11" />
 </head>
 <body class="theme-dark">
   <!-- Shrinking Right-to-Left Auto-Draw Timer Bar -->
@@ -76,6 +76,9 @@
           <div id="boardPlayersHeading" class="board-players-heading">Joined Players (0)</div>
           <div id="boardPlayersList" class="board-players-list"></div>
           <div id="boardPlayersEmpty" class="board-players-empty">Waiting for players to scan the QR code and join…</div>
+        </div>
+        <div id="allDrawnOverlay" class="all-drawn-overlay" style="display:none;" hidden aria-live="polite">
+          <div class="all-drawn-badge">All Items Drawn</div>
         </div>
       </section>
     </main>
@@ -176,6 +179,6 @@
   <script src="../shared/prng.js?v=1"></script>
   <script src="../shared/sync.js?v=2"></script>
   <script src="../shared/qr.js?v=1"></script>
-  <script src="display.js?v=20"></script>
+  <script src="display.js?v=21"></script>
 </body>
 </html>

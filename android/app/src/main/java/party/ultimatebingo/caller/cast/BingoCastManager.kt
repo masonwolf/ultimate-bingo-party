@@ -182,7 +182,9 @@ class BingoCastManager(
         pauseState: PauseStatePayload? = null,
         hasFreeSpace: Boolean = library.hasFreeSpace,
         showLabel: Boolean = true,
-        waitToShowLabel: Boolean = false
+        waitToShowLabel: Boolean = false,
+        finalDrawCompleted: Boolean = false,
+        finalDrawCompletedAtMs: Long? = null
     ) {
         val part = BingoPrng.partitionLibraryIntoColumns(library.items)
         val byKey = library.items.associateBy { BingoPrng.getItemKey(it) }
@@ -221,6 +223,12 @@ class BingoCastManager(
             put("showQrLobby", showQrLobby)
             put("showLabel", showLabel)
             put("waitToShowLabel", waitToShowLabel)
+            put("finalDrawCompleted", finalDrawCompleted)
+            if (finalDrawCompletedAtMs != null) {
+                put("finalDrawCompletedAtMs", finalDrawCompletedAtMs)
+            } else {
+                put("finalDrawCompletedAtMs", kotlinx.serialization.json.JsonNull)
+            }
             put("players", buildPlayersJson(players))
             if (roundSummary != null) {
                 put("roundSummary", buildRoundSummaryJson(roundSummary.roundNumber, roundSummary.winners))
