@@ -781,6 +781,99 @@ fun LiveCallerScreen(
                         StatTile("Total", lib.items.size.toString(), Modifier.weight(1f))
                     }
 
+                    // Current Call Preview (Image OR Column Gradient)
+                    val curColNum = currentKey?.let { part.columnByKey[it] } ?: 1
+                    val curColIdx = (curColNum - 1).coerceIn(0, 4)
+                    val curColColor = colColors[curColIdx]
+                    val curImgUrl = currentItem?.imageRef?.let { resolveAssetUrl(it) }.orEmpty()
+                    var imgFailed by remember(currentKey) { mutableStateOf(false) }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(16f / 9f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (currentItem != null && (curImgUrl.isBlank() || imgFailed)) {
+                                    Brush.linearGradient(listOf(curColColor, curColColor.copy(alpha = 0.55f), Color(0xFF070B15)))
+                                } else {
+                                    Brush.verticalGradient(listOf(Color(0xFF070B15), Color(0xFF070B15)))
+                                }
+                            )
+                            .border(1.dp, BingoColors.Border, RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (currentItem == null) {
+                            Text(
+                                if (ui.playAlongEnabled) "No label drawn yet.\nTap ▶ Play to begin!"
+                                else "No label drawn yet.\nTap Draw Next to begin!",
+                                color = BingoColors.Muted,
+                                textAlign = TextAlign.Center,
+                                fontSize = 14.sp
+                            )
+                        } else {
+                            if (curImgUrl.isNotBlank() && !imgFailed) {
+                                AsyncImage(
+                                    model = curImgUrl,
+                                    contentDescription = currentItem.label,
+                                    contentScale = ContentScale.Crop,
+                                    onError = { imgFailed = true },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                listOf(Color(0x33000000), Color(0x66000000), Color(0xE0040710))
+                                            )
+                                        )
+                                )
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(14.dp),
+                                verticalArrangement = if (curImgUrl.isNotBlank() && !imgFailed) Arrangement.Bottom else Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(curColColor)
+                                            .padding(horizontal = 12.dp, vertical = 3.dp)
+                                    ) {
+                                        Text(
+                                            colFull[curColIdx].ifBlank { colShort[curColIdx] },
+                                            color = contrastTextFor(curColColor),
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 13.sp
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(Color(0xFF2563EB))
+                                            .padding(horizontal = 10.dp, vertical = 3.dp)
+                                    ) {
+                                        Text("#${currentItem.number}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    currentItem.label,
+                                    color = if (curImgUrl.isNotBlank() && !imgFailed) Color.White else contrastTextFor(curColColor),
+                                    fontSize = 24.sp,
+                                    fontWeight = FontWeight.Black,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -887,99 +980,6 @@ fun LiveCallerScreen(
                                 .background(Color(0x1FFBBF24))
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         )
-                    }
-
-                    // Current Call Preview (Image OR Column Gradient)
-                    val curColNum = currentKey?.let { part.columnByKey[it] } ?: 1
-                    val curColIdx = (curColNum - 1).coerceIn(0, 4)
-                    val curColColor = colColors[curColIdx]
-                    val curImgUrl = currentItem?.imageRef?.let { resolveAssetUrl(it) }.orEmpty()
-                    var imgFailed by remember(currentKey) { mutableStateOf(false) }
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(16f / 9f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                if (currentItem != null && (curImgUrl.isBlank() || imgFailed)) {
-                                    Brush.linearGradient(listOf(curColColor, curColColor.copy(alpha = 0.55f), Color(0xFF070B15)))
-                                } else {
-                                    Brush.verticalGradient(listOf(Color(0xFF070B15), Color(0xFF070B15)))
-                                }
-                            )
-                            .border(1.dp, BingoColors.Border, RoundedCornerShape(12.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (currentItem == null) {
-                            Text(
-                                if (ui.playAlongEnabled) "No label drawn yet.\nTap ▶ Play to begin!"
-                                else "No label drawn yet.\nTap Draw Next to begin!",
-                                color = BingoColors.Muted,
-                                textAlign = TextAlign.Center,
-                                fontSize = 14.sp
-                            )
-                        } else {
-                            if (curImgUrl.isNotBlank() && !imgFailed) {
-                                AsyncImage(
-                                    model = curImgUrl,
-                                    contentDescription = currentItem.label,
-                                    contentScale = ContentScale.Crop,
-                                    onError = { imgFailed = true },
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(
-                                            Brush.verticalGradient(
-                                                listOf(Color(0x33000000), Color(0x66000000), Color(0xE0040710))
-                                            )
-                                        )
-                                )
-                            }
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(14.dp),
-                                verticalArrangement = if (curImgUrl.isNotBlank() && !imgFailed) Arrangement.Bottom else Arrangement.Center,
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .background(curColColor)
-                                            .padding(horizontal = 12.dp, vertical = 3.dp)
-                                    ) {
-                                        Text(
-                                            colFull[curColIdx].ifBlank { colShort[curColIdx] },
-                                            color = contrastTextFor(curColColor),
-                                            fontWeight = FontWeight.Black,
-                                            fontSize = 13.sp
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .background(Color(0xFF2563EB))
-                                            .padding(horizontal = 10.dp, vertical = 3.dp)
-                                    ) {
-                                        Text("#${currentItem.number}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                    }
-                                }
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    currentItem.label,
-                                    color = if (curImgUrl.isNotBlank() && !imgFailed) Color.White else contrastTextFor(curColColor),
-                                    fontSize = 24.sp,
-                                    fontWeight = FontWeight.Black,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
