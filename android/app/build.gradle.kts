@@ -86,6 +86,7 @@ dependencies {
 
     // Image loading (supports curated https:// & server assets with graceful fallback)
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("io.coil-kt:coil-svg:2.7.0")
 
     // Google Cast SDK + MediaRouter for native MediaRouteButton
     implementation("com.google.android.gms:play-services-cast-framework:21.5.0")

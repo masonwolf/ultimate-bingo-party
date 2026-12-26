@@ -28,6 +28,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
+import coil.Coil
+import coil.ImageLoader
+import coil.decode.SvgDecoder
+import okhttp3.OkHttpClient
 import party.ultimatebingo.caller.data.TokenStore
 import party.ultimatebingo.caller.ui.AppScreen
 import party.ultimatebingo.caller.ui.CallerViewModel
@@ -43,6 +47,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ensureCoilConfigured(applicationContext)
 
         val store = TokenStore(applicationContext)
         val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
@@ -207,5 +212,41 @@ class MainActivity : AppCompatActivity() {
             .toIntOrNull()
         val queryId = uri.getQueryParameter("libraryId")?.toIntOrNull()
         return true to (segmentId ?: queryId)
+    }
+
+    companion object {
+        @Volatile
+        private var coilConfigured = false
+
+        private const val IMAGE_USER_AGENT =
+            "UltimateBingoParty/1.0 (https://ultimatebingo.party/; support@ultimatebingoparty.com)"
+        private const val IMAGE_ACCEPT =
+            "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"
+
+        private fun ensureCoilConfigured(context: Context) {
+            if (coilConfigured) return
+            synchronized(this) {
+                if (coilConfigured) return
+                val okHttp = OkHttpClient.Builder()
+                    .addInterceptor { chain ->
+                        val req = chain.request().newBuilder()
+                            .header("User-Agent", IMAGE_USER_AGENT)
+                            .header("Accept", IMAGE_ACCEPT)
+                            .build()
+                        chain.proceed(req)
+                    }
+                    .build()
+                val loader = ImageLoader.Builder(context.applicationContext)
+                    .okHttpClient(okHttp)
+                    .components {
+                        add(SvgDecoder.Factory())
+                    }
+                    .respectCacheHeaders(false)
+                    .crossfade(true)
+                    .build()
+                Coil.setImageLoader(loader)
+                coilConfigured = true
+            }
+        }
     }
 }
