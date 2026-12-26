@@ -987,7 +987,9 @@
         dom.stageNumberBadge.textContent = '#' + current.number;
       }
 
-      if (hideCurrentLabel) {
+      const hasImage = Boolean(current.imageDataUrl);
+      const hideStageLabel = hasImage && (hideCurrentLabel || !revealFlags.showLabel);
+      if (hideStageLabel) {
         dom.stageLabel.textContent = '';
         dom.stageLabel.style.display = 'none';
       } else {
