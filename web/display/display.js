@@ -881,7 +881,7 @@
     const totalCount = Number(state.totalLibraryCount) || allItems.length || 0;
 
     applyTheme(cfg.theme || 'dark');
-    dom.title.textContent = cfg.title || 'CUSTOM BINGO';
+    dom.title.textContent = cfg.title || state.libraryName || 'BINGO';
     dom.counter.textContent = totalCount > 0
       ? (drawnItems.length + ' / ' + totalCount + ' called')
       : (drawnItems.length + ' called');
@@ -1423,7 +1423,7 @@
       }
 
       localDisplayConfig = Object.assign({
-        title: 'CUSTOM BINGO',
+        title: 'BINGO',
         theme: 'dark',
         imageFit: 'cover',
         boardFontScale: 1.0,

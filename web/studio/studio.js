@@ -465,7 +465,7 @@
     merged.freeSpace = lib ? Boolean(lib.hasFreeSpace) : true;
     merged.columnLabels = getResolvedColLabels(lib);
     merged.columnColors = getResolvedColColors(lib);
-    if (!raw.headerTitle && lib) merged.headerTitle = lib.name.toUpperCase();
+    if ((!raw.headerTitle || raw.headerTitle.trim().toUpperCase() === 'CUSTOM BINGO') && lib && lib.name) merged.headerTitle = lib.name.toUpperCase();
     return merged;
   }
 
@@ -3731,7 +3731,7 @@
   });
 
   async function createBlankLibrary() {
-    const name = window.prompt('New Library Name:', 'My Custom Bingo');
+    const name = window.prompt('New Library Name:', '');
     if (!name || !name.trim()) return;
     const trimmedName = name.trim();
     const initialTemplate = Themes.applyTheme(Renderer.getDefaultTemplate(), 'classic-hall');

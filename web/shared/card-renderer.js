@@ -46,7 +46,7 @@
 
       // Optional header
       showHeader: true,
-      headerTitle: 'CUSTOM BINGO',
+      headerTitle: '',
       headerSubtitle: '',
       headerColor: '#0f172a',
       headerSize: 1.0,
