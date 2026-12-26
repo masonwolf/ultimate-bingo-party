@@ -169,6 +169,8 @@ class MainActivity : AppCompatActivity() {
                         onSetHostPlayerName = vm::setHostPlayerName,
                         onSetAutoDrawSeconds = vm::setAutoDrawSeconds,
                         onSetShowQrLobby = vm::setShowQrLobby,
+                        onSetShowCallColumn = vm::setShowCallColumn,
+                        onSetWaitToShowCallColumn = vm::setWaitToShowCallColumn,
                         onSetShowCallLabel = vm::setShowCallLabel,
                         onSetWaitToShowCallLabel = vm::setWaitToShowCallLabel,
                         onToggleAutoDrawPlayPause = vm::toggleAutoDrawPlayPause,

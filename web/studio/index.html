@@ -556,6 +556,14 @@
 
               <div style="display:flex; align-items:center; flex-wrap:wrap; gap:14px; margin-bottom:10px;">
                 <label class="checkbox-row" style="margin:0;">
+                  <input id="chkShowCallColumn" type="checkbox" checked />
+                  <span>Show column</span>
+                </label>
+                <label class="checkbox-row" style="margin:0;" title="With Timed Draws active, reveals the column badge in the last 3 seconds. For manual draws, reveals after 3 seconds.">
+                  <input id="chkWaitShowCallColumn" type="checkbox" />
+                  <span>Wait to show column</span>
+                </label>
+                <label class="checkbox-row" style="margin:0;">
                   <input id="chkShowCallLabel" type="checkbox" checked />
                   <span>Show label</span>
                 </label>
@@ -1011,6 +1019,6 @@
   <script src="../shared/qr.js?v=1"></script>
   <script src="../shared/sync.js?v=2"></script>
   <script src="../shared/cast-sender.js?v=2"></script>
-  <script src="studio.js?v=50"></script>
+  <script src="studio.js?v=51"></script>
 </body>
 </html>

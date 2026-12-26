@@ -142,6 +142,8 @@ fun LiveCallerScreen(
     onSetHostPlayerName: (String) -> Unit,
     onSetAutoDrawSeconds: (Int) -> Unit,
     onSetShowQrLobby: (Boolean) -> Unit,
+    onSetShowCallColumn: (Boolean) -> Unit = {},
+    onSetWaitToShowCallColumn: (Boolean) -> Unit = {},
     onSetShowCallLabel: (Boolean) -> Unit = {},
     onSetWaitToShowCallLabel: (Boolean) -> Unit = {},
     onToggleAutoDrawPlayPause: () -> Unit,
@@ -777,6 +779,51 @@ fun LiveCallerScreen(
                         StatTile("Drawn", drawnItems.size.toString(), Modifier.weight(1f))
                         StatTile("Remaining", remaining.toString(), Modifier.weight(1f))
                         StatTile("Total", lib.items.size.toString(), Modifier.weight(1f))
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clickable { onSetShowCallColumn(!ui.showCallColumn) }
+                                .padding(end = 4.dp)
+                        ) {
+                            Checkbox(
+                                checked = ui.showCallColumn,
+                                onCheckedChange = onSetShowCallColumn
+                            )
+                            Text(
+                                "Show column",
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                color = BingoColors.Text
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .alpha(if (ui.showCallColumn) 1f else 0.5f)
+                                .clickable(enabled = ui.showCallColumn) {
+                                    onSetWaitToShowCallColumn(!ui.waitToShowCallColumn)
+                                }
+                                .padding(end = 4.dp)
+                        ) {
+                            Checkbox(
+                                checked = ui.waitToShowCallColumn,
+                                onCheckedChange = onSetWaitToShowCallColumn,
+                                enabled = ui.showCallColumn
+                            )
+                            Text(
+                                "Wait to show column",
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                color = BingoColors.Text
+                            )
+                        }
                     }
 
                     Row(

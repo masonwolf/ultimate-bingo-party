@@ -77,6 +77,8 @@ data class CallerUiState(
     val roundNumber: Int = 1,
     val roundWinners: List<RoundWinner> = emptyList(),
     val showQrLobby: Boolean = true,
+    val showCallColumn: Boolean = true,
+    val waitToShowCallColumn: Boolean = false,
     val showCallLabel: Boolean = true,
     val waitToShowCallLabel: Boolean = false,
     val timedDrawsEnabled: Boolean = false,
@@ -117,6 +119,8 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
     private val _ui = MutableStateFlow(
         CallerUiState(
             hostPlayerName = tokenStore.getHostPlayerName(),
+            showCallColumn = tokenStore.getShowCallColumn(),
+            waitToShowCallColumn = tokenStore.getWaitToShowCallColumn(),
             showCallLabel = tokenStore.getShowCallLabel(),
             waitToShowCallLabel = tokenStore.getWaitToShowCallLabel()
         )
@@ -434,6 +438,8 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                 roundNumber = matchingForLib?.roundNumber ?: 1,
                 roundWinners = emptyList(),
                 showQrLobby = matchingForLib?.callerState?.showQrLobby ?: matchingForLib?.showQrLobby ?: true,
+                showCallColumn = matchingForLib?.callerState?.showColumn ?: it.showCallColumn,
+                waitToShowCallColumn = matchingForLib?.callerState?.waitToShowColumn ?: it.waitToShowCallColumn,
                 showCallLabel = matchingForLib?.callerState?.showLabel ?: it.showCallLabel,
                 waitToShowCallLabel = matchingForLib?.callerState?.waitToShowLabel ?: it.waitToShowCallLabel,
                 playAlongEnabled = resumePlayAlong,
@@ -629,6 +635,8 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                 drawnKeys = drawnKeys,
                 roundNumber = roundNumber,
                 sessionHasFreeSpace = hasFreeSpace,
+                showCallColumn = cs.showColumn,
+                waitToShowCallColumn = cs.waitToShowColumn,
                 showCallLabel = cs.showLabel,
                 waitToShowCallLabel = cs.waitToShowLabel,
                 showQrLobby = cs.showQrLobby,
@@ -1125,6 +1133,46 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
         } else if (_ui.value.drawnKeys.isEmpty()) {
+            pushFullCastSync()
+        }
+    }
+
+    fun setShowCallColumn(show: Boolean) {
+        tokenStore.saveShowCallColumn(show)
+        _ui.update { it.copy(showCallColumn = show) }
+        val sess = attachedSessionForSelectedLibrary()
+        if (sess != null) {
+            viewModelScope.launch {
+                runCatching {
+                    api.updateCallerState(
+                        sess.code,
+                        buildJsonObject { put("showColumn", show) }
+                    )
+                }.onSuccess { resp ->
+                    resp.sessionState?.let { applyAuthoritativeState(it) }
+                }
+            }
+        } else {
+            pushFullCastSync()
+        }
+    }
+
+    fun setWaitToShowCallColumn(wait: Boolean) {
+        tokenStore.saveWaitToShowCallColumn(wait)
+        _ui.update { it.copy(waitToShowCallColumn = wait) }
+        val sess = attachedSessionForSelectedLibrary()
+        if (sess != null) {
+            viewModelScope.launch {
+                runCatching {
+                    api.updateCallerState(
+                        sess.code,
+                        buildJsonObject { put("waitToShowColumn", wait) }
+                    )
+                }.onSuccess { resp ->
+                    resp.sessionState?.let { applyAuthoritativeState(it) }
+                }
+            }
+        } else {
             pushFullCastSync()
         }
     }
@@ -2090,6 +2138,8 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
         _ui.update { it.copy(displaySettings = next) }
         castManager.sendDisplaySettings(
             next,
+            showColumn = _ui.value.showCallColumn,
+            waitToShowColumn = _ui.value.waitToShowCallColumn,
             showLabel = _ui.value.showCallLabel,
             waitToShowLabel = _ui.value.waitToShowCallLabel
         )
@@ -2118,6 +2168,8 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                 autoDrawTimer = currentAutoDrawTimerPayload(),
                 pauseState = PauseStatePayload(paused = s.gamePaused, showOverlay = s.pauseOverlayVisible),
                 hasFreeSpace = s.sessionHasFreeSpace,
+                showColumn = s.showCallColumn,
+                waitToShowColumn = s.waitToShowCallColumn,
                 showLabel = s.showCallLabel,
                 waitToShowLabel = s.waitToShowCallLabel,
                 finalDrawCompleted = s.finalDrawCompleted,

@@ -96,6 +96,12 @@
     sessionHasFreeSpace: true,
     pdfIncludeFreeSpace: true,
     showQrLobby: true,
+    showColumn: (function () {
+      try { return localStorage.getItem('bingo_show_call_column') !== 'false'; } catch (e) { return true; }
+    })(),
+    waitToShowColumn: (function () {
+      try { return localStorage.getItem('bingo_wait_show_call_column') === 'true'; } catch (e) { return false; }
+    })(),
     showLabel: (function () {
       try { return localStorage.getItem('bingo_show_call_label') !== 'false'; } catch (e) { return true; }
     })(),
@@ -530,6 +536,8 @@
       displayConfig: Object.assign({}, state.displayConfig, {
         title: lib ? lib.name : 'ULTIMATE BINGO PARTY',
         includeCurrentInHistory: (state.displayConfig.includeCurrentInHistory !== false) && !isLabelRevealRestricted(),
+        showColumn: state.showColumn !== false,
+        waitToShowColumn: Boolean(state.waitToShowColumn),
         showLabel: state.showLabel !== false,
         waitToShowLabel: Boolean(state.waitToShowLabel)
       }),
@@ -541,6 +549,8 @@
       joinUrlFull: activeCode ? buildJoinUrlFull(activeCode) : null,
       joinUrlShort: activeCode ? buildJoinUrlShort(activeCode) : null,
       showQrLobby: effectiveShowQrLobby(),
+      showColumn: state.showColumn !== false,
+      waitToShowColumn: Boolean(state.waitToShowColumn),
       showLabel: state.showLabel !== false,
       waitToShowLabel: Boolean(state.waitToShowLabel),
       autoDrawEnabled: Boolean(state.timedDrawsEnabled),
@@ -627,6 +637,8 @@
       joinUrl: activeCode ? buildJoinUrlFull(activeCode) : null,
       joinUrlShort: activeCode ? buildJoinUrlShort(activeCode) : null,
       showQrLobby: effectiveShowQrLobby(),
+      showColumn: state.showColumn !== false,
+      waitToShowColumn: Boolean(state.waitToShowColumn),
       showLabel: state.showLabel !== false,
       waitToShowLabel: Boolean(state.waitToShowLabel),
       autoDrawEnabled: Boolean(state.timedDrawsEnabled),
@@ -641,6 +653,8 @@
       players: Array.isArray(state.lobbyPlayers) ? state.lobbyPlayers : [],
       displaySettings: Object.assign({}, state.displayConfig, {
         includeCurrentInHistory: (state.displayConfig.includeCurrentInHistory !== false) && !isLabelRevealRestricted(),
+        showColumn: state.showColumn !== false,
+        waitToShowColumn: Boolean(state.waitToShowColumn),
         showLabel: state.showLabel !== false,
         waitToShowLabel: Boolean(state.waitToShowLabel)
       }),
@@ -912,6 +926,14 @@
     const cs = ss.callerState;
     if (cs && typeof cs === 'object') {
       state.callerState = cs;
+      if (typeof cs.showColumn === 'boolean') {
+        state.showColumn = cs.showColumn;
+        try { localStorage.setItem('bingo_show_call_column', String(state.showColumn)); } catch (e) {}
+      }
+      if (typeof cs.waitToShowColumn === 'boolean') {
+        state.waitToShowColumn = cs.waitToShowColumn;
+        try { localStorage.setItem('bingo_wait_show_call_column', String(state.waitToShowColumn)); } catch (e) {}
+      }
       if (typeof cs.showLabel === 'boolean') {
         state.showLabel = cs.showLabel;
         try { localStorage.setItem('bingo_show_call_label', String(state.showLabel)); } catch (e) {}
@@ -4546,13 +4568,20 @@
       }
     });
   }
+  const chkShowCallColumn = $('chkShowCallColumn');
+  const chkWaitShowCallColumn = $('chkWaitShowCallColumn');
   const chkShowCallLabel = $('chkShowCallLabel');
   const chkWaitShowCallLabel = $('chkWaitShowCallLabel');
   const chkDispIncludeCurrent = $('dispIncludeCurrent');
   const lblDispIncludeCurrent = $('lblDispIncludeCurrent');
   const callerTextOnlyWarning = $('callerTextOnlyWarning');
   function isLabelRevealRestricted() {
-    return state.showLabel === false || Boolean(state.waitToShowLabel);
+    return (
+      state.showColumn === false ||
+      Boolean(state.waitToShowColumn) ||
+      state.showLabel === false ||
+      Boolean(state.waitToShowLabel)
+    );
   }
   function countTextOnlyItems(lib) {
     const items = lib && Array.isArray(lib.items) ? lib.items : [];
@@ -4565,8 +4594,14 @@
     return count;
   }
   function syncLabelRevealControls() {
+    const showCol = state.showColumn !== false;
     const show = state.showLabel !== false;
     const restricted = isLabelRevealRestricted();
+    if (chkShowCallColumn) chkShowCallColumn.checked = showCol;
+    if (chkWaitShowCallColumn) {
+      chkWaitShowCallColumn.checked = Boolean(state.waitToShowColumn);
+      chkWaitShowCallColumn.disabled = !showCol;
+    }
     if (chkShowCallLabel) chkShowCallLabel.checked = show;
     if (chkWaitShowCallLabel) {
       chkWaitShowCallLabel.checked = Boolean(state.waitToShowLabel);
@@ -4581,13 +4616,14 @@
     if (lblDispIncludeCurrent) {
       lblDispIncludeCurrent.style.opacity = restricted ? '0.5' : '';
       lblDispIncludeCurrent.title = restricted
-        ? 'Disabled while "Show label" is off or "Wait to show label" is enabled.'
+        ? 'Disabled while "Show column" / "Show label" is off or wait-to-reveal is enabled.'
         : '';
     }
     if (callerTextOnlyWarning) {
       const lib = getActiveLib();
       const textOnlyCount = countTextOnlyItems(lib);
-      if (restricted && textOnlyCount > 0) {
+      const labelRestricted = state.showLabel === false || Boolean(state.waitToShowLabel);
+      if (labelRestricted && textOnlyCount > 0) {
         const noun = textOnlyCount === 1
           ? 'item in this library is'
           : 'items in this library are';
@@ -4600,6 +4636,30 @@
     }
   }
   syncLabelRevealControls();
+  if (chkShowCallColumn) {
+    chkShowCallColumn.addEventListener('change', () => {
+      state.showColumn = Boolean(chkShowCallColumn.checked);
+      try { localStorage.setItem('bingo_show_call_column', String(state.showColumn)); } catch (e) {}
+      syncLabelRevealControls();
+      if (isAttachedToActiveLibrary()) {
+        postCallerState({ showColumn: state.showColumn });
+      } else {
+        broadcastDisplayState();
+      }
+    });
+  }
+  if (chkWaitShowCallColumn) {
+    chkWaitShowCallColumn.addEventListener('change', () => {
+      state.waitToShowColumn = Boolean(chkWaitShowCallColumn.checked);
+      try { localStorage.setItem('bingo_wait_show_call_column', String(state.waitToShowColumn)); } catch (e) {}
+      syncLabelRevealControls();
+      if (isAttachedToActiveLibrary()) {
+        postCallerState({ waitToShowColumn: state.waitToShowColumn });
+      } else {
+        broadcastDisplayState();
+      }
+    });
+  }
   if (chkShowCallLabel) {
     chkShowCallLabel.addEventListener('change', () => {
       state.showLabel = Boolean(chkShowCallLabel.checked);

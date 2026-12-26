@@ -181,6 +181,8 @@ class BingoCastManager(
         autoDrawTimer: AutoDrawTimerPayload? = null,
         pauseState: PauseStatePayload? = null,
         hasFreeSpace: Boolean = library.hasFreeSpace,
+        showColumn: Boolean = true,
+        waitToShowColumn: Boolean = false,
         showLabel: Boolean = true,
         waitToShowLabel: Boolean = false,
         finalDrawCompleted: Boolean = false,
@@ -221,6 +223,8 @@ class BingoCastManager(
                 put("joinUrlShort", joinUrlShort)
             }
             put("showQrLobby", showQrLobby)
+            put("showColumn", showColumn)
+            put("waitToShowColumn", waitToShowColumn)
             put("showLabel", showLabel)
             put("waitToShowLabel", waitToShowLabel)
             put("finalDrawCompleted", finalDrawCompleted)
@@ -235,7 +239,7 @@ class BingoCastManager(
             } else {
                 put("roundSummary", kotlinx.serialization.json.JsonNull)
             }
-            put("displaySettings", buildDisplaySettingsJson(displaySettings, showLabel, waitToShowLabel))
+            put("displaySettings", buildDisplaySettingsJson(displaySettings, showColumn, waitToShowColumn, showLabel, waitToShowLabel))
             if (overlay != null) {
                 put("overlayState", buildJsonObject {
                     put("status", if (overlay.hasBingo) "bingo" else "no-bingo")
@@ -269,6 +273,8 @@ class BingoCastManager(
         showQrLobby: Boolean? = null,
         players: List<LobbyPlayer>? = null,
         autoDrawTimer: AutoDrawTimerPayload? = null,
+        showColumn: Boolean? = null,
+        waitToShowColumn: Boolean? = null,
         showLabel: Boolean? = null,
         waitToShowLabel: Boolean? = null
     ) {
@@ -286,6 +292,8 @@ class BingoCastManager(
                 put("joinUrlShort", playBase.removePrefix("https://").removePrefix("http://"))
             }
             if (showQrLobby != null) put("showQrLobby", showQrLobby)
+            if (showColumn != null) put("showColumn", showColumn)
+            if (waitToShowColumn != null) put("waitToShowColumn", waitToShowColumn)
             if (showLabel != null) put("showLabel", showLabel)
             if (waitToShowLabel != null) put("waitToShowLabel", waitToShowLabel)
             if (players != null) put("players", buildPlayersJson(players))
@@ -420,10 +428,12 @@ class BingoCastManager(
 
     fun sendDisplaySettings(
         settings: DisplaySettings,
+        showColumn: Boolean? = null,
+        waitToShowColumn: Boolean? = null,
         showLabel: Boolean? = null,
         waitToShowLabel: Boolean? = null
     ) {
-        sendEnvelope("DISPLAY_SETTINGS", buildDisplaySettingsJson(settings, showLabel, waitToShowLabel))
+        sendEnvelope("DISPLAY_SETTINGS", buildDisplaySettingsJson(settings, showColumn, waitToShowColumn, showLabel, waitToShowLabel))
     }
 
     fun sendStandby() {
@@ -436,6 +446,8 @@ class BingoCastManager(
 
     private fun buildDisplaySettingsJson(
         s: DisplaySettings,
+        showColumn: Boolean? = null,
+        waitToShowColumn: Boolean? = null,
         showLabel: Boolean? = null,
         waitToShowLabel: Boolean? = null
     ): JsonObject = buildJsonObject {
@@ -443,15 +455,19 @@ class BingoCastManager(
         put("imageFit", s.imageFit)
         put("boardFontScale", s.boardFontScale)
         put("showNumberOnOverlay", s.showNumberOnOverlay)
+        val effectiveShowCol = showColumn ?: s.showCallColumn
+        val effectiveWaitCol = waitToShowColumn ?: s.waitToShowCallColumn
         val effectiveShow = showLabel ?: s.showCallLabel
         val effectiveWait = waitToShowLabel ?: s.waitToShowCallLabel
-        put("includeCurrentInHistory", s.includeCurrentInHistory && effectiveShow && !effectiveWait)
+        put("includeCurrentInHistory", s.includeCurrentInHistory && effectiveShowCol && !effectiveWaitCol && effectiveShow && !effectiveWait)
         put("enableBingoFlash", s.enableBingoFlash)
         put("bingoMessage", s.bingoMessage)
         put("bingoColor", s.bingoColor)
         put("bingoFlashSpeed", s.bingoFlashSpeed)
         put("noBingoMessage", s.noBingoMessage)
         put("noBingoColor", s.noBingoColor)
+        put("showColumn", effectiveShowCol)
+        put("waitToShowColumn", effectiveWaitCol)
         put("showLabel", effectiveShow)
         put("waitToShowLabel", effectiveWait)
     }

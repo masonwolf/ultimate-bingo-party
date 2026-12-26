@@ -30,6 +30,8 @@ data class DisplaySettings(
     val cardPriceCents: Int = 0,
     val maxCardsPerPlayer: Int = 1,
     val castAppId: String = "",
+    val showCallColumn: Boolean = true,
+    val waitToShowCallColumn: Boolean = false,
     val showCallLabel: Boolean = true,
     val waitToShowCallLabel: Boolean = false
 )
@@ -111,6 +113,8 @@ data class IssuedSeedEntry(
 
 @Serializable
 data class CallerStateDto(
+    val showColumn: Boolean = true,
+    val waitToShowColumn: Boolean = false,
     val showLabel: Boolean = true,
     val waitToShowLabel: Boolean = false,
     val showQrLobby: Boolean = true,

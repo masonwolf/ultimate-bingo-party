@@ -154,6 +154,8 @@ final class SessionRepo
             ? min(120, $autoDrawSecondsFallback)
             : 15;
         return [
+            'showColumn' => true,
+            'waitToShowColumn' => false,
             'showLabel' => true,
             'waitToShowLabel' => false,
             'showQrLobby' => $showQrLobby,
@@ -188,6 +190,12 @@ final class SessionRepo
             return $base;
         }
         $out = $base;
+        if (array_key_exists('showColumn', $raw)) {
+            $out['showColumn'] = (bool)$raw['showColumn'];
+        }
+        if (array_key_exists('waitToShowColumn', $raw)) {
+            $out['waitToShowColumn'] = (bool)$raw['waitToShowColumn'];
+        }
         if (array_key_exists('showLabel', $raw)) {
             $out['showLabel'] = (bool)$raw['showLabel'];
         }
@@ -540,6 +548,8 @@ final class SessionRepo
             }
         }
         // Keep caller-level label flags aligned with displaySettings overrides expected by hydrateRemoteState()
+        $displaySettings['showColumn'] = (bool)$callerState['showColumn'];
+        $displaySettings['waitToShowColumn'] = (bool)$callerState['waitToShowColumn'];
         $displaySettings['showLabel'] = (bool)$callerState['showLabel'];
         $displaySettings['waitToShowLabel'] = (bool)$callerState['waitToShowLabel'];
 
@@ -604,6 +614,8 @@ final class SessionRepo
             'joinUrl' => $joinUrl,
             'joinUrlShort' => $joinUrlShort,
             'showQrLobby' => !empty($callerState['showQrLobby']),
+            'showColumn' => !empty($callerState['showColumn']),
+            'waitToShowColumn' => !empty($callerState['waitToShowColumn']),
             'showLabel' => !empty($callerState['showLabel']),
             'waitToShowLabel' => !empty($callerState['waitToShowLabel']),
             'players' => $players,
@@ -1880,6 +1892,14 @@ final class SessionRepo
                 }
             }
 
+            if (array_key_exists('showColumn', $body)) {
+                $callerState['showColumn'] = (bool)$body['showColumn'];
+                $changed = true;
+            }
+            if (array_key_exists('waitToShowColumn', $body)) {
+                $callerState['waitToShowColumn'] = (bool)$body['waitToShowColumn'];
+                $changed = true;
+            }
             if (array_key_exists('showLabel', $body)) {
                 $callerState['showLabel'] = (bool)$body['showLabel'];
                 $changed = true;

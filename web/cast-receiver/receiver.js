@@ -86,6 +86,8 @@
     joinUrl: null,
     joinUrlShort: null,
     showQrLobby: true,
+    showColumn: true,
+    waitToShowColumn: false,
     showLabel: true,
     waitToShowLabel: false,
     players: [],
@@ -253,22 +255,27 @@
 
   function resolveLabelRevealFlags() {
     const cfg = state.displaySettings || {};
+    const showColumn = typeof state.showColumn === 'boolean'
+      ? state.showColumn
+      : (typeof cfg.showColumn === 'boolean' ? cfg.showColumn : true);
+    const waitToShowColumn = typeof state.waitToShowColumn === 'boolean'
+      ? state.waitToShowColumn
+      : (typeof cfg.waitToShowColumn === 'boolean' ? cfg.waitToShowColumn : false);
     const showLabel = typeof state.showLabel === 'boolean'
       ? state.showLabel
       : (typeof cfg.showLabel === 'boolean' ? cfg.showLabel : true);
     const waitToShowLabel = typeof state.waitToShowLabel === 'boolean'
       ? state.waitToShowLabel
       : (typeof cfg.waitToShowLabel === 'boolean' ? cfg.waitToShowLabel : false);
-    return { showLabel: showLabel, waitToShowLabel: waitToShowLabel };
+    return {
+      showColumn: showColumn,
+      waitToShowColumn: waitToShowColumn,
+      showLabel: showLabel,
+      waitToShowLabel: waitToShowLabel
+    };
   }
 
-  function shouldHideCurrentLabel(currentItem, hasImage, forceRevealFinal) {
-    if (!currentItem || !hasImage) return false;
-    if (forceRevealFinal) return false;
-    const flags = resolveLabelRevealFlags();
-    if (!flags.showLabel) return true;
-    if (!flags.waitToShowLabel) return false;
-
+  function isWithinWaitRevealWindow() {
     const explicitNextAt = Number(autoDrawTimerMeta.nextAtMs || 0);
     if (autoDrawTimerMeta.active || explicitNextAt > 0) {
       if (autoDrawTimerMeta.paused || (state.pauseState && state.pauseState.paused)) return true;
@@ -280,6 +287,24 @@
     if (state.pauseState && state.pauseState.paused) return true;
     if (currentCallShownAtMs <= 0) return false;
     return (Date.now() - currentCallShownAtMs) < 3000;
+  }
+
+  function shouldHideCurrentColumn(currentItem, forceRevealFinal) {
+    if (!currentItem) return false;
+    const flags = resolveLabelRevealFlags();
+    if (!flags.showColumn) return true;
+    if (forceRevealFinal) return false;
+    if (!flags.waitToShowColumn) return false;
+    return isWithinWaitRevealWindow();
+  }
+
+  function shouldHideCurrentLabel(currentItem, hasImage, forceRevealFinal) {
+    if (!currentItem || !hasImage) return false;
+    if (forceRevealFinal) return false;
+    const flags = resolveLabelRevealFlags();
+    if (!flags.showLabel) return true;
+    if (!flags.waitToShowLabel) return false;
+    return isWithinWaitRevealWindow();
   }
 
   function ensureLabelRevealTimer(shouldWait) {
@@ -811,8 +836,12 @@
       const rawImg = state.currentImageUrlOverride || current.imageUrl || current.imageDataUrl || '';
       const imgUrl = resolveImageUrl(rawImg);
       hideCurrentLabel = shouldHideCurrentLabel(current, Boolean(imgUrl), isFinalDrawCompleted);
+      const hideCurrentColumn = shouldHideCurrentColumn(current, isFinalDrawCompleted);
       const revealFlags = resolveLabelRevealFlags();
-      ensureLabelRevealTimer(hideCurrentLabel && revealFlags.showLabel && revealFlags.waitToShowLabel);
+      ensureLabelRevealTimer(
+        (hideCurrentLabel && revealFlags.showLabel && revealFlags.waitToShowLabel) ||
+        (hideCurrentColumn && revealFlags.showColumn && revealFlags.waitToShowColumn)
+      );
       ensureFinalDrawExpiryTimer(allDrawn && !isFinalDrawCompleted);
 
       if (imgUrl) {
@@ -834,7 +863,7 @@
 
       dom.stageColumnBadge.className = 'stage-column-badge col-' + colNum;
       dom.stageColumnBadge.textContent = colFullNames[colIdx] || colNames[colIdx];
-      dom.stageColumnBadge.style.display = 'inline-flex';
+      dom.stageColumnBadge.style.display = hideCurrentColumn ? 'none' : 'inline-flex';
 
       if (cfg.showNumberOnOverlay === false) {
         dom.stageNumberBadge.style.display = 'none';
@@ -870,6 +899,8 @@
     const effectiveIncludeCurrent = isFinalDrawCompleted
       ? true
       : (cfg.includeCurrentInHistory !== false)
+        && effectiveRevealFlags.showColumn
+        && !effectiveRevealFlags.waitToShowColumn
         && effectiveRevealFlags.showLabel
         && !effectiveRevealFlags.waitToShowLabel
         && !hideCurrentLabel;
@@ -959,12 +990,16 @@
       state.joinUrl = p.joinUrl || null;
       state.joinUrlShort = p.joinUrlShort || null;
       if (typeof p.showQrLobby === 'boolean') state.showQrLobby = p.showQrLobby;
+      if (typeof p.showColumn === 'boolean') state.showColumn = p.showColumn;
+      if (typeof p.waitToShowColumn === 'boolean') state.waitToShowColumn = p.waitToShowColumn;
       if (typeof p.showLabel === 'boolean') state.showLabel = p.showLabel;
       if (typeof p.waitToShowLabel === 'boolean') state.waitToShowLabel = p.waitToShowLabel;
       if (Array.isArray(p.players)) state.players = p.players;
       if (p.roundSummary !== undefined) state.roundSummary = p.roundSummary;
       if (p.displaySettings && typeof p.displaySettings === 'object') {
         state.displaySettings = Object.assign({}, state.displaySettings, p.displaySettings);
+        if (typeof p.displaySettings.showColumn === 'boolean') state.showColumn = p.displaySettings.showColumn;
+        if (typeof p.displaySettings.waitToShowColumn === 'boolean') state.waitToShowColumn = p.displaySettings.waitToShowColumn;
         if (typeof p.displaySettings.showLabel === 'boolean') state.showLabel = p.displaySettings.showLabel;
         if (typeof p.displaySettings.waitToShowLabel === 'boolean') state.waitToShowLabel = p.displaySettings.waitToShowLabel;
       }
@@ -1021,6 +1056,8 @@
       if (p.joinUrl !== undefined) state.joinUrl = p.joinUrl;
       if (p.joinUrlShort !== undefined) state.joinUrlShort = p.joinUrlShort;
       if (typeof p.showQrLobby === 'boolean') state.showQrLobby = p.showQrLobby;
+      if (typeof p.showColumn === 'boolean') state.showColumn = p.showColumn;
+      if (typeof p.waitToShowColumn === 'boolean') state.waitToShowColumn = p.waitToShowColumn;
       if (typeof p.showLabel === 'boolean') state.showLabel = p.showLabel;
       if (typeof p.waitToShowLabel === 'boolean') state.waitToShowLabel = p.waitToShowLabel;
       if (Array.isArray(p.players)) state.players = p.players;
@@ -1123,9 +1160,13 @@
       const prevInclude = state.displaySettings.includeCurrentInHistory;
       const prevFit = state.displaySettings.imageFit;
       const prevShowNum = state.displaySettings.showNumberOnOverlay;
+      const prevShowColumn = state.showColumn;
+      const prevWaitColumn = state.waitToShowColumn;
       const prevShowLabel = state.showLabel;
       const prevWaitLabel = state.waitToShowLabel;
       state.displaySettings = Object.assign({}, state.displaySettings, p);
+      if (typeof p.showColumn === 'boolean') state.showColumn = p.showColumn;
+      if (typeof p.waitToShowColumn === 'boolean') state.waitToShowColumn = p.waitToShowColumn;
       if (typeof p.showLabel === 'boolean') state.showLabel = p.showLabel;
       if (typeof p.waitToShowLabel === 'boolean') state.waitToShowLabel = p.waitToShowLabel;
       applyTheme(state.displaySettings.theme || 'dark');
@@ -1135,6 +1176,8 @@
         state.displaySettings.includeCurrentInHistory !== prevInclude ||
         state.displaySettings.imageFit !== prevFit ||
         state.displaySettings.showNumberOnOverlay !== prevShowNum ||
+        state.showColumn !== prevShowColumn ||
+        state.waitToShowColumn !== prevWaitColumn ||
         state.showLabel !== prevShowLabel ||
         state.waitToShowLabel !== prevWaitLabel
       ) {

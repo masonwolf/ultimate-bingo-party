@@ -43,6 +43,18 @@ class TokenStore(context: Context) {
         prefs.edit().putString(KEY_HOST_PLAYER_NAME, name).apply()
     }
 
+    fun getShowCallColumn(): Boolean = prefs.getBoolean(KEY_SHOW_CALL_COLUMN, true)
+
+    fun saveShowCallColumn(show: Boolean) {
+        prefs.edit().putBoolean(KEY_SHOW_CALL_COLUMN, show).apply()
+    }
+
+    fun getWaitToShowCallColumn(): Boolean = prefs.getBoolean(KEY_WAIT_SHOW_CALL_COLUMN, false)
+
+    fun saveWaitToShowCallColumn(wait: Boolean) {
+        prefs.edit().putBoolean(KEY_WAIT_SHOW_CALL_COLUMN, wait).apply()
+    }
+
     fun getShowCallLabel(): Boolean = prefs.getBoolean(KEY_SHOW_CALL_LABEL, true)
 
     fun saveShowCallLabel(show: Boolean) {
@@ -60,6 +72,8 @@ class TokenStore(context: Context) {
         private const val KEY_DRAWS_PREFIX = "local_draws_"
         private const val KEY_LAST_CRASH = "last_uncaught_crash"
         private const val KEY_HOST_PLAYER_NAME = "host_player_name"
+        private const val KEY_SHOW_CALL_COLUMN = "show_call_column"
+        private const val KEY_WAIT_SHOW_CALL_COLUMN = "wait_show_call_column"
         private const val KEY_SHOW_CALL_LABEL = "show_call_label"
         private const val KEY_WAIT_SHOW_CALL_LABEL = "wait_show_call_label"
     }
