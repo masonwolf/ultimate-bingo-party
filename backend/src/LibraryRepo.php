@@ -190,6 +190,9 @@ final class LibraryRepo
         $hasFreeSpace = array_key_exists('hasFreeSpace', $body) ? (bool)$body['hasFreeSpace'] : true;
         $columns = LibraryValidation::normalizeColumns(is_array($body['columns'] ?? null) ? $body['columns'] : null);
         $template = LibraryValidation::sanitizeTemplate(is_array($body['template'] ?? null) ? $body['template'] : []);
+        if ($libraryId === 0 && trim((string)($template['headerTitle'] ?? '')) === '') {
+            $template['headerTitle'] = strtoupper($name);
+        }
         $clearPaperSeeds = !empty($body['clearPaperSeeds']);
 
         // Allow curated relative paths if owner OR if library was imported from a curated catalog pack

@@ -3710,14 +3710,17 @@
   async function createBlankLibrary() {
     const name = window.prompt('New Library Name:', 'My Custom Bingo');
     if (!name || !name.trim()) return;
+    const trimmedName = name.trim();
+    const initialTemplate = Themes.applyTheme(Renderer.getDefaultTemplate(), 'classic-hall');
+    initialTemplate.headerTitle = trimmedName.toUpperCase();
     try {
       const res = await Api.request('/libraries/save', {
         method: 'POST',
         body: {
-          name: name.trim(),
+          name: trimmedName,
           hasFreeSpace: true,
           columns: { labels: ['', '', '', '', ''], fullNames: ['', '', '', '', ''], colors: Core.DEFAULT_COLUMN_COLORS.slice() },
-          template: Themes.applyTheme(Renderer.getDefaultTemplate(), 'classic-hall'),
+          template: initialTemplate,
           items: []
         }
       });
