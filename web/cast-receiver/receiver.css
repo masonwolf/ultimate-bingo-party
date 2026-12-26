@@ -1166,9 +1166,9 @@ body.theme-light .pause-icon-badge {
   display: flex;
   flex-wrap: wrap;
   align-content: flex-start;
+  align-items: flex-start;
   justify-content: center;
-  gap: 12px 14px;
-  gap: clamp(10px, 1.4vh, 18px) clamp(10px, 1.3vw, 18px);
+  gap: 0;
   overflow: hidden;
   padding: 6px 2px;
 }
@@ -1176,6 +1176,10 @@ body.theme-light .pause-icon-badge {
 .board-player-pill {
   display: inline-flex;
   align-items: center;
+  align-self: flex-start;
+  flex: 0 0 auto;
+  height: auto;
+  margin: 6px 7px;
   gap: 8px;
   padding: 10px 22px;
   padding: clamp(8px, 1.2vh, 16px) clamp(16px, 1.8vw, 28px);
