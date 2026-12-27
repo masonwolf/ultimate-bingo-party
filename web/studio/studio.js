@@ -1376,11 +1376,19 @@
           '</div>' +
         '</div>' +
         '<input class="input col-short-in" type="text" maxlength="20" placeholder="' + Core.DEFAULT_COLUMN_CODES[idx] + '" value="' + esc(rawLbl) + '" title="Short code on cards" />' +
-        '<input class="input col-full-in" type="text" maxlength="32" placeholder="Optional full name" value="' + esc(rawFull) + '" title="Full name shown when drawn" />';
+        '<input class="input col-full-in" type="text" maxlength="32" placeholder="Optional full name" value="' + esc(rawFull) + '" title="Full name shown when drawn" />' +
+        '<div style="display:flex; align-items:center; gap:4px;">' +
+          '<input class="input col-range-in" type="text" placeholder="e.g. 1-15" title="Assign item numbers (e.g. 1-15 or 1-10, 14) to this column" style="min-width:0; flex:1; font-size:11px; padding:4px 6px;" />' +
+          '<button class="btn btn-sm col-range-btn" type="button" style="padding:4px 8px; font-size:11px; white-space:nowrap;">Assign</button>' +
+        '</div>';
 
       pill.querySelector('.quintile-color').disabled = isReadOnly;
       pill.querySelector('.col-short-in').disabled = isReadOnly;
       pill.querySelector('.col-full-in').disabled = isReadOnly;
+      const rangeIn = pill.querySelector('.col-range-in');
+      const rangeBtn = pill.querySelector('.col-range-btn');
+      rangeIn.disabled = isReadOnly;
+      rangeBtn.disabled = isReadOnly;
       pill.querySelector('.quintile-color').addEventListener('input', (e) => {
         lib.columns.colors[idx] = e.target.value;
         applyColumnColorsCss(lib);
@@ -1397,6 +1405,65 @@
         lib.columns.fullNames[idx] = e.target.value;
         scheduleLibrarySave(false);
         broadcastDisplayState();
+      });
+      const applyColRange = () => {
+        if (isReadOnly) return;
+        const raw = (rangeIn.value || '').trim();
+        if (!raw) {
+          toast('Enter item numbers or ranges (e.g. 1-15 or 1-10, 14).', true);
+          return;
+        }
+        const targetNums = new Set();
+        const parts = raw.split(',');
+        for (let p = 0; p < parts.length; p++) {
+          const token = parts[p].trim();
+          if (!token) continue;
+          const mRange = token.match(/^(\d+)\s*[-\u2013]\s*(\d+)$/);
+          if (mRange) {
+            let a = parseInt(mRange[1], 10);
+            let b = parseInt(mRange[2], 10);
+            if (a > b) { const tmp = a; a = b; b = tmp; }
+            for (let n = a; n <= b; n++) targetNums.add(n);
+            continue;
+          }
+          const mSingle = token.match(/^(\d+)$/);
+          if (mSingle) {
+            targetNums.add(parseInt(mSingle[1], 10));
+            continue;
+          }
+          toast('Invalid range "' + token + '". Use formats like 1-15 or 1-10, 14.', true);
+          return;
+        }
+        if (targetNums.size === 0) {
+          toast('Enter item numbers or ranges (e.g. 1-15 or 1-10, 14).', true);
+          return;
+        }
+        let matched = 0;
+        const colNum = idx + 1;
+        items.forEach((it) => {
+          if (targetNums.has(Number(it.number))) {
+            it.column = colNum;
+            matched++;
+          }
+        });
+        if (matched === 0) {
+          toast('No items in this library match "' + raw + '".', true);
+          return;
+        }
+        const colName = (lib.columns && lib.columns.fullNames && lib.columns.fullNames[idx] && lib.columns.fullNames[idx].trim()) ||
+          colLabels[idx] || Core.DEFAULT_COLUMN_CODES[idx];
+        renderLibraryTab();
+        renderDesignerPreview();
+        renderCallerTab();
+        scheduleLibrarySave(false);
+        toast('Assigned ' + matched + ' item' + (matched === 1 ? '' : 's') + ' to ' + colName + ' (Col ' + colNum + ').');
+      };
+      rangeBtn.addEventListener('click', applyColRange);
+      rangeIn.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          applyColRange();
+        }
       });
 
       qBar.appendChild(pill);
