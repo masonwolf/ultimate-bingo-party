@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ultimate Bingo Party — Audience Display</title>
   <link rel="icon" type="image/svg+xml" href="../favicon.svg?v=1" />
-  <link rel="stylesheet" href="display.css?v=13" />
+  <link rel="stylesheet" href="display.css?v=14" />
 </head>
 <body class="theme-dark">
   <!-- Shrinking Right-to-Left Auto-Draw Timer Bar -->
@@ -176,9 +176,21 @@
     </div>
   </div>
 
+  <div id="disconnectOverlay" class="disconnect-overlay" style="display:none;" hidden role="alertdialog" aria-live="assertive" aria-labelledby="disconnectOverlayTitle">
+    <div class="disconnect-overlay-card">
+      <div class="disconnect-icon" aria-hidden="true">⚠️</div>
+      <h2 id="disconnectOverlayTitle" class="disconnect-overlay-title">Display Disconnected</h2>
+      <p id="disconnectOverlayMsg" class="disconnect-overlay-msg">Host session timed out or disconnected. Waiting to reconnect automatically — if you signed out, sign back in to Studio or close this window and relaunch Audience Display.</p>
+      <div class="disconnect-status-pill">
+        <span class="disconnect-status-dot" aria-hidden="true"></span>
+        <span>Attempting to reconnect…</span>
+      </div>
+    </div>
+  </div>
+
   <script src="../shared/prng.js?v=1"></script>
   <script src="../shared/sync.js?v=2"></script>
   <script src="../shared/qr.js?v=1"></script>
-  <script src="display.js?v=27"></script>
+  <script src="display.js?v=28"></script>
 </body>
 </html>

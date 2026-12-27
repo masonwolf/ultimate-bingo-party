@@ -2379,6 +2379,7 @@
     renderLibraryTab();
     syncDesignerControls();
     renderCallerTab();
+    sync.send('PING', { ts: Date.now() });
     broadcastDisplayState();
     await refreshActiveSessionLedger();
     if (o.switchToCaller) switchTab('caller');
@@ -3777,6 +3778,7 @@
     renderLibraryTab();
     syncDesignerControls();
     renderCallerTab();
+    sync.send('PING', { ts: Date.now() });
     broadcastDisplayState();
 
     // Load Owner-only Catalog Builder packs list in background
@@ -3849,6 +3851,7 @@
         state.user = me.user;
         await enterStudio();
       } else {
+        sync.send('HOST_DISCONNECTED', { reason: 'auth_timeout' });
         document.body.classList.add('auth-locked');
         $('studioShell').style.display = 'none';
         $('authGate').style.display = 'flex';
@@ -4109,6 +4112,7 @@
 
   $('btnSignOut').addEventListener('click', async () => {
     closeUserMenu();
+    sync.send('HOST_DISCONNECTED', { reason: 'auth_timeout' });
     try { await Api.request('/auth/logout', { method: 'POST' }); } catch (e) {}
     state.user = null;
     state.libraries = [];
@@ -4166,6 +4170,7 @@
     renderLibraryTab();
     syncDesignerControls();
     renderCallerTab();
+    sync.send('PING', { ts: Date.now() });
     broadcastDisplayState();
   });
 

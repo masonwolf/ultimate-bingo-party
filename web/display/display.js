@@ -70,7 +70,9 @@
     displayJoinForm: document.getElementById('displayJoinForm'),
     displayCodeInput: document.getElementById('displayCodeInput'),
     displayJoinBtn: document.getElementById('displayJoinBtn'),
-    displayJoinError: document.getElementById('displayJoinError')
+    displayJoinError: document.getElementById('displayJoinError'),
+    disconnectOverlay: document.getElementById('disconnectOverlay'),
+    disconnectOverlayMsg: document.getElementById('disconnectOverlayMsg')
   };
 
   let lastRenderedDrawKey = null;
@@ -86,6 +88,14 @@
   const preloadedImageUrls = new Set();
   let receivedCallerState = false;
   let lastCallerContactTs = 0;
+  let lastStudioPingAt = 0;
+  let lastRemoteSuccessAt = 0;
+  let hostExplicitlyDisconnected = false;
+  let remoteSessionEnded = false;
+  let hasEverConnected = false;
+  let isDisconnectOverlayShown = false;
+  let remotePollIntervalMs = 700;
+  let remotePollFailedCount = 0;
   let overlayTimerA = null;
   let overlayTimerB = null;
   let currentRoundSummary = null;
@@ -126,8 +136,80 @@
   let localOverlayState = null;
   let localPublishedGame = null;
 
+  function isLocalStudioConnected() {
+    return lastStudioPingAt > 0 && (Date.now() - lastStudioPingAt) < 12000 && !hostExplicitlyDisconnected;
+  }
+
+  function isRemoteSessionConnected() {
+    return Boolean(activeRemoteCode) && lastRemoteSuccessAt > 0 && (Date.now() - lastRemoteSuccessAt) < 12000 && !remoteSessionEnded;
+  }
+
   function isCallerConnected() {
-    return (Date.now() - lastCallerContactTs) < 8500;
+    return isLocalStudioConnected() || isRemoteSessionConnected();
+  }
+
+  function showDisconnectOverlay(reason) {
+    if (!dom.disconnectOverlay) return;
+    if (dom.disconnectOverlayMsg) {
+      if (reason === 'ended') {
+        dom.disconnectOverlayMsg.textContent = 'This game session has ended or expired. Close this window or start a new session in Studio to reconnect.';
+      } else if (reason === 'host_signed_out') {
+        dom.disconnectOverlayMsg.textContent = 'Host signed out or session timed out. Sign back in to Studio to reconnect automatically, or close this window and relaunch Audience Display.';
+      } else {
+        dom.disconnectOverlayMsg.textContent = 'Host session timed out or disconnected. Waiting to reconnect automatically — if you signed out, sign back in to Studio or close this window and relaunch Audience Display.';
+      }
+    }
+    dom.disconnectOverlay.hidden = false;
+    dom.disconnectOverlay.style.display = 'flex';
+    isDisconnectOverlayShown = true;
+  }
+
+  function hideDisconnectOverlay() {
+    if (!dom.disconnectOverlay) return;
+    dom.disconnectOverlay.style.display = 'none';
+    dom.disconnectOverlay.hidden = true;
+    isDisconnectOverlayShown = false;
+  }
+
+  function setRemotePollInterval(ms) {
+    if (!activeRemoteCode || remoteSessionEnded) return;
+    const nextMs = Number(ms) || 700;
+    if (remotePollTimer !== null && remotePollIntervalMs === nextMs) return;
+    stopRemotePolling();
+    remotePollIntervalMs = nextMs;
+    remotePollTimer = setInterval(pollRemoteDisplayOnce, nextMs);
+  }
+
+  function checkConnectionWatchdog() {
+    if (dom.displayJoinOverlay && dom.displayJoinOverlay.style.display === 'flex') {
+      if (isDisconnectOverlayShown) hideDisconnectOverlay();
+      return;
+    }
+    const localOk = isLocalStudioConnected();
+    const remoteOk = isRemoteSessionConnected();
+    if (localOk || remoteOk) {
+      if (isDisconnectOverlayShown) {
+        hideDisconnectOverlay();
+        sync.send('REQUEST_STATE', { ts: Date.now() });
+        if (activeRemoteCode && !remoteSessionEnded) {
+          setRemotePollInterval(700);
+        }
+      }
+      return;
+    }
+    if (!hasEverConnected && !urlGameCode) return;
+    if (!hasEverConnected && urlGameCode && !remoteSessionEnded && remotePollFailedCount < 2) return;
+
+    let reason = 'timeout';
+    if (remoteSessionEnded && !localOk) {
+      reason = 'ended';
+    } else if (hostExplicitlyDisconnected && !remoteOk) {
+      reason = 'host_signed_out';
+    }
+    showDisconnectOverlay(reason);
+    if (activeRemoteCode && !remoteSessionEnded) {
+      setRemotePollInterval(3000);
+    }
   }
 
   let autoDrawRafId = null;
@@ -1313,8 +1395,15 @@
   function handleDisplayMessage(msg) {
     if (!msg || typeof msg !== 'object') return;
     const p = msg.payload || {};
+    if (msg.type === 'HOST_DISCONNECTED') {
+      hostExplicitlyDisconnected = true;
+      checkConnectionWatchdog();
+      return;
+    }
     if (msg.type === 'PAUSE_STATE') {
       lastCallerContactTs = Date.now();
+      lastStudioPingAt = Date.now();
+      hostExplicitlyDisconnected = false;
       const ps = (p.pauseState && typeof p.pauseState === 'object') ? p.pauseState : p;
       currentPauseState = {
         paused: Boolean(ps.paused),
@@ -1324,27 +1413,46 @@
       if (p.autoDrawTimer !== undefined) {
         applyAutoDrawTimer(p.autoDrawTimer);
       }
+      if (isDisconnectOverlayShown) hideDisconnectOverlay();
       return;
     }
     if (msg.type === 'AUTO_DRAW_TIMER') {
       lastCallerContactTs = Date.now();
+      lastStudioPingAt = Date.now();
+      hostExplicitlyDisconnected = false;
       applyAutoDrawTimer(p);
       return;
     }
     if (msg.type === 'STATE_UPDATE' || msg.type === 'STATE_SYNC') {
       lastCallerContactTs = Date.now();
+      lastStudioPingAt = Date.now();
+      hostExplicitlyDisconnected = false;
+      hasEverConnected = true;
       receivedCallerState = true;
-      if (!activeRemoteCode) {
-        stopRemotePolling();
-      }
+      if (isDisconnectOverlayShown) hideDisconnectOverlay();
       hideDisplayJoinOverlay();
       renderState(p);
+      // Always keep polling the active gameCode snapshot so phone controller actions
+      // still reach this display even if the laptop Studio tab's auth times out.
+      const incomingCode = String((p && p.gameCode) || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (incomingCode.length >= 3 && (incomingCode !== activeRemoteCode || remoteSessionEnded || remotePollTimer === null)) {
+        startRemoteDisplaySync(incomingCode, { background: true });
+      }
       sync.send('PONG', { ts: Date.now() });
     } else if (msg.type === 'PING') {
       lastCallerContactTs = Date.now();
+      lastStudioPingAt = Date.now();
+      const wasDisconnected = hostExplicitlyDisconnected || isDisconnectOverlayShown;
+      hostExplicitlyDisconnected = false;
+      if (wasDisconnected) {
+        hideDisconnectOverlay();
+        sync.send('REQUEST_STATE', { ts: Date.now() });
+      }
       sync.send('PONG', { ts: Date.now() });
     } else if (msg.type === 'VERIFY_RESULT') {
       lastCallerContactTs = Date.now();
+      lastStudioPingAt = Date.now();
+      hostExplicitlyDisconnected = false;
       handleModalVerifyResult(p);
     } else if (msg.type === 'CLAIM_VERIFYING') {
       clearOverlayTimers();
@@ -1863,18 +1971,21 @@
         cache: 'no-store'
       });
       if (resp.status === 404 || resp.status === 410) {
+        remotePollFailedCount += 1;
         if (remoteHydrated) {
           stopRemotePolling();
+          remoteSessionEnded = true;
           clearOverlayTimers();
           applyAutoDrawTimer(null);
           currentCustomOverlay = null;
           currentRoundSummary = null;
           renderResultOverlay(null, remoteState.displaySettings);
           renderRoundSummaryOverlay(null);
-          activeRemoteCode = null;
           remoteHydrated = false;
           lastRemoteEventSeq = 0;
-          showDisplayJoinOverlay('Game ' + code + ' has ended. Enter a new Game Code to connect.');
+          if (!isLocalStudioConnected()) {
+            showDisconnectOverlay('ended');
+          }
           return;
         }
         if (!remoteInfoChecked) {
@@ -1883,12 +1994,21 @@
             const infoResp = await fetch('../api/v1/play/info?code=' + encodeURIComponent(code), { cache: 'no-store' });
             if (infoResp.status === 404 || infoResp.status === 410) {
               stopRemotePolling();
-              activeRemoteCode = null;
-              showDisplayJoinOverlay('Game code ' + code + ' not found or has ended.');
+              remoteSessionEnded = true;
+              if (!isLocalStudioConnected() && hasEverConnected) {
+                showDisconnectOverlay('ended');
+              } else if (!isLocalStudioConnected()) {
+                activeRemoteCode = null;
+                showDisplayJoinOverlay('Game code ' + code + ' not found or has ended.');
+              }
               return;
             }
             const infoData = await infoResp.json().catch(function () { return null; });
             if (infoData && infoData.ok && infoData.info) {
+              lastRemoteSuccessAt = Date.now();
+              remoteSessionEnded = false;
+              remotePollFailedCount = 0;
+              hasEverConnected = true;
               hydrateRemoteState({
                 libraryName: infoData.info.libraryName || infoData.info.gameTitle || 'Ultimate Bingo Party',
                 gameCode: code,
@@ -1903,30 +2023,47 @@
         }
         return;
       }
-      if (!resp.ok) return;
+      if (!resp.ok) {
+        remotePollFailedCount += 1;
+        return;
+      }
       const data = await resp.json();
       if (!data || typeof data !== 'object') return;
       if (activeRemoteCode !== code) return;
 
       if (data.ended === true || data.status === 'ended' || data.st === 'ended') {
         stopRemotePolling();
+        remoteSessionEnded = true;
         clearOverlayTimers();
         applyAutoDrawTimer(null);
         currentCustomOverlay = null;
         currentRoundSummary = null;
         renderResultOverlay(null, remoteState.displaySettings);
         renderRoundSummaryOverlay(null);
-        activeRemoteCode = null;
         remoteHydrated = false;
         lastRemoteEventSeq = 0;
-        showDisplayJoinOverlay('Game ' + code + ' has ended. Enter a new Game Code to connect.');
+        if (!isLocalStudioConnected()) {
+          showDisconnectOverlay('ended');
+        }
         return;
       }
 
+      lastRemoteSuccessAt = Date.now();
+      remoteSessionEnded = false;
+      remotePollFailedCount = 0;
+      hasEverConnected = true;
+      if (isDisconnectOverlayShown) {
+        hideDisconnectOverlay();
+        setRemotePollInterval(700);
+      }
       hideDisplayJoinOverlay();
       const seq = Number(data.eventSeq) || 0;
       if (!remoteHydrated || seq > lastRemoteEventSeq + 1) {
-        hydrateRemoteState(data.state || {});
+        // When local Studio is still actively connected and we just started polling in the
+        // background, sync seq without overwriting a potentially newer in-memory local state.
+        if (!isLocalStudioConnected() || !receivedCallerState) {
+          hydrateRemoteState(data.state || {});
+        }
         remoteHydrated = true;
         lastRemoteEventSeq = seq;
       } else if (seq > lastRemoteEventSeq && data.lastEvent && data.lastEvent.type) {
@@ -1934,27 +2071,36 @@
         applyRemoteEvent(String(data.lastEvent.type), data.lastEvent.payload || {});
       }
     } catch (e) {
-      // Transient network hiccup — next 700ms poll retries silently
+      remotePollFailedCount += 1;
+      // Transient network hiccup — next poll retries automatically
     }
   }
 
-  function startRemoteDisplaySync(code) {
+  function startRemoteDisplaySync(code, opts) {
     const clean = String(code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3);
     if (clean.length < 3) {
-      showDisplayJoinOverlay('Please enter a valid 3-letter Game Code.');
+      if (!(opts && opts.background)) {
+        showDisplayJoinOverlay('Please enter a valid 3-letter Game Code.');
+      }
       return;
     }
+    const isBackground = Boolean(opts && opts.background);
     stopRemotePolling();
     activeRemoteCode = clean;
     lastRemoteEventSeq = 0;
     remoteHydrated = false;
     remoteInfoChecked = false;
-    hideDisplayJoinOverlay();
-    try {
-      const u = new URL(window.location.href);
-      u.searchParams.set('code', clean);
-      window.history.replaceState({}, '', u.toString());
-    } catch (e) {}
+    remoteSessionEnded = false;
+    remotePollFailedCount = 0;
+    remotePollIntervalMs = 700;
+    if (!isBackground) {
+      hideDisplayJoinOverlay();
+      try {
+        const u = new URL(window.location.href);
+        u.searchParams.set('code', clean);
+        window.history.replaceState({}, '', u.toString());
+      } catch (e) {}
+    }
     pollRemoteDisplayOnce();
     remotePollTimer = setInterval(pollRemoteDisplayOnce, 700);
   }
@@ -1989,8 +2135,10 @@
 
   setInterval(function () {
     sync.send('PONG', { ts: Date.now() });
-    if (!receivedCallerState && !activeRemoteCode) {
+    if ((!receivedCallerState && !activeRemoteCode) || isDisconnectOverlayShown) {
       sync.send('REQUEST_STATE', { ts: Date.now() });
     }
   }, 3000);
+
+  setInterval(checkConnectionWatchdog, 2000);
 })();
