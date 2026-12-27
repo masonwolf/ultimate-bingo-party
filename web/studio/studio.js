@@ -1966,7 +1966,9 @@
       const effectiveMax = (state.activeSession && state.activeSession.maxCardsPerPlayer)
         ? state.activeSession.maxCardsPerPlayer
         : p.maxCardsPerPlayer;
-      if (effectivePrice === 0) {
+      if (!canSellCards()) {
+        callerSummaryEl.textContent = effectiveMax + ' card' + (effectiveMax === 1 ? '' : 's') + ' per phone';
+      } else if (effectivePrice === 0) {
         callerSummaryEl.textContent = 'Free ($0.00) · ' + effectiveMax + ' card' + (effectiveMax === 1 ? '' : 's') + ' per phone';
       } else {
         callerSummaryEl.textContent = formatUsdCents(effectivePrice) + ' / card · Up to ' + effectiveMax + ' card' + (effectiveMax === 1 ? '' : 's') + ' per phone';
