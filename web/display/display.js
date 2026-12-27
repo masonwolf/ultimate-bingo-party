@@ -185,6 +185,10 @@
       if (isDisconnectOverlayShown) hideDisconnectOverlay();
       return;
     }
+    if (remoteSessionEnded || currentRoundSummary) {
+      if (isDisconnectOverlayShown) hideDisconnectOverlay();
+      return;
+    }
     const localOk = isLocalStudioConnected();
     const remoteOk = isRemoteSessionConnected();
     if (localOk || remoteOk) {
@@ -200,12 +204,7 @@
     if (!hasEverConnected && !urlGameCode) return;
     if (!hasEverConnected && urlGameCode && !remoteSessionEnded && remotePollFailedCount < 2) return;
 
-    let reason = 'timeout';
-    if (remoteSessionEnded && !localOk) {
-      reason = 'ended';
-    } else if (hostExplicitlyDisconnected && !remoteOk) {
-      reason = 'host_signed_out';
-    }
+    const reason = (hostExplicitlyDisconnected && !remoteOk) ? 'host_signed_out' : 'timeout';
     showDisconnectOverlay(reason);
     if (activeRemoteCode && !remoteSessionEnded) {
       setRemotePollInterval(3000);
@@ -1490,6 +1489,7 @@
     } else if (msg.type === 'ROUND_SUMMARY') {
       clearOverlayTimers();
       applyAutoDrawTimer(null);
+      hideDisconnectOverlay();
       currentCustomOverlay = null;
       currentPauseState = { paused: false, showOverlay: false };
       currentRoundSummary = {
@@ -1963,6 +1963,34 @@
     }
   }
 
+  function showSessionEndedSummary(data) {
+    stopRemotePolling();
+    remoteSessionEnded = true;
+    clearOverlayTimers();
+    applyAutoDrawTimer(null);
+    currentCustomOverlay = null;
+    currentPauseState = { paused: false, showOverlay: false };
+    hideDisconnectOverlay();
+    renderPauseOverlay();
+    renderResultOverlay(null, remoteState.displaySettings);
+    const d = (data && typeof data === 'object') ? data : {};
+    const stateRs = (d.state && d.state.roundSummary && typeof d.state.roundSummary === 'object')
+      ? d.state.roundSummary
+      : null;
+    const payloadRs = (d.roundSummary && typeof d.roundSummary === 'object')
+      ? d.roundSummary
+      : null;
+    const existingRs = currentRoundSummary || remoteState.roundSummary || null;
+    const fallbackWinners = Array.isArray(d.winners) ? d.winners : [];
+    const nextRs = payloadRs || stateRs || existingRs || {
+      roundNumber: Number(d.roundNumber) || 1,
+      winners: fallbackWinners
+    };
+    remoteState.roundSummary = nextRs;
+    currentRoundSummary = nextRs;
+    renderRoundSummaryOverlay(currentRoundSummary);
+  }
+
   async function pollRemoteDisplayOnce() {
     if (!activeRemoteCode) return;
     const code = activeRemoteCode;
@@ -1973,18 +2001,13 @@
       if (resp.status === 404 || resp.status === 410) {
         remotePollFailedCount += 1;
         if (remoteHydrated) {
-          stopRemotePolling();
-          remoteSessionEnded = true;
-          clearOverlayTimers();
-          applyAutoDrawTimer(null);
-          currentCustomOverlay = null;
-          currentRoundSummary = null;
-          renderResultOverlay(null, remoteState.displaySettings);
-          renderRoundSummaryOverlay(null);
           remoteHydrated = false;
           lastRemoteEventSeq = 0;
           if (!isLocalStudioConnected()) {
-            showDisconnectOverlay('ended');
+            showSessionEndedSummary(null);
+          } else {
+            stopRemotePolling();
+            remoteSessionEnded = true;
           }
           return;
         }
@@ -1996,7 +2019,7 @@
               stopRemotePolling();
               remoteSessionEnded = true;
               if (!isLocalStudioConnected() && hasEverConnected) {
-                showDisconnectOverlay('ended');
+                showSessionEndedSummary(null);
               } else if (!isLocalStudioConnected()) {
                 activeRemoteCode = null;
                 showDisplayJoinOverlay('Game code ' + code + ' not found or has ended.');
@@ -2032,18 +2055,13 @@
       if (activeRemoteCode !== code) return;
 
       if (data.ended === true || data.status === 'ended' || data.st === 'ended') {
-        stopRemotePolling();
-        remoteSessionEnded = true;
-        clearOverlayTimers();
-        applyAutoDrawTimer(null);
-        currentCustomOverlay = null;
-        currentRoundSummary = null;
-        renderResultOverlay(null, remoteState.displaySettings);
-        renderRoundSummaryOverlay(null);
         remoteHydrated = false;
         lastRemoteEventSeq = 0;
         if (!isLocalStudioConnected()) {
-          showDisconnectOverlay('ended');
+          showSessionEndedSummary(data);
+        } else {
+          stopRemotePolling();
+          remoteSessionEnded = true;
         }
         return;
       }
