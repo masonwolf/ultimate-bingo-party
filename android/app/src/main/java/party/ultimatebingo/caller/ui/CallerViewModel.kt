@@ -1597,6 +1597,14 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                     prev.hostSeeds.isEmpty() &&
                     prev.displaySettings.cardPriceCents == 0 &&
                     !prev.roundSummaryMode
+                val shouldReseatActiveHost = hostLobbyPlayer == null &&
+                    prev.playAlongEnabled &&
+                    prev.hostPlayerName.isNotBlank() &&
+                    prev.drawnKeys.isEmpty() &&
+                    !poll.started &&
+                    hostExitedSessionCode != code &&
+                    prev.displaySettings.cardPriceCents == 0 &&
+                    !prev.roundSummaryMode
                 val versionAdvanced = poll.stateVersion > prev.stateVersion
                 _ui.update {
                     if (it.activeSession?.code != code) it
@@ -1656,7 +1664,7 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                         }
                     }
                 }
-                if (shouldRestoreHostSeat) {
+                if (shouldRestoreHostSeat || shouldReseatActiveHost) {
                     joinHostForPlayAlong(code)
                 }
                 if (poll.pendingClaims.isNotEmpty() && claimQueueJob?.isActive != true && _ui.value.postBingoWinner == null) {
