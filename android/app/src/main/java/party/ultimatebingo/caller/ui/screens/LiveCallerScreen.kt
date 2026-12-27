@@ -975,6 +975,54 @@ fun LiveCallerScreen(
                         }
                     }
 
+                    val isRevealRestricted = !ui.showCallColumn || ui.waitToShowCallColumn || !ui.showCallLabel || ui.waitToShowCallLabel
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                onUpdateDisplaySettings { it.copy(showNumberOnOverlay = !it.showNumberOnOverlay) }
+                            }
+                            .padding(end = 4.dp)
+                    ) {
+                        Checkbox(
+                            checked = ui.displaySettings.showNumberOnOverlay,
+                            onCheckedChange = { checked ->
+                                onUpdateDisplaySettings { it.copy(showNumberOnOverlay = checked) }
+                            }
+                        )
+                        Text(
+                            "Show #number badge on overlay",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            color = BingoColors.Text
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .alpha(if (!isRevealRestricted) 1f else 0.5f)
+                            .clickable(enabled = !isRevealRestricted) {
+                                onUpdateDisplaySettings { it.copy(includeCurrentInHistory = !it.includeCurrentInHistory) }
+                            }
+                            .padding(end = 4.dp)
+                    ) {
+                        Checkbox(
+                            checked = !isRevealRestricted && ui.displaySettings.includeCurrentInHistory,
+                            onCheckedChange = { checked ->
+                                onUpdateDisplaySettings { it.copy(includeCurrentInHistory = checked) }
+                            },
+                            enabled = !isRevealRestricted
+                        )
+                        Text(
+                            "Include current draw in recent calls bar",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            color = BingoColors.Text
+                        )
+                    }
+
                     val textOnlyCount = remember(lib.items) {
                         lib.items.count { it.imageRef.isBlank() }
                     }
