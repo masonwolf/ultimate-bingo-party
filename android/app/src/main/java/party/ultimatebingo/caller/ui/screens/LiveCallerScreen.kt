@@ -1241,7 +1241,7 @@ fun LiveCallerScreen(
             }
 
             // ==================== 4. COLLAPSIBLE PAPER CARD VERIFIER ====================
-            if (lib.paperSeeds.isNotEmpty() || lib.paperSeedCount > 0) {
+            if (ui.user?.isPro == true && (lib.paperSeeds.isNotEmpty() || lib.paperSeedCount > 0)) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = BingoColors.Card),
                     shape = RoundedCornerShape(14.dp)

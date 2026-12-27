@@ -280,6 +280,10 @@
       state.showQrLobby = true;
     }
 
+    // Pro-only Paper Card Verifier in Live Caller
+    const verifierCard = $('callerVerifierCard');
+    if (verifierCard) verifierCard.style.display = pro ? '' : 'none';
+
     // Topbar plan badge
     const pill = $('planPill');
     if (pill) {
