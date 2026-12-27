@@ -680,10 +680,17 @@ final class SessionRepo
             $doc['ended'] = false;
             $doc['updatedAt'] = gmdate('c');
             $doc['state'] = $state;
+            $defaultEventPayload = $state;
+            if ($cleanType === 'PAUSE_STATE') {
+                $defaultEventPayload = array_merge($state, [
+                    'paused' => $pauseState['paused'],
+                    'showOverlay' => $pauseState['showOverlay'],
+                ]);
+            }
             $doc['lastEvent'] = [
                 'seq' => $seq,
                 'type' => $cleanType,
-                'payload' => !empty($eventPayload) ? $eventPayload : $state,
+                'payload' => !empty($eventPayload) ? $eventPayload : $defaultEventPayload,
                 'ts' => $nowMs,
             ];
 

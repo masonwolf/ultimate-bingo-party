@@ -1315,9 +1315,10 @@
     const p = msg.payload || {};
     if (msg.type === 'PAUSE_STATE') {
       lastCallerContactTs = Date.now();
+      const ps = (p.pauseState && typeof p.pauseState === 'object') ? p.pauseState : p;
       currentPauseState = {
-        paused: Boolean(p.paused),
-        showOverlay: Boolean(p.showOverlay)
+        paused: Boolean(ps.paused),
+        showOverlay: Boolean(ps.showOverlay)
       };
       renderPauseOverlay();
       if (p.autoDrawTimer !== undefined) {
@@ -1800,10 +1801,11 @@
         remoteState.inStandby = false;
         renderState(buildRenderStateFromRemote());
         break;
-      case 'PAUSE_STATE':
+      case 'PAUSE_STATE': {
+        const ps = (p.pauseState && typeof p.pauseState === 'object') ? p.pauseState : p;
         currentPauseState = {
-          paused: Boolean(p.paused),
-          showOverlay: Boolean(p.showOverlay)
+          paused: Boolean(ps.paused),
+          showOverlay: Boolean(ps.showOverlay)
         };
         remoteState.pauseState = currentPauseState;
         renderPauseOverlay();
@@ -1812,6 +1814,7 @@
           applyAutoDrawTimer(remoteState.autoDrawTimer);
         }
         break;
+      }
       case 'AUTO_DRAW_TIMER':
         remoteState.autoDrawTimer = p;
         applyAutoDrawTimer(p);
