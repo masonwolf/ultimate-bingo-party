@@ -17,7 +17,11 @@ final class LibraryRepo
     public static function listForUser(PDO $pdo, int $userId): array
     {
         $stmt = $pdo->prepare(
-            'SELECT * FROM libraries WHERE owner_user_id = :uid ORDER BY updated_at DESC, id DESC'
+            'SELECT l.*, cp.default_call_reveal_json AS source_default_call_reveal_json, cp.slug AS source_pack_slug
+             FROM libraries l
+             LEFT JOIN catalog_packs cp ON cp.id = l.source_pack_id
+             WHERE l.owner_user_id = :uid
+             ORDER BY l.updated_at DESC, l.id DESC'
         );
         $stmt->execute([':uid' => $userId]);
         $libs = $stmt->fetchAll();
@@ -62,7 +66,13 @@ final class LibraryRepo
      */
     public static function getForUser(PDO $pdo, int $userId, int $libraryId): ?array
     {
-        $stmt = $pdo->prepare('SELECT * FROM libraries WHERE id = :id AND owner_user_id = :uid LIMIT 1');
+        $stmt = $pdo->prepare(
+            'SELECT l.*, cp.default_call_reveal_json AS source_default_call_reveal_json, cp.slug AS source_pack_slug
+             FROM libraries l
+             LEFT JOIN catalog_packs cp ON cp.id = l.source_pack_id
+             WHERE l.id = :id AND l.owner_user_id = :uid
+             LIMIT 1'
+        );
         $stmt->execute([':id' => $libraryId, ':uid' => $userId]);
         $row = $stmt->fetch();
         if (!is_array($row)) {
@@ -110,18 +120,36 @@ final class LibraryRepo
         $tplRaw = !empty($row['template_json']) && is_string($row['template_json'])
             ? json_decode($row['template_json'], true)
             : null;
+        $slug = (string)$row['slug'];
+        $sourcePackSlug = isset($row['source_pack_slug']) ? (string)$row['source_pack_slug'] : '';
+        $isClassic = ($slug === 'classic-75-ball-bingo' || $sourcePackSlug === 'classic-75-ball-bingo');
+        $fallbackReveal = $isClassic ? LibraryValidation::CLASSIC_CALL_REVEAL : LibraryValidation::DEFAULT_CALL_REVEAL;
+        if (!empty($row['source_default_call_reveal_json']) && is_string($row['source_default_call_reveal_json'])) {
+            $srcReveal = json_decode($row['source_default_call_reveal_json'], true);
+            if (is_array($srcReveal)) {
+                $fallbackReveal = LibraryValidation::normalizeCallReveal($srcReveal, $fallbackReveal);
+            }
+        }
+        $callRevealRaw = !empty($row['call_reveal_json']) && is_string($row['call_reveal_json'])
+            ? json_decode($row['call_reveal_json'], true)
+            : null;
+        $callReveal = LibraryValidation::normalizeCallReveal(
+            is_array($callRevealRaw) ? $callRevealRaw : null,
+            $fallbackReveal
+        );
 
         return [
             'id' => (int)$row['id'],
             'ownerUserId' => (int)$row['owner_user_id'],
             'sourcePackId' => $row['source_pack_id'] !== null ? (int)$row['source_pack_id'] : null,
             'sourceCatalogPackId' => $row['source_pack_id'] !== null ? (int)$row['source_pack_id'] : null,
-            'slug' => (string)$row['slug'],
+            'slug' => $slug,
             'name' => (string)$row['name'],
             'imageMode' => (string)$row['image_mode'],
             'hasFreeSpace' => !empty($row['has_free_space']),
             'columns' => LibraryValidation::normalizeColumns(is_array($colsRaw) ? $colsRaw : null),
             'template' => is_array($tplRaw) ? $tplRaw : [],
+            'callReveal' => $callReveal,
             'fingerprint' => (string)$row['fingerprint'],
             'itemCount' => count($items),
             'paperSeedCount' => count($paperSeeds),
@@ -211,14 +239,30 @@ final class LibraryRepo
         $isAdmin = Auth::isAdmin($user);
         $isImported = ($existing !== null && $existing['source_pack_id'] !== null);
 
-        // Read-only imported catalog libraries: non-admins may only update Card Designer styling (template) and has_free_space.
+        // Read-only imported catalog libraries: non-admins may only update Card Designer styling (template), has_free_space, and callReveal.
         if ($isImported && !$isAdmin) {
+            $callRevealJson = $existing['call_reveal_json'] ?? null;
+            if (array_key_exists('callReveal', $body) && is_array($body['callReveal'])) {
+                $existingCr = !empty($existing['call_reveal_json']) && is_string($existing['call_reveal_json'])
+                    ? json_decode($existing['call_reveal_json'], true)
+                    : null;
+                $crFallback = is_array($existingCr)
+                    ? $existingCr
+                    : (((string)$existing['slug'] === 'classic-75-ball-bingo')
+                        ? LibraryValidation::CLASSIC_CALL_REVEAL
+                        : LibraryValidation::DEFAULT_CALL_REVEAL);
+                $callRevealJson = json_encode(
+                    LibraryValidation::normalizeCallReveal($body['callReveal'], $crFallback),
+                    JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+                );
+            }
             $upd = $pdo->prepare(
-                'UPDATE libraries SET template_json = :tpl, has_free_space = :free WHERE id = :id AND owner_user_id = :uid'
+                'UPDATE libraries SET template_json = :tpl, has_free_space = :free, call_reveal_json = :cr WHERE id = :id AND owner_user_id = :uid'
             );
             $upd->execute([
                 ':tpl' => json_encode($template, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
                 ':free' => $hasFreeSpace ? 1 : 0,
+                ':cr' => $callRevealJson,
                 ':id' => $libraryId,
                 ':uid' => $userId,
             ]);
@@ -249,14 +293,31 @@ final class LibraryRepo
 
         $colsJson = json_encode($columns, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         $tplJson = json_encode($template, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $hasCallRevealInBody = array_key_exists('callReveal', $body) && is_array($body['callReveal']);
+        if ($hasCallRevealInBody) {
+            $existingCr = ($existing !== null && !empty($existing['call_reveal_json']) && is_string($existing['call_reveal_json']))
+                ? json_decode($existing['call_reveal_json'], true)
+                : null;
+            $crFallback = is_array($existingCr)
+                ? $existingCr
+                : (($existing !== null && (string)$existing['slug'] === 'classic-75-ball-bingo')
+                    ? LibraryValidation::CLASSIC_CALL_REVEAL
+                    : LibraryValidation::DEFAULT_CALL_REVEAL);
+            $callRevealJson = json_encode(
+                LibraryValidation::normalizeCallReveal($body['callReveal'], $crFallback),
+                JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+            );
+        } else {
+            $callRevealJson = ($existing !== null) ? ($existing['call_reveal_json'] ?? null) : null;
+        }
 
         $pdo->beginTransaction();
         try {
             if ($existing === null) {
                 $slug = self::generateUniqueSlug($pdo, $userId, $name);
                 $ins = $pdo->prepare(
-                    'INSERT INTO libraries (owner_user_id, source_pack_id, slug, name, image_mode, has_free_space, columns_json, template_json, fingerprint)
-                     VALUES (:uid, NULL, :slug, :name, :mode, :free, :cols, :tpl, :fp)'
+                    'INSERT INTO libraries (owner_user_id, source_pack_id, slug, name, image_mode, has_free_space, columns_json, template_json, call_reveal_json, fingerprint)
+                     VALUES (:uid, NULL, :slug, :name, :mode, :free, :cols, :tpl, :cr, :fp)'
                 );
                 $ins->execute([
                     ':uid' => $userId,
@@ -266,6 +327,7 @@ final class LibraryRepo
                     ':free' => $hasFreeSpace ? 1 : 0,
                     ':cols' => $colsJson,
                     ':tpl' => $tplJson,
+                    ':cr' => $callRevealJson,
                     ':fp' => $fingerprint,
                 ]);
                 $libraryId = (int)$pdo->lastInsertId();
@@ -277,7 +339,7 @@ final class LibraryRepo
                 $upd = $pdo->prepare(
                     'UPDATE libraries
                      SET slug = :slug, name = :name, image_mode = :mode, has_free_space = :free,
-                         columns_json = :cols, template_json = :tpl, fingerprint = :fp
+                         columns_json = :cols, template_json = :tpl, call_reveal_json = :cr, fingerprint = :fp
                      WHERE id = :id AND owner_user_id = :uid'
                 );
                 $upd->execute([
@@ -287,6 +349,7 @@ final class LibraryRepo
                     ':free' => $hasFreeSpace ? 1 : 0,
                     ':cols' => $colsJson,
                     ':tpl' => $tplJson,
+                    ':cr' => $callRevealJson,
                     ':fp' => $fingerprint,
                     ':id' => $libraryId,
                     ':uid' => $userId,
@@ -364,8 +427,8 @@ final class LibraryRepo
         $pdo->beginTransaction();
         try {
             $ins = $pdo->prepare(
-                'INSERT INTO libraries (owner_user_id, source_pack_id, slug, name, image_mode, has_free_space, columns_json, template_json, fingerprint)
-                 VALUES (:uid, :spid, :slug, :name, :mode, :free, :cols, :tpl, :fp)'
+                'INSERT INTO libraries (owner_user_id, source_pack_id, slug, name, image_mode, has_free_space, columns_json, template_json, call_reveal_json, fingerprint)
+                 VALUES (:uid, :spid, :slug, :name, :mode, :free, :cols, :tpl, :cr, :fp)'
             );
             $ins->execute([
                 ':uid' => $userId,
@@ -376,6 +439,7 @@ final class LibraryRepo
                 ':free' => $src['hasFreeSpace'] ? 1 : 0,
                 ':cols' => json_encode($src['columns'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
                 ':tpl' => json_encode($src['template'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+                ':cr' => json_encode($src['callReveal'] ?? LibraryValidation::DEFAULT_CALL_REVEAL, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
                 ':fp' => $src['fingerprint'],
             ]);
             $newId = (int)$pdo->lastInsertId();
@@ -491,5 +555,36 @@ final class LibraryRepo
         $del = $pdo->prepare('DELETE FROM library_paper_seeds WHERE library_id = :lid');
         $del->execute([':lid' => $libraryId]);
         return $del->rowCount();
+    }
+
+    /**
+     * Updates only call_reveal_json for a library owned by $userId (works for both owned and imported catalog libraries).
+     *
+     * @param array<string, mixed> $input
+     * @return array{libraryId: int, callReveal: array<string, bool>}
+     */
+    public static function updateCallReveal(PDO $pdo, int $userId, int $libraryId, array $input): array
+    {
+        $lib = self::getForUser($pdo, $userId, $libraryId);
+        if ($lib === null) {
+            Http::json(404, ['ok' => false, 'error' => 'Library not found.']);
+        }
+        $current = is_array($lib['callReveal'] ?? null)
+            ? $lib['callReveal']
+            : LibraryValidation::DEFAULT_CALL_REVEAL;
+        $patch = is_array($input['callReveal'] ?? null) ? $input['callReveal'] : $input;
+        $normalized = LibraryValidation::normalizeCallReveal($patch, $current);
+
+        $upd = $pdo->prepare('UPDATE libraries SET call_reveal_json = :cr WHERE id = :id AND owner_user_id = :uid');
+        $upd->execute([
+            ':cr' => json_encode($normalized, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            ':id' => $libraryId,
+            ':uid' => $userId,
+        ]);
+
+        return [
+            'libraryId' => $libraryId,
+            'callReveal' => $normalized,
+        ];
     }
 }

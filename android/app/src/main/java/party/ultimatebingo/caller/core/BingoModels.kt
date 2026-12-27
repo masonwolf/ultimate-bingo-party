@@ -19,7 +19,7 @@ data class DisplaySettings(
     val theme: String = "dark",
     val imageFit: String = "cover",
     val boardFontScale: Double = 1.0,
-    val showNumberOnOverlay: Boolean = true,
+    val showNumberOnOverlay: Boolean = false,
     val includeCurrentInHistory: Boolean = true,
     val enableBingoFlash: Boolean = true,
     val bingoMessage: String = "BINGO",
@@ -73,6 +73,16 @@ data class PaperSeedMeta(
 )
 
 @Serializable
+data class CallRevealSettings(
+    val showColumn: Boolean = true,
+    val waitToShowColumn: Boolean = false,
+    val showLabel: Boolean = true,
+    val waitToShowLabel: Boolean = false,
+    val showNumber: Boolean = false,
+    val includeCurrentInHistory: Boolean = true
+)
+
+@Serializable
 data class BingoLibrary(
     val id: Int,
     val name: String,
@@ -82,7 +92,8 @@ data class BingoLibrary(
     val items: List<BingoItem> = emptyList(),
     val paperSeeds: List<Long> = emptyList(),
     val paperSeedMeta: Map<String, PaperSeedMeta> = emptyMap(),
-    val paperSeedCount: Int = 0
+    val paperSeedCount: Int = 0,
+    val callReveal: CallRevealSettings = CallRevealSettings()
 ) {
     fun paperSeedHasFreeSpace(seed: Long): Boolean? = paperSeedMeta[seed.toString()]?.hasFreeSpace
 }
@@ -118,6 +129,8 @@ data class CallerStateDto(
     val waitToShowColumn: Boolean = false,
     val showLabel: Boolean = true,
     val waitToShowLabel: Boolean = false,
+    val showNumber: Boolean = false,
+    val includeCurrentInHistory: Boolean = true,
     val showQrLobby: Boolean = true,
     val timedDrawsEnabled: Boolean = false,
     val autoDrawSeconds: Int = 15,

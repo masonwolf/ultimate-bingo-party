@@ -178,6 +178,7 @@ final class CatalogRepo
                     'fullNames' => ['', '', '', '', ''],
                     'colors' => ['#fca5a5', '#fdba74', '#fef08a', '#86efac', '#93c5fd'],
                 ],
+                'defaultCallReveal' => LibraryValidation::CLASSIC_CALL_REVEAL,
                 'items' => $classic75Items,
             ]);
 
@@ -232,6 +233,13 @@ final class CatalogRepo
             $colsRaw = !empty($r['default_columns_json']) && is_string($r['default_columns_json'])
                 ? json_decode($r['default_columns_json'], true)
                 : null;
+            $revealRaw = !empty($r['default_call_reveal_json']) && is_string($r['default_call_reveal_json'])
+                ? json_decode($r['default_call_reveal_json'], true)
+                : null;
+            $slug = (string)$r['slug'];
+            $revealFallback = ($slug === 'classic-75-ball-bingo')
+                ? LibraryValidation::CLASSIC_CALL_REVEAL
+                : LibraryValidation::DEFAULT_CALL_REVEAL;
             $packId = (int)$r['id'];
             $tier = self::normalizeTier((string)($r['access_tier'] ?? ''), !empty($r['is_published']));
             $isOwned = ($tier === 'licensed' && $hasStore && $userId > 0)
@@ -240,10 +248,11 @@ final class CatalogRepo
             $canImport = $isAdmin || $tier === 'published' || ($tier === 'pro' && $isPro) || ($tier === 'licensed' && $isOwned);
             $out[] = [
                 'id' => $packId,
-                'slug' => (string)$r['slug'],
+                'slug' => $slug,
                 'name' => (string)$r['name'],
                 'description' => (string)($r['description'] ?? ''),
                 'defaultColumns' => LibraryValidation::normalizeColumns(is_array($colsRaw) ? $colsRaw : null),
+                'defaultCallReveal' => LibraryValidation::normalizeCallReveal(is_array($revealRaw) ? $revealRaw : null, $revealFallback),
                 'accessTier' => $tier,
                 'isPublished' => self::isTierPublished($tier),
                 'priceCents' => $r['price_cents'] !== null ? (int)$r['price_cents'] : null,
@@ -309,6 +318,13 @@ final class CatalogRepo
         $colsRaw = !empty($row['default_columns_json']) && is_string($row['default_columns_json'])
             ? json_decode($row['default_columns_json'], true)
             : null;
+        $revealRaw = !empty($row['default_call_reveal_json']) && is_string($row['default_call_reveal_json'])
+            ? json_decode($row['default_call_reveal_json'], true)
+            : null;
+        $slug = (string)$row['slug'];
+        $revealFallback = ($slug === 'classic-75-ball-bingo')
+            ? LibraryValidation::CLASSIC_CALL_REVEAL
+            : LibraryValidation::DEFAULT_CALL_REVEAL;
 
         $tier = self::normalizeTier((string)($row['access_tier'] ?? ''), !empty($row['is_published']));
         $isAdmin = $includeDrafts || ($user !== null && Auth::isAdmin($user));
@@ -320,10 +336,11 @@ final class CatalogRepo
 
         return [
             'id' => (int)$row['id'],
-            'slug' => (string)$row['slug'],
+            'slug' => $slug,
             'name' => (string)$row['name'],
             'description' => (string)($row['description'] ?? ''),
             'defaultColumns' => LibraryValidation::normalizeColumns(is_array($colsRaw) ? $colsRaw : null),
+            'defaultCallReveal' => LibraryValidation::normalizeCallReveal(is_array($revealRaw) ? $revealRaw : null, $revealFallback),
             'accessTier' => $tier,
             'isPublished' => self::isTierPublished($tier),
             'priceCents' => $row['price_cents'] !== null ? (int)$row['price_cents'] : null,
@@ -380,26 +397,59 @@ final class CatalogRepo
             ? LibraryValidation::slugify($body['slug'], 'pack')
             : LibraryValidation::slugify($name, 'pack');
         $colsJson = json_encode($columns, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $hasRevealInBody = array_key_exists('defaultCallReveal', $body) && is_array($body['defaultCallReveal']);
+        $revealJson = $hasRevealInBody
+            ? json_encode(
+                LibraryValidation::normalizeCallReveal(
+                    $body['defaultCallReveal'],
+                    ($requestedSlug === 'classic-75-ball-bingo')
+                        ? LibraryValidation::CLASSIC_CALL_REVEAL
+                        : LibraryValidation::DEFAULT_CALL_REVEAL
+                ),
+                JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+            )
+            : null;
 
         $pdo->beginTransaction();
         try {
             if ($packId > 0) {
-                $upd = $pdo->prepare(
-                    'UPDATE catalog_packs
-                     SET name = :name, description = :desc, default_columns_json = :cols,
-                         is_published = :pub, access_tier = :tier, price_cents = :pc, pro_price_cents = :ppc
-                     WHERE id = :id'
-                );
-                $upd->execute([
-                    ':name' => $name,
-                    ':desc' => $description,
-                    ':cols' => $colsJson,
-                    ':pub' => $isPublished ? 1 : 0,
-                    ':tier' => $accessTier,
-                    ':pc' => $priceCents,
-                    ':ppc' => $proPriceCents,
-                    ':id' => $packId,
-                ]);
+                if ($hasRevealInBody) {
+                    $upd = $pdo->prepare(
+                        'UPDATE catalog_packs
+                         SET name = :name, description = :desc, default_columns_json = :cols,
+                             default_call_reveal_json = :cr,
+                             is_published = :pub, access_tier = :tier, price_cents = :pc, pro_price_cents = :ppc
+                         WHERE id = :id'
+                    );
+                    $upd->execute([
+                        ':name' => $name,
+                        ':desc' => $description,
+                        ':cols' => $colsJson,
+                        ':cr' => $revealJson,
+                        ':pub' => $isPublished ? 1 : 0,
+                        ':tier' => $accessTier,
+                        ':pc' => $priceCents,
+                        ':ppc' => $proPriceCents,
+                        ':id' => $packId,
+                    ]);
+                } else {
+                    $upd = $pdo->prepare(
+                        'UPDATE catalog_packs
+                         SET name = :name, description = :desc, default_columns_json = :cols,
+                             is_published = :pub, access_tier = :tier, price_cents = :pc, pro_price_cents = :ppc
+                         WHERE id = :id'
+                    );
+                    $upd->execute([
+                        ':name' => $name,
+                        ':desc' => $description,
+                        ':cols' => $colsJson,
+                        ':pub' => $isPublished ? 1 : 0,
+                        ':tier' => $accessTier,
+                        ':pc' => $priceCents,
+                        ':ppc' => $proPriceCents,
+                        ':id' => $packId,
+                    ]);
+                }
                 if ($upd->rowCount() === 0) {
                     $chk = $pdo->prepare('SELECT id FROM catalog_packs WHERE id = :id LIMIT 1');
                     $chk->execute([':id' => $packId]);
@@ -422,14 +472,15 @@ final class CatalogRepo
                     $cand = substr($requestedSlug, 0, 72) . '-' . $n;
                 }
                 $ins = $pdo->prepare(
-                    'INSERT INTO catalog_packs (slug, name, description, default_columns_json, is_published, access_tier, price_cents, pro_price_cents, created_by_user_id)
-                     VALUES (:slug, :name, :desc, :cols, :pub, :tier, :pc, :ppc, :uid)'
+                    'INSERT INTO catalog_packs (slug, name, description, default_columns_json, default_call_reveal_json, is_published, access_tier, price_cents, pro_price_cents, created_by_user_id)
+                     VALUES (:slug, :name, :desc, :cols, :cr, :pub, :tier, :pc, :ppc, :uid)'
                 );
                 $ins->execute([
                     ':slug' => $slug,
                     ':name' => $name,
                     ':desc' => $description,
                     ':cols' => $colsJson,
+                    ':cr' => $revealJson,
                     ':pub' => $isPublished ? 1 : 0,
                     ':tier' => $accessTier,
                     ':pc' => $priceCents,
@@ -761,8 +812,8 @@ final class CatalogRepo
         $pdo->beginTransaction();
         try {
             $ins = $pdo->prepare(
-                'INSERT INTO libraries (owner_user_id, source_pack_id, slug, name, image_mode, has_free_space, columns_json, template_json, fingerprint)
-                 VALUES (:uid, :pid, :slug, :name, :mode, :free, :cols, :tpl, :fp)'
+                'INSERT INTO libraries (owner_user_id, source_pack_id, slug, name, image_mode, has_free_space, columns_json, template_json, call_reveal_json, fingerprint)
+                 VALUES (:uid, :pid, :slug, :name, :mode, :free, :cols, :tpl, :cr, :fp)'
             );
             $ins->execute([
                 ':uid' => $userId,
@@ -773,6 +824,15 @@ final class CatalogRepo
                 ':free' => $hasFreeSpace ? 1 : 0,
                 ':cols' => json_encode($pack['defaultColumns'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
                 ':tpl' => json_encode($template, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+                ':cr' => json_encode(
+                    LibraryValidation::normalizeCallReveal(
+                        is_array($pack['defaultCallReveal'] ?? null) ? $pack['defaultCallReveal'] : null,
+                        ((string)($pack['slug'] ?? '') === 'classic-75-ball-bingo')
+                            ? LibraryValidation::CLASSIC_CALL_REVEAL
+                            : LibraryValidation::DEFAULT_CALL_REVEAL
+                    ),
+                    JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+                ),
                 ':fp' => $fingerprint,
             ]);
             $newLibId = (int)$pdo->lastInsertId();
@@ -879,6 +939,7 @@ final class CatalogRepo
                 'priceCents' => $p['priceCents'],
                 'proPriceCents' => $p['proPriceCents'],
                 'defaultColumns' => $p['defaultColumns'],
+                'defaultCallReveal' => $p['defaultCallReveal'] ?? LibraryValidation::DEFAULT_CALL_REVEAL,
             ];
             $zip->addFromString(
                 $prefix . 'manifest.json',
@@ -1238,7 +1299,7 @@ final class CatalogRepo
                     $tier = 'draft';
                 }
 
-                $saved = self::savePack($pdo, $adminId, [
+                $saveArgs = [
                     'id' => $targetPackId > 0 ? $targetPackId : 0,
                     'slug' => $finalSlug,
                     'name' => $finalName,
@@ -1248,7 +1309,11 @@ final class CatalogRepo
                     'proPriceCents' => $manifest['proPriceCents'] ?? null,
                     'defaultColumns' => is_array($manifest['defaultColumns'] ?? null) ? $manifest['defaultColumns'] : null,
                     'items' => $items,
-                ]);
+                ];
+                if (is_array($manifest['defaultCallReveal'] ?? null)) {
+                    $saveArgs['defaultCallReveal'] = $manifest['defaultCallReveal'];
+                }
+                $saved = self::savePack($pdo, $adminId, $saveArgs);
                 $imported[] = [
                     'id' => $saved['id'],
                     'slug' => $saved['slug'],

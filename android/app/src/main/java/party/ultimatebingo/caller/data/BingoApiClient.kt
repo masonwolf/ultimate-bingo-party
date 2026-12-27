@@ -3,6 +3,7 @@ package party.ultimatebingo.caller.data
 import android.os.Build
 import party.ultimatebingo.caller.BuildConfig
 import party.ultimatebingo.caller.core.BingoLibrary
+import party.ultimatebingo.caller.core.CallRevealSettings
 import party.ultimatebingo.caller.core.CallerStateResponseDto
 import party.ultimatebingo.caller.core.CatalogPackSummary
 import party.ultimatebingo.caller.core.ClaimSubmitResult
@@ -97,6 +98,9 @@ class BingoApiClient(private val tokenStore: TokenStore) {
 
     @Serializable
     private data class DisplaySettingsEnvelope(val ok: Boolean = false, val displaySettings: DisplaySettings? = null)
+
+    @Serializable
+    private data class CallRevealEnvelope(val ok: Boolean = false, val callReveal: CallRevealSettings? = null)
 
     @Serializable
     private data class WebHandoffEnvelope(val ok: Boolean = false, val url: String = "")
@@ -426,10 +430,40 @@ class BingoApiClient(private val tokenStore: TokenStore) {
 
     suspend fun updateCallerState(
         code: String,
-        patch: JsonObject
+        patch: JsonObject,
+        showNumber: Boolean? = null,
+        includeCurrentInHistory: Boolean? = null
     ): CallerStateResponseDto {
-        val text = rawRequest("POST", "/sessions/$code/caller-state", patch.toString())
+        val body = if (showNumber != null || includeCurrentInHistory != null) {
+            buildJsonObject {
+                patch.forEach { (k, v) -> put(k, v) }
+                if (showNumber != null) put("showNumber", showNumber)
+                if (includeCurrentInHistory != null) put("includeCurrentInHistory", includeCurrentInHistory)
+            }
+        } else {
+            patch
+        }
+        val text = rawRequest("POST", "/sessions/$code/caller-state", body.toString())
         return json.decodeFromString<CallerStateResponseDto>(text)
+    }
+
+    suspend fun updateLibraryCallReveal(
+        libraryId: Int,
+        callReveal: CallRevealSettings
+    ): CallRevealSettings {
+        val body = buildJsonObject {
+            put("libraryId", libraryId)
+            put("callReveal", buildJsonObject {
+                put("showColumn", callReveal.showColumn)
+                put("waitToShowColumn", callReveal.waitToShowColumn)
+                put("showLabel", callReveal.showLabel)
+                put("waitToShowLabel", callReveal.waitToShowLabel)
+                put("showNumber", callReveal.showNumber)
+                put("includeCurrentInHistory", callReveal.includeCurrentInHistory)
+            })
+        }.toString()
+        val text = rawRequest("POST", "/libraries/call-reveal", body)
+        return json.decodeFromString<CallRevealEnvelope>(text).callReveal ?: callReveal
     }
 
     suspend fun getSessionLedger(code: String): SessionLedger {

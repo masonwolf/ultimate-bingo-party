@@ -29,6 +29,7 @@ import party.ultimatebingo.caller.cast.CastUiState
 import party.ultimatebingo.caller.core.AuthoritativeSessionStateDto
 import party.ultimatebingo.caller.core.BingoLibrary
 import party.ultimatebingo.caller.core.BingoPrng
+import party.ultimatebingo.caller.core.CallRevealSettings
 import party.ultimatebingo.caller.core.CallerStateDto
 import party.ultimatebingo.caller.core.CatalogPackSummary
 import party.ultimatebingo.caller.core.DisplaySettings
@@ -88,6 +89,8 @@ data class CallerUiState(
     val waitToShowCallColumn: Boolean = false,
     val showCallLabel: Boolean = true,
     val waitToShowCallLabel: Boolean = false,
+    val showCallNumber: Boolean = false,
+    val includeCurrentInHistory: Boolean = true,
     val timedDrawsEnabled: Boolean = false,
     val playAlongEnabled: Boolean = false,
     val gamePaused: Boolean = false,
@@ -448,10 +451,12 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                     roundNumber = matchingForLib.roundNumber,
                     roundWinners = emptyList(),
                     showQrLobby = cs?.showQrLobby ?: matchingForLib.showQrLobby,
-                    showCallColumn = cs?.showColumn ?: true,
-                    waitToShowCallColumn = cs?.waitToShowColumn ?: false,
-                    showCallLabel = cs?.showLabel ?: true,
-                    waitToShowCallLabel = cs?.waitToShowLabel ?: false,
+                    showCallColumn = cs?.showColumn ?: library.callReveal.showColumn,
+                    waitToShowCallColumn = cs?.waitToShowColumn ?: library.callReveal.waitToShowColumn,
+                    showCallLabel = cs?.showLabel ?: library.callReveal.showLabel,
+                    waitToShowCallLabel = cs?.waitToShowLabel ?: library.callReveal.waitToShowLabel,
+                    showCallNumber = cs?.showNumber ?: library.callReveal.showNumber,
+                    includeCurrentInHistory = cs?.includeCurrentInHistory ?: library.callReveal.includeCurrentInHistory,
                     playAlongEnabled = resumePlayAlong,
                     timedDrawsEnabled = cs?.timedDrawsEnabled ?: resumePlayAlong,
                     gamePaused = (cs?.timerPaused == true) || (cs?.pauseOverlayVisible == true),
@@ -494,10 +499,12 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                     roundNumber = 1,
                     roundWinners = emptyList(),
                     showQrLobby = true,
-                    showCallColumn = true,
-                    waitToShowCallColumn = false,
-                    showCallLabel = true,
-                    waitToShowCallLabel = false,
+                    showCallColumn = library.callReveal.showColumn,
+                    waitToShowCallColumn = library.callReveal.waitToShowColumn,
+                    showCallLabel = library.callReveal.showLabel,
+                    waitToShowCallLabel = library.callReveal.waitToShowLabel,
+                    showCallNumber = library.callReveal.showNumber,
+                    includeCurrentInHistory = library.callReveal.includeCurrentInHistory,
                     playAlongEnabled = false,
                     timedDrawsEnabled = false,
                     gamePaused = false,
@@ -624,6 +631,12 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                         showPaperVerifier = false,
                         lobbyPlayers = emptyList(),
                         roundWinners = emptyList(),
+                        showCallColumn = updatedSess.callerState?.showColumn ?: library.callReveal.showColumn,
+                        waitToShowCallColumn = updatedSess.callerState?.waitToShowColumn ?: library.callReveal.waitToShowColumn,
+                        showCallLabel = updatedSess.callerState?.showLabel ?: library.callReveal.showLabel,
+                        waitToShowCallLabel = updatedSess.callerState?.waitToShowLabel ?: library.callReveal.waitToShowLabel,
+                        showCallNumber = updatedSess.callerState?.showNumber ?: library.callReveal.showNumber,
+                        includeCurrentInHistory = updatedSess.callerState?.includeCurrentInHistory ?: library.callReveal.includeCurrentInHistory,
                         playAlongEnabled = playAlong,
                         timedDrawsEnabled = playAlong,
                         autoDrawRunning = false,
@@ -680,14 +693,34 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
         val shouldSwitchLib = libraryId > 0 && _ui.value.selectedLibrary?.id != libraryId
 
         _ui.update { st ->
-            val nextLib = if (shouldSwitchLib) {
+            val reveal = CallRevealSettings(
+                showColumn = cs.showColumn,
+                waitToShowColumn = cs.waitToShowColumn,
+                showLabel = cs.showLabel,
+                waitToShowLabel = cs.waitToShowLabel,
+                showNumber = cs.showNumber,
+                includeCurrentInHistory = cs.includeCurrentInHistory
+            )
+            val baseLib = if (shouldSwitchLib) {
                 st.libraries.firstOrNull { it.id == libraryId } ?: st.selectedLibrary
             } else {
                 st.selectedLibrary
             }
+            val nextLib = if (baseLib != null && (libraryId <= 0 || baseLib.id == libraryId)) {
+                baseLib.copy(callReveal = reveal)
+            } else {
+                baseLib
+            }
+            val targetLibId = if (libraryId > 0) libraryId else nextLib?.id
+            val nextLibraries = if (targetLibId != null) {
+                st.libraries.map { l -> if (l.id == targetLibId) l.copy(callReveal = reveal) else l }
+            } else {
+                st.libraries
+            }
             st.copy(
                 clockOffsetMs = offset,
                 stateVersion = stateVersion,
+                libraries = nextLibraries,
                 selectedLibrary = nextLib,
                 drawnKeys = drawnKeys,
                 roundNumber = roundNumber,
@@ -696,6 +729,8 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                 waitToShowCallColumn = cs.waitToShowColumn,
                 showCallLabel = cs.showLabel,
                 waitToShowCallLabel = cs.waitToShowLabel,
+                showCallNumber = cs.showNumber,
+                includeCurrentInHistory = cs.includeCurrentInHistory,
                 showQrLobby = cs.showQrLobby,
                 timedDrawsEnabled = cs.timedDrawsEnabled,
                 autoDrawSeconds = durationSec,
@@ -1276,80 +1311,143 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun setShowCallColumn(show: Boolean) {
-        _ui.update { it.copy(showCallColumn = show) }
+    private fun updateCallReveal(
+        transform: (CallRevealSettings) -> CallRevealSettings,
+        patchBuilder: (CallRevealSettings, CallRevealSettings) -> JsonObject
+    ) {
+        val currentState = _ui.value
+        val previous = CallRevealSettings(
+            showColumn = currentState.showCallColumn,
+            waitToShowColumn = currentState.waitToShowCallColumn,
+            showLabel = currentState.showCallLabel,
+            waitToShowLabel = currentState.waitToShowCallLabel,
+            showNumber = currentState.showCallNumber,
+            includeCurrentInHistory = currentState.includeCurrentInHistory
+        )
+        val next = transform(previous)
+        val lib = currentState.selectedLibrary
+
+        _ui.update { st ->
+            val updatedLib = st.selectedLibrary?.copy(callReveal = next)
+            val updatedLibs = if (updatedLib != null) {
+                st.libraries.map { l -> if (l.id == updatedLib.id) l.copy(callReveal = next) else l }
+            } else {
+                st.libraries
+            }
+            st.copy(
+                libraries = updatedLibs,
+                selectedLibrary = updatedLib,
+                showCallColumn = next.showColumn,
+                waitToShowCallColumn = next.waitToShowColumn,
+                showCallLabel = next.showLabel,
+                waitToShowCallLabel = next.waitToShowLabel,
+                showCallNumber = next.showNumber,
+                includeCurrentInHistory = next.includeCurrentInHistory
+            )
+        }
+
         val sess = attachedSessionForSelectedLibrary()
         if (sess != null) {
+            val patch = patchBuilder(previous, next)
+            castManager.sendDisplaySettings(
+                _ui.value.displaySettings,
+                showColumn = next.showColumn,
+                waitToShowColumn = next.waitToShowColumn,
+                showLabel = next.showLabel,
+                waitToShowLabel = next.waitToShowLabel,
+                showNumber = next.showNumber,
+                includeCurrentInHistory = next.includeCurrentInHistory
+            )
             viewModelScope.launch {
                 runCatching {
-                    api.updateCallerState(
-                        sess.code,
-                        buildJsonObject { put("showColumn", show) }
-                    )
+                    api.updateCallerState(sess.code, patch)
                 }.onSuccess { resp ->
                     resp.sessionState?.let { applyAuthoritativeState(it) }
                 }
             }
         } else {
             pushFullCastSync()
+            if (lib != null) {
+                viewModelScope.launch {
+                    runCatching {
+                        api.updateLibraryCallReveal(lib.id, next)
+                    }.onSuccess { normalized ->
+                        _ui.update { st ->
+                            val matchesSelected = st.selectedLibrary?.id == lib.id
+                            val updatedLibs = st.libraries.map { l ->
+                                if (l.id == lib.id) l.copy(callReveal = normalized) else l
+                            }
+                            st.copy(
+                                libraries = updatedLibs,
+                                selectedLibrary = if (matchesSelected) st.selectedLibrary?.copy(callReveal = normalized) else st.selectedLibrary,
+                                showCallColumn = if (matchesSelected) normalized.showColumn else st.showCallColumn,
+                                waitToShowCallColumn = if (matchesSelected) normalized.waitToShowColumn else st.waitToShowCallColumn,
+                                showCallLabel = if (matchesSelected) normalized.showLabel else st.showCallLabel,
+                                waitToShowCallLabel = if (matchesSelected) normalized.waitToShowLabel else st.waitToShowCallLabel,
+                                showCallNumber = if (matchesSelected) normalized.showNumber else st.showCallNumber,
+                                includeCurrentInHistory = if (matchesSelected) normalized.includeCurrentInHistory else st.includeCurrentInHistory
+                            )
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    fun setShowCallColumn(show: Boolean) {
+        updateCallReveal(
+            transform = { it.copy(showColumn = show) },
+            patchBuilder = { _, next -> buildJsonObject { put("showColumn", next.showColumn) } }
+        )
     }
 
     fun setWaitToShowCallColumn(wait: Boolean) {
-        _ui.update { it.copy(waitToShowCallColumn = wait) }
-        val sess = attachedSessionForSelectedLibrary()
-        if (sess != null) {
-            viewModelScope.launch {
-                runCatching {
-                    api.updateCallerState(
-                        sess.code,
-                        buildJsonObject { put("waitToShowColumn", wait) }
-                    )
-                }.onSuccess { resp ->
-                    resp.sessionState?.let { applyAuthoritativeState(it) }
-                }
-            }
-        } else {
-            pushFullCastSync()
-        }
+        updateCallReveal(
+            transform = { it.copy(waitToShowColumn = wait) },
+            patchBuilder = { _, next -> buildJsonObject { put("waitToShowColumn", next.waitToShowColumn) } }
+        )
     }
 
     fun setShowCallLabel(show: Boolean) {
-        _ui.update { it.copy(showCallLabel = show) }
-        val sess = attachedSessionForSelectedLibrary()
-        if (sess != null) {
-            viewModelScope.launch {
-                runCatching {
-                    api.updateCallerState(
-                        sess.code,
-                        buildJsonObject { put("showLabel", show) }
-                    )
-                }.onSuccess { resp ->
-                    resp.sessionState?.let { applyAuthoritativeState(it) }
-                }
-            }
-        } else {
-            pushFullCastSync()
-        }
+        updateCallReveal(
+            transform = { it.copy(showLabel = show) },
+            patchBuilder = { _, next -> buildJsonObject { put("showLabel", next.showLabel) } }
+        )
     }
 
     fun setWaitToShowCallLabel(wait: Boolean) {
-        _ui.update { it.copy(waitToShowCallLabel = wait) }
-        val sess = attachedSessionForSelectedLibrary()
-        if (sess != null) {
-            viewModelScope.launch {
-                runCatching {
-                    api.updateCallerState(
-                        sess.code,
-                        buildJsonObject { put("waitToShowLabel", wait) }
-                    )
-                }.onSuccess { resp ->
-                    resp.sessionState?.let { applyAuthoritativeState(it) }
+        updateCallReveal(
+            transform = { prev ->
+                val turningOn = !prev.waitToShowLabel && wait
+                prev.copy(
+                    waitToShowLabel = wait,
+                    includeCurrentInHistory = if (turningOn) false else prev.includeCurrentInHistory
+                )
+            },
+            patchBuilder = { prev, next ->
+                val turningOn = !prev.waitToShowLabel && next.waitToShowLabel
+                buildJsonObject {
+                    put("waitToShowLabel", next.waitToShowLabel)
+                    if (turningOn) {
+                        put("includeCurrentInHistory", false)
+                    }
                 }
             }
-        } else {
-            pushFullCastSync()
-        }
+        )
+    }
+
+    fun setShowCallNumber(enabled: Boolean) {
+        updateCallReveal(
+            transform = { it.copy(showNumber = enabled) },
+            patchBuilder = { _, next -> buildJsonObject { put("showNumber", next.showNumber) } }
+        )
+    }
+
+    fun setIncludeCurrentInHistory(enabled: Boolean) {
+        updateCallReveal(
+            transform = { it.copy(includeCurrentInHistory = enabled) },
+            patchBuilder = { _, next -> buildJsonObject { put("includeCurrentInHistory", next.includeCurrentInHistory) } }
+        )
     }
 
     private fun syncSessionFlagsToServer(
@@ -1684,8 +1782,6 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                         theme = remoteDs.theme,
                         imageFit = remoteDs.imageFit,
                         boardFontScale = remoteDs.boardFontScale,
-                        showNumberOnOverlay = remoteDs.showNumberOnOverlay,
-                        includeCurrentInHistory = remoteDs.includeCurrentInHistory,
                         enableBingoFlash = remoteDs.enableBingoFlash,
                         bingoMessage = remoteDs.bingoMessage,
                         bingoColor = remoteDs.bingoColor,
@@ -1704,7 +1800,9 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                                 showColumn = curUi.showCallColumn,
                                 waitToShowColumn = curUi.waitToShowCallColumn,
                                 showLabel = curUi.showCallLabel,
-                                waitToShowLabel = curUi.waitToShowCallLabel
+                                waitToShowLabel = curUi.waitToShowCallLabel,
+                                showNumber = curUi.showCallNumber,
+                                includeCurrentInHistory = curUi.includeCurrentInHistory
                             )
                         }
                     }
@@ -2043,6 +2141,12 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                         finalDrawCompleted = false,
                         finalDrawCompletedAtMs = null,
                         stateVersion = updatedSess.stateVersion.takeIf { v -> v > 0 } ?: it.stateVersion,
+                        showCallColumn = updatedSess.callerState?.showColumn ?: it.showCallColumn,
+                        waitToShowCallColumn = updatedSess.callerState?.waitToShowColumn ?: it.waitToShowCallColumn,
+                        showCallLabel = updatedSess.callerState?.showLabel ?: it.showCallLabel,
+                        waitToShowCallLabel = updatedSess.callerState?.waitToShowLabel ?: it.waitToShowCallLabel,
+                        showCallNumber = updatedSess.callerState?.showNumber ?: it.showCallNumber,
+                        includeCurrentInHistory = updatedSess.callerState?.includeCurrentInHistory ?: it.includeCurrentInHistory,
                         playAlongEnabled = playAlong,
                         autoDrawRunning = false,
                         autoDrawRemainingSec = autoSec
@@ -2113,6 +2217,12 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                         finalDrawCompletedAtMs = null,
                         stateVersion = updatedSess.stateVersion.takeIf { v -> v > 0 } ?: it.stateVersion,
                         roundWinners = emptyList(),
+                        showCallColumn = updatedSess.callerState?.showColumn ?: it.showCallColumn,
+                        waitToShowCallColumn = updatedSess.callerState?.waitToShowColumn ?: it.waitToShowCallColumn,
+                        showCallLabel = updatedSess.callerState?.showLabel ?: it.showCallLabel,
+                        waitToShowCallLabel = updatedSess.callerState?.waitToShowLabel ?: it.waitToShowCallLabel,
+                        showCallNumber = updatedSess.callerState?.showNumber ?: it.showCallNumber,
+                        includeCurrentInHistory = updatedSess.callerState?.includeCurrentInHistory ?: it.includeCurrentInHistory,
                         playAlongEnabled = playAlong,
                         autoDrawRunning = false,
                         autoDrawRemainingSec = autoSec
@@ -2408,7 +2518,9 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
             showColumn = _ui.value.showCallColumn,
             waitToShowColumn = _ui.value.waitToShowCallColumn,
             showLabel = _ui.value.showCallLabel,
-            waitToShowLabel = _ui.value.waitToShowCallLabel
+            waitToShowLabel = _ui.value.waitToShowCallLabel,
+            showNumber = _ui.value.showCallNumber,
+            includeCurrentInHistory = _ui.value.includeCurrentInHistory
         )
 
         settingsSaveJob?.cancel()
@@ -2440,6 +2552,8 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                 waitToShowColumn = s.waitToShowCallColumn,
                 showLabel = s.showCallLabel,
                 waitToShowLabel = s.waitToShowCallLabel,
+                showNumber = s.showCallNumber,
+                includeCurrentInHistory = s.includeCurrentInHistory,
                 finalDrawCompleted = s.finalDrawCompleted,
                 finalDrawCompletedAtMs = s.finalDrawCompletedAtMs,
                 remoteOverlayState = s.activeSession?.callerState?.overlayState

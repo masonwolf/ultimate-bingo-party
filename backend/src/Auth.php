@@ -524,7 +524,7 @@ final class Auth
             'theme' => $theme,
             'imageFit' => $imageFit,
             'boardFontScale' => $bfs,
-            'showNumberOnOverlay' => array_key_exists('showNumberOnOverlay', $in) ? (bool)$in['showNumberOnOverlay'] : true,
+            'showNumberOnOverlay' => array_key_exists('showNumberOnOverlay', $in) ? (bool)$in['showNumberOnOverlay'] : false,
             'includeCurrentInHistory' => array_key_exists('includeCurrentInHistory', $in) ? (bool)$in['includeCurrentInHistory'] : true,
             'enableBingoFlash' => array_key_exists('enableBingoFlash', $in) ? (bool)$in['enableBingoFlash'] : true,
             'bingoMessage' => $bingoMsg,

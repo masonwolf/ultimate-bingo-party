@@ -332,11 +332,19 @@
     const waitToShowLabel = (st && typeof st.waitToShowLabel === 'boolean')
       ? st.waitToShowLabel
       : (typeof cfg.waitToShowLabel === 'boolean' ? cfg.waitToShowLabel : false);
+    const showNumber = (st && typeof st.showNumber === 'boolean')
+      ? st.showNumber
+      : (typeof cfg.showNumberOnOverlay === 'boolean' ? cfg.showNumberOnOverlay : false);
+    const includeCurrentInHistory = (st && typeof st.includeCurrentInHistory === 'boolean')
+      ? st.includeCurrentInHistory
+      : (typeof cfg.includeCurrentInHistory === 'boolean' ? cfg.includeCurrentInHistory : true);
     return {
       showColumn: showColumn,
       waitToShowColumn: waitToShowColumn,
       showLabel: showLabel,
-      waitToShowLabel: waitToShowLabel
+      waitToShowLabel: waitToShowLabel,
+      showNumber: showNumber,
+      includeCurrentInHistory: includeCurrentInHistory
     };
   }
 
@@ -391,7 +399,10 @@
         stopLabelRevealTimer();
         return;
       }
-      if (!shouldHideCurrentLabel(lastState, cur)) {
+      const flags = resolveLabelRevealFlags(lastState);
+      const waitingForLabel = flags.showLabel && flags.waitToShowLabel && shouldHideCurrentLabel(lastState, cur);
+      const waitingForColumn = flags.showColumn && flags.waitToShowColumn && shouldHideCurrentColumn(lastState, cur);
+      if (!waitingForLabel && !waitingForColumn) {
         stopLabelRevealTimer();
         renderState(lastState, { keepTimer: true });
       }
@@ -1016,7 +1027,12 @@
       applyAutoDrawTimer(null);
     }
 
+    const effectiveRevealFlags = resolveLabelRevealFlags(state);
+    const effectiveIncludeCurrent = isFinalDrawCompleted
+      ? true
+      : (effectiveRevealFlags.includeCurrentInHistory !== false);
     let hideCurrentLabel = false;
+    let isWaitingForLabelReveal = false;
     if (!current) {
       lastRenderedDrawKey = null;
       lastSeenCallKey = null;
@@ -1053,8 +1069,9 @@
       hideCurrentLabel = shouldHideCurrentLabel(state, current, isFinalDrawCompleted);
       const hideCurrentColumn = shouldHideCurrentColumn(state, current, isFinalDrawCompleted);
       const revealFlags = resolveLabelRevealFlags(state);
+      isWaitingForLabelReveal = hideCurrentLabel && revealFlags.showLabel && revealFlags.waitToShowLabel;
       ensureLabelRevealTimer(
-        (hideCurrentLabel && revealFlags.showLabel && revealFlags.waitToShowLabel) ||
+        isWaitingForLabelReveal ||
         (hideCurrentColumn && revealFlags.showColumn && revealFlags.waitToShowColumn)
       );
       ensureFinalDrawExpiryTimer(allDrawn && !isFinalDrawCompleted);
@@ -1101,7 +1118,7 @@
         dom.stageColumnBadge.style.display = 'none';
       }
 
-      if (cfg.showNumberOnOverlay === false) {
+      if (!revealFlags.showNumber) {
         dom.stageNumberBadge.style.display = 'none';
       } else {
         dom.stageNumberBadge.style.display = 'inline-flex';
@@ -1120,11 +1137,12 @@
     }
 
     const calledKeySet = new Set();
-    const visibleDrawnItems = hideCurrentLabel ? drawnItems.slice(0, -1) : drawnItems;
+    const hideCurrentFromFlashboard = Boolean(current) && !isFinalDrawCompleted && (isWaitingForLabelReveal || !effectiveIncludeCurrent);
+    const visibleDrawnItems = hideCurrentFromFlashboard ? drawnItems.slice(0, -1) : drawnItems;
     for (let i = 0; i < visibleDrawnItems.length; i++) {
       calledKeySet.add(itemKey(visibleDrawnItems[i]));
     }
-    const currentKey = (!hideCurrentLabel && current) ? itemKey(current) : null;
+    const currentKey = (!hideCurrentFromFlashboard && current) ? itemKey(current) : null;
 
     if (state.roundSummary !== undefined) {
       currentRoundSummary = state.roundSummary;
@@ -1147,15 +1165,6 @@
       if (dom.boardColumns) dom.boardColumns.style.display = '';
       renderBoard(allItems, calledKeySet, currentKey, colNames, colFullNames);
     }
-    const effectiveRevealFlags = resolveLabelRevealFlags(state);
-    const effectiveIncludeCurrent = isFinalDrawCompleted
-      ? true
-      : (cfg.includeCurrentInHistory !== false)
-        && effectiveRevealFlags.showColumn
-        && !effectiveRevealFlags.waitToShowColumn
-        && effectiveRevealFlags.showLabel
-        && !effectiveRevealFlags.waitToShowLabel
-        && !hideCurrentLabel;
     renderRecentCallsBar(drawnItems, effectiveIncludeCurrent, colNames);
     syncAllDrawnOverlay(isFinalDrawCompleted);
     renderRoundSummaryOverlay(currentRoundSummary);
@@ -1549,7 +1558,7 @@
         theme: 'dark',
         imageFit: 'cover',
         boardFontScale: 1.0,
-        showNumberOnOverlay: true,
+        showNumberOnOverlay: false,
         includeCurrentInHistory: true,
         enableBingoFlash: true,
         bingoMessage: 'BINGO',
@@ -1684,6 +1693,8 @@
     waitToShowColumn: false,
     showLabel: true,
     waitToShowLabel: false,
+    showNumber: false,
+    includeCurrentInHistory: true,
     players: [],
     roundSummary: null,
     overlayState: null,
@@ -1693,7 +1704,7 @@
       theme: 'dark',
       imageFit: 'cover',
       boardFontScale: 1.0,
-      showNumberOnOverlay: true,
+      showNumberOnOverlay: false,
       includeCurrentInHistory: true,
       enableBingoFlash: true,
       bingoMessage: 'BINGO',
@@ -1782,6 +1793,8 @@
       waitToShowColumn: Boolean(remoteState.waitToShowColumn),
       showLabel: remoteState.showLabel !== false,
       waitToShowLabel: Boolean(remoteState.waitToShowLabel),
+      showNumber: Boolean(remoteState.showNumber),
+      includeCurrentInHistory: remoteState.includeCurrentInHistory !== false,
       players: Array.isArray(remoteState.players) ? remoteState.players : [],
       currentItem: currentItem,
       allItems: remoteState.items,
@@ -1825,6 +1838,8 @@
     if (typeof p.waitToShowColumn === 'boolean') remoteState.waitToShowColumn = p.waitToShowColumn;
     if (typeof p.showLabel === 'boolean') remoteState.showLabel = p.showLabel;
     if (typeof p.waitToShowLabel === 'boolean') remoteState.waitToShowLabel = p.waitToShowLabel;
+    if (typeof p.showNumber === 'boolean') remoteState.showNumber = p.showNumber;
+    if (typeof p.includeCurrentInHistory === 'boolean') remoteState.includeCurrentInHistory = p.includeCurrentInHistory;
     if (Array.isArray(p.players)) remoteState.players = p.players;
     if (p.displaySettings && typeof p.displaySettings === 'object') {
       remoteState.displaySettings = Object.assign({}, remoteState.displaySettings, p.displaySettings);
@@ -1832,6 +1847,8 @@
       if (typeof p.displaySettings.waitToShowColumn === 'boolean') remoteState.waitToShowColumn = p.displaySettings.waitToShowColumn;
       if (typeof p.displaySettings.showLabel === 'boolean') remoteState.showLabel = p.displaySettings.showLabel;
       if (typeof p.displaySettings.waitToShowLabel === 'boolean') remoteState.waitToShowLabel = p.displaySettings.waitToShowLabel;
+      if (typeof p.displaySettings.showNumberOnOverlay === 'boolean' && typeof p.showNumber !== 'boolean') remoteState.showNumber = p.displaySettings.showNumberOnOverlay;
+      if (typeof p.displaySettings.includeCurrentInHistory === 'boolean' && typeof p.includeCurrentInHistory !== 'boolean') remoteState.includeCurrentInHistory = p.displaySettings.includeCurrentInHistory;
     }
     if (p.roundSummary !== undefined) {
       remoteState.roundSummary = p.roundSummary || null;
@@ -1894,6 +1911,8 @@
         if (typeof p.waitToShowColumn === 'boolean') remoteState.waitToShowColumn = p.waitToShowColumn;
         if (typeof p.showLabel === 'boolean') remoteState.showLabel = p.showLabel;
         if (typeof p.waitToShowLabel === 'boolean') remoteState.waitToShowLabel = p.waitToShowLabel;
+        if (typeof p.showNumber === 'boolean') remoteState.showNumber = p.showNumber;
+        if (typeof p.includeCurrentInHistory === 'boolean') remoteState.includeCurrentInHistory = p.includeCurrentInHistory;
         if (Array.isArray(p.players)) remoteState.players = p.players;
         if (p.autoDrawTimer !== undefined) remoteState.autoDrawTimer = p.autoDrawTimer || null;
         if (typeof p.finalDrawCompleted === 'boolean') remoteState.finalDrawCompleted = p.finalDrawCompleted;
@@ -1940,6 +1959,9 @@
         if (typeof p.waitToShowColumn === 'boolean') remoteState.waitToShowColumn = p.waitToShowColumn;
         if (typeof p.showLabel === 'boolean') remoteState.showLabel = p.showLabel;
         if (typeof p.waitToShowLabel === 'boolean') remoteState.waitToShowLabel = p.waitToShowLabel;
+        if (typeof p.showNumber === 'boolean') remoteState.showNumber = p.showNumber;
+        else if (typeof p.showNumberOnOverlay === 'boolean') remoteState.showNumber = p.showNumberOnOverlay;
+        if (typeof p.includeCurrentInHistory === 'boolean') remoteState.includeCurrentInHistory = p.includeCurrentInHistory;
         renderState(buildRenderStateFromRemote());
         break;
       case 'STANDBY':

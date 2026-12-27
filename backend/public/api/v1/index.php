@@ -568,6 +568,17 @@ try {
         Http::json(200, ['ok' => true, 'library' => $saved]);
     }
 
+    if ($route === '/libraries/call-reveal' && $method === 'POST') {
+        $user = Auth::requireUser($pdo, true);
+        $body = Http::readJsonBody();
+        $libId = isset($body['libraryId']) ? (int)$body['libraryId'] : 0;
+        if ($libId <= 0) {
+            Http::json(400, ['ok' => false, 'error' => 'Valid libraryId is required.']);
+        }
+        $res = LibraryRepo::updateCallReveal($pdo, (int)$user['id'], $libId, $body);
+        Http::json(200, array_merge(['ok' => true], $res));
+    }
+
     if ($route === '/libraries/duplicate' && $method === 'POST') {
         $user = Auth::requireUser($pdo, true);
         $body = Http::readJsonBody();

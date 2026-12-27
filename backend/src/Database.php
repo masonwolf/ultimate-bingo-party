@@ -501,6 +501,39 @@ final class Database
     }
 
     /**
+     * Idempotently applies Migration 012 (libraries.call_reveal_json,
+     * catalog_packs.default_call_reveal_json, Classic 75-Ball Bingo seed)
+     * and ensures schema_version = '12'.
+     */
+    public static function ensureCallRevealSchema(PDO $pdo): bool
+    {
+        $libCol = $pdo->query("SHOW COLUMNS FROM libraries LIKE 'call_reveal_json'")->fetch();
+        if (!is_array($libCol)) {
+            $pdo->exec('ALTER TABLE libraries ADD COLUMN call_reveal_json JSON NULL AFTER template_json');
+        }
+
+        $packCol = $pdo->query("SHOW COLUMNS FROM catalog_packs LIKE 'default_call_reveal_json'")->fetch();
+        if (!is_array($packCol)) {
+            $pdo->exec('ALTER TABLE catalog_packs ADD COLUMN default_call_reveal_json JSON NULL AFTER default_columns_json');
+        }
+
+        $pdo->exec(
+            "UPDATE catalog_packs
+             SET default_call_reveal_json = '{\"showColumn\":true,\"waitToShowColumn\":false,\"showLabel\":false,\"waitToShowLabel\":false,\"showNumber\":true,\"includeCurrentInHistory\":true}'
+             WHERE slug = 'classic-75-ball-bingo' AND default_call_reveal_json IS NULL"
+        );
+
+        $stmt = $pdo->prepare(
+            "INSERT INTO site_settings (setting_key, setting_value, is_secret)
+             VALUES ('schema_version', '12', 0)
+             ON DUPLICATE KEY UPDATE setting_value = '12'"
+        );
+        $stmt->execute();
+
+        return true;
+    }
+
+    /**
      * Fast-path idempotent schema bootstrapper.
      * Normal requests do at most 1 tiny PK lookup on site_settings('schema_version').
      */
@@ -512,7 +545,7 @@ final class Database
 
         try {
             $ver = $pdo->query("SELECT setting_value FROM site_settings WHERE setting_key = 'schema_version' LIMIT 1")->fetchColumn();
-            if ($ver === '11') {
+            if ($ver === '12') {
                 self::$schemaEnsured = true;
                 return true;
             }
@@ -530,6 +563,7 @@ final class Database
         self::ensureAuthorizedCardSellersSchema($pdo);
         self::ensureSessionSyncSchema($pdo);
         self::ensureWebHandoffSchema($pdo);
+        self::ensureCallRevealSchema($pdo);
         self::$schemaEnsured = true;
         return true;
     }

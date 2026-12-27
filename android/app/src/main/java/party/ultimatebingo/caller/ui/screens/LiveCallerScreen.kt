@@ -151,6 +151,8 @@ fun LiveCallerScreen(
     onSetWaitToShowCallColumn: (Boolean) -> Unit = {},
     onSetShowCallLabel: (Boolean) -> Unit = {},
     onSetWaitToShowCallLabel: (Boolean) -> Unit = {},
+    onSetShowCallNumber: (Boolean) -> Unit = {},
+    onSetIncludeCurrentInHistory: (Boolean) -> Unit = {},
     onToggleAutoDrawPlayPause: () -> Unit,
     onToggleHostPause: () -> Unit,
     onDismissPauseOverlay: () -> Unit,
@@ -814,6 +816,20 @@ fun LiveCallerScreen(
                                 ) {
                                     Text(if (ui.gamePaused) "▶ Resume" else "⏸ Pause", fontWeight = FontWeight.Bold)
                                 }
+                                if (drawnItems.isNotEmpty()) {
+                                    Button(
+                                        onClick = { confirmEndRoundPanel = true },
+                                        enabled = !ui.busy,
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = Color(0xFF92400E),
+                                            contentColor = Color(0xFFFDE68A)
+                                        )
+                                    ) {
+                                        Text("End Round", fontWeight = FontWeight.Black, maxLines = 1)
+                                    }
+                                }
                             }
                             if (ui.gamePaused && ui.pauseOverlayVisible) {
                                 OutlinedButton(
@@ -935,12 +951,11 @@ fun LiveCallerScreen(
                         }
                     }
 
-                    val isRevealRestricted = !ui.showCallColumn || ui.waitToShowCallColumn || !ui.showCallLabel || ui.waitToShowCallLabel
                     val revealSummaryParts = buildList {
                         if (ui.showCallColumn) add(if (ui.waitToShowCallColumn) "Col (wait)" else "Col")
                         if (ui.showCallLabel) add(if (ui.waitToShowCallLabel) "Label (wait)" else "Label")
-                        if (ui.displaySettings.showNumberOnOverlay) add("#")
-                        if (!isRevealRestricted && ui.displaySettings.includeCurrentInHistory) add("Recent")
+                        if (ui.showCallNumber) add("#")
+                        if (ui.includeCurrentInHistory) add("Recent")
                     }
                     val revealSummaryText = if (revealSummaryParts.isEmpty()) {
                         "Audience Call Reveal · Hidden"
@@ -1083,15 +1098,13 @@ fun LiveCallerScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable {
-                                            onUpdateDisplaySettings { it.copy(showNumberOnOverlay = !it.showNumberOnOverlay) }
+                                            onSetShowCallNumber(!ui.showCallNumber)
                                         }
                                         .padding(end = 4.dp)
                                 ) {
                                     Checkbox(
-                                        checked = ui.displaySettings.showNumberOnOverlay,
-                                        onCheckedChange = { checked ->
-                                            onUpdateDisplaySettings { it.copy(showNumberOnOverlay = checked) }
-                                        }
+                                        checked = ui.showCallNumber,
+                                        onCheckedChange = onSetShowCallNumber
                                     )
                                     Text(
                                         "Show #number badge on overlay",
@@ -1104,18 +1117,14 @@ fun LiveCallerScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .alpha(if (!isRevealRestricted) 1f else 0.5f)
-                                        .clickable(enabled = !isRevealRestricted) {
-                                            onUpdateDisplaySettings { it.copy(includeCurrentInHistory = !it.includeCurrentInHistory) }
+                                        .clickable {
+                                            onSetIncludeCurrentInHistory(!ui.includeCurrentInHistory)
                                         }
                                         .padding(end = 4.dp)
                                 ) {
                                     Checkbox(
-                                        checked = !isRevealRestricted && ui.displaySettings.includeCurrentInHistory,
-                                        onCheckedChange = { checked ->
-                                            onUpdateDisplaySettings { it.copy(includeCurrentInHistory = checked) }
-                                        },
-                                        enabled = !isRevealRestricted
+                                        checked = ui.includeCurrentInHistory,
+                                        onCheckedChange = onSetIncludeCurrentInHistory
                                     )
                                     Text(
                                         "Include current draw in recent calls bar",
@@ -1610,19 +1619,6 @@ fun LiveCallerScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Button(
-                                        onClick = { confirmEndRoundPanel = true },
-                                        enabled = !ui.busy,
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(9.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = Color(0xFF92400E),
-                                            contentColor = Color(0xFFFDE68A)
-                                        )
-                                    ) {
-                                        Text("End Round", fontWeight = FontWeight.Bold, maxLines = 1)
-                                    }
-
                                     OutlinedButton(
                                         onClick = { confirmEndCode = true },
                                         enabled = !ui.busy,
@@ -1645,6 +1641,18 @@ fun LiveCallerScreen(
                                             expanded = showOverflowMenu,
                                             onDismissRequest = { showOverflowMenu = false }
                                         ) {
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Column {
+                                                        Text("End Round", fontWeight = FontWeight.SemiBold, color = Color(0xFFFDE68A))
+                                                        Text("Show round winners & summary on display", fontSize = 11.sp, color = BingoColors.Muted)
+                                                    }
+                                                },
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    confirmEndRoundPanel = true
+                                                }
+                                            )
                                             DropdownMenuItem(
                                                 text = {
                                                     Column {
@@ -2196,7 +2204,7 @@ private fun StatTile(label: String, value: String, modifier: Modifier = Modifier
 }
 
 @Composable
-private fun OpenInBrowserIcon(
+internal fun OpenInBrowserIcon(
     tint: Color,
     modifier: Modifier = Modifier
 ) {

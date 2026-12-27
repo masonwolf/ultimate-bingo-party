@@ -14,6 +14,51 @@ final class LibraryValidation
     public const DEFAULT_COL_FULL = ['', '', '', '', ''];
     public const DEFAULT_COL_COLORS = ['#fca5a5', '#fdba74', '#fef08a', '#86efac', '#93c5fd'];
 
+    public const DEFAULT_CALL_REVEAL = [
+        'showColumn' => true,
+        'waitToShowColumn' => false,
+        'showLabel' => true,
+        'waitToShowLabel' => false,
+        'showNumber' => false,
+        'includeCurrentInHistory' => true,
+    ];
+
+    public const CLASSIC_CALL_REVEAL = [
+        'showColumn' => true,
+        'waitToShowColumn' => false,
+        'showLabel' => false,
+        'waitToShowLabel' => false,
+        'showNumber' => true,
+        'includeCurrentInHistory' => true,
+    ];
+
+    /**
+     * Normalizes the 6 per-library Audience Call Reveal booleans.
+     *
+     * @param array<string, mixed>|null $raw
+     * @param array<string, mixed>|null $fallback
+     * @return array{showColumn: bool, waitToShowColumn: bool, showLabel: bool, waitToShowLabel: bool, showNumber: bool, includeCurrentInHistory: bool}
+     */
+    public static function normalizeCallReveal(?array $raw, ?array $fallback = null): array
+    {
+        $base = self::DEFAULT_CALL_REVEAL;
+        if (is_array($fallback)) {
+            foreach (array_keys($base) as $key) {
+                if (array_key_exists($key, $fallback)) {
+                    $base[$key] = (bool)$fallback[$key];
+                }
+            }
+        }
+        if (is_array($raw)) {
+            foreach (array_keys($base) as $key) {
+                if (array_key_exists($key, $raw)) {
+                    $base[$key] = (bool)$raw[$key];
+                }
+            }
+        }
+        return $base;
+    }
+
     public static function slugify(string $name, string $fallback = 'library'): string
     {
         $slug = strtolower(trim($name));

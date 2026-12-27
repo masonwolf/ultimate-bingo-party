@@ -68,7 +68,7 @@
       theme: 'dark',
       imageFit: 'cover',
       boardFontScale: 1.0,
-      showNumberOnOverlay: true,
+      showNumberOnOverlay: false,
       includeCurrentInHistory: true,
       enableBingoFlash: true,
       bingoMessage: 'BINGO',
@@ -97,18 +97,12 @@
     sessionSeedCounts: { paper: 0, mobile: 0, total: 0 },
     sessionHasFreeSpace: true,
     showQrLobby: true,
-    showColumn: (function () {
-      try { return localStorage.getItem('bingo_show_call_column') !== 'false'; } catch (e) { return true; }
-    })(),
-    waitToShowColumn: (function () {
-      try { return localStorage.getItem('bingo_wait_show_call_column') === 'true'; } catch (e) { return false; }
-    })(),
-    showLabel: (function () {
-      try { return localStorage.getItem('bingo_show_call_label') !== 'false'; } catch (e) { return true; }
-    })(),
-    waitToShowLabel: (function () {
-      try { return localStorage.getItem('bingo_wait_show_call_label') === 'true'; } catch (e) { return false; }
-    })(),
+    showColumn: true,
+    waitToShowColumn: false,
+    showLabel: true,
+    waitToShowLabel: false,
+    showNumber: false,
+    includeCurrentInHistory: true,
     timedDrawsEnabled: (function () {
       try { return localStorage.getItem('bingo_timed_draws_enabled') === 'true'; } catch (e) { return false; }
     })(),
@@ -468,6 +462,60 @@
     return state.libraries.find((l) => l.id === state.activeLibId) || null;
   }
 
+  function normalizeCallReveal(raw) {
+    const r = (raw && typeof raw === 'object') ? raw : {};
+    return {
+      showColumn: typeof r.showColumn === 'boolean' ? r.showColumn : true,
+      waitToShowColumn: Boolean(r.waitToShowColumn),
+      showLabel: typeof r.showLabel === 'boolean' ? r.showLabel : true,
+      waitToShowLabel: Boolean(r.waitToShowLabel),
+      showNumber: Boolean(r.showNumber),
+      includeCurrentInHistory: typeof r.includeCurrentInHistory === 'boolean' ? r.includeCurrentInHistory : true
+    };
+  }
+
+  function loadCallRevealFromLib(lib) {
+    const cr = normalizeCallReveal(lib && lib.callReveal);
+    state.showColumn = cr.showColumn;
+    state.waitToShowColumn = cr.waitToShowColumn;
+    state.showLabel = cr.showLabel;
+    state.waitToShowLabel = cr.waitToShowLabel;
+    state.showNumber = cr.showNumber;
+    state.includeCurrentInHistory = cr.includeCurrentInHistory;
+    state.displayConfig.showNumberOnOverlay = cr.showNumber;
+    state.displayConfig.includeCurrentInHistory = cr.includeCurrentInHistory;
+    if (typeof syncLabelRevealControls === 'function') {
+      syncLabelRevealControls();
+    }
+  }
+
+  function persistCallRevealPatch(patch) {
+    const lib = getActiveLib();
+    if (lib) {
+      lib.callReveal = Object.assign(normalizeCallReveal(lib.callReveal), patch);
+    }
+    state.displayConfig.showNumberOnOverlay = Boolean(state.showNumber);
+    state.displayConfig.includeCurrentInHistory = state.includeCurrentInHistory !== false;
+    syncLabelRevealControls();
+    if (isAttachedToActiveLibrary()) {
+      postCallerState(patch);
+    } else if (lib) {
+      Api.request('/libraries/call-reveal', {
+        method: 'POST',
+        body: Object.assign({ libraryId: lib.id }, patch)
+      }).then((res) => {
+        if (res && res.callReveal && lib) {
+          lib.callReveal = normalizeCallReveal(res.callReveal);
+        }
+      }).catch((err) => {
+        toast('Could not save reveal setting: ' + ((err && err.message) || err), 'err');
+      });
+      broadcastDisplayState();
+    } else {
+      broadcastDisplayState();
+    }
+  }
+
   function getResolvedColLabels(lib) {
     return Core.resolveColumnShortCodes(lib && lib.columns ? lib.columns.labels : null);
   }
@@ -559,7 +607,8 @@
       // Title ALWAYS equals active library name!
       displayConfig: Object.assign({}, state.displayConfig, {
         title: lib ? lib.name : 'ULTIMATE BINGO PARTY',
-        includeCurrentInHistory: (state.displayConfig.includeCurrentInHistory !== false) && !isLabelRevealRestricted(),
+        showNumberOnOverlay: Boolean(state.showNumber),
+        includeCurrentInHistory: state.includeCurrentInHistory !== false,
         showColumn: state.showColumn !== false,
         waitToShowColumn: Boolean(state.waitToShowColumn),
         showLabel: state.showLabel !== false,
@@ -577,6 +626,8 @@
       waitToShowColumn: Boolean(state.waitToShowColumn),
       showLabel: state.showLabel !== false,
       waitToShowLabel: Boolean(state.waitToShowLabel),
+      showNumber: Boolean(state.showNumber),
+      includeCurrentInHistory: state.includeCurrentInHistory !== false,
       autoDrawEnabled: Boolean(state.timedDrawsEnabled),
       autoDrawSeconds: getAutoDrawIntervalSec(),
       autoDrawNextAtMs: (state.autoDrawRunning && !state.isPaused) ? Number(state.autoDrawNextAtMs || 0) : 0,
@@ -665,6 +716,8 @@
       waitToShowColumn: Boolean(state.waitToShowColumn),
       showLabel: state.showLabel !== false,
       waitToShowLabel: Boolean(state.waitToShowLabel),
+      showNumber: Boolean(state.showNumber),
+      includeCurrentInHistory: state.includeCurrentInHistory !== false,
       autoDrawEnabled: Boolean(state.timedDrawsEnabled),
       autoDrawSeconds: getAutoDrawIntervalSec(),
       autoDrawNextAtMs: (state.autoDrawRunning && !state.isPaused) ? Number(state.autoDrawNextAtMs || 0) : 0,
@@ -676,7 +729,8 @@
       pauseState: buildPauseStatePayload(),
       players: Array.isArray(state.lobbyPlayers) ? state.lobbyPlayers : [],
       displaySettings: Object.assign({}, state.displayConfig, {
-        includeCurrentInHistory: (state.displayConfig.includeCurrentInHistory !== false) && !isLabelRevealRestricted(),
+        showNumberOnOverlay: Boolean(state.showNumber),
+        includeCurrentInHistory: state.includeCurrentInHistory !== false,
         showColumn: state.showColumn !== false,
         waitToShowColumn: Boolean(state.waitToShowColumn),
         showLabel: state.showLabel !== false,
@@ -953,21 +1007,38 @@
     const cs = ss.callerState;
     if (cs && typeof cs === 'object') {
       state.callerState = cs;
+      const revealPatch = {};
       if (typeof cs.showColumn === 'boolean') {
         state.showColumn = cs.showColumn;
-        try { localStorage.setItem('bingo_show_call_column', String(state.showColumn)); } catch (e) {}
+        revealPatch.showColumn = cs.showColumn;
       }
       if (typeof cs.waitToShowColumn === 'boolean') {
         state.waitToShowColumn = cs.waitToShowColumn;
-        try { localStorage.setItem('bingo_wait_show_call_column', String(state.waitToShowColumn)); } catch (e) {}
+        revealPatch.waitToShowColumn = cs.waitToShowColumn;
       }
       if (typeof cs.showLabel === 'boolean') {
         state.showLabel = cs.showLabel;
-        try { localStorage.setItem('bingo_show_call_label', String(state.showLabel)); } catch (e) {}
+        revealPatch.showLabel = cs.showLabel;
       }
       if (typeof cs.waitToShowLabel === 'boolean') {
         state.waitToShowLabel = cs.waitToShowLabel;
-        try { localStorage.setItem('bingo_wait_show_call_label', String(state.waitToShowLabel)); } catch (e) {}
+        revealPatch.waitToShowLabel = cs.waitToShowLabel;
+      }
+      if (typeof cs.showNumber === 'boolean') {
+        state.showNumber = cs.showNumber;
+        state.displayConfig.showNumberOnOverlay = cs.showNumber;
+        revealPatch.showNumber = cs.showNumber;
+      }
+      if (typeof cs.includeCurrentInHistory === 'boolean') {
+        state.includeCurrentInHistory = cs.includeCurrentInHistory;
+        state.displayConfig.includeCurrentInHistory = cs.includeCurrentInHistory;
+        revealPatch.includeCurrentInHistory = cs.includeCurrentInHistory;
+      }
+      if (Object.keys(revealPatch).length > 0) {
+        const activeLib = getActiveLib();
+        if (activeLib) {
+          activeLib.callReveal = Object.assign(normalizeCallReveal(activeLib.callReveal), revealPatch);
+        }
       }
       if (typeof cs.showQrLobby === 'boolean') {
         state.showQrLobby = cs.showQrLobby;
@@ -1367,6 +1438,7 @@
     $('noLibsEmptyState').style.display = hasLib ? 'none' : 'block';
     $('libFreeSpaceWrap').style.display = hasLib ? 'flex' : 'none';
     $('columnsBarCard').style.display = hasLib ? 'block' : 'none';
+    if ($('libCallRevealCard')) $('libCallRevealCard').style.display = hasLib ? 'block' : 'none';
     $('libraryEditorWrap').style.display = hasLib ? 'grid' : 'none';
     $('btnDupLib').disabled = !hasLib || isReadOnly;
     $('btnDupLib').style.display = isReadOnly ? 'none' : '';
@@ -1391,6 +1463,7 @@
     const itemCount = (lib.items || []).length;
     $('libFreeSpaceToggle').checked = Boolean(lib.hasFreeSpace);
     $('libFreeSpaceToggle').disabled = Boolean(lib.hasFreeSpace) && itemCount < 25;
+    if (typeof syncLabelRevealControls === 'function') syncLabelRevealControls();
     renderSessionBanners();
 
     const items = lib.items || [];
@@ -2666,7 +2739,10 @@
       }
 
       if (res && res.displaySettings && typeof res.displaySettings === 'object') {
-        const nextDs = Object.assign({}, state.displayConfig, res.displaySettings);
+        const incomingDs = Object.assign({}, res.displaySettings);
+        delete incomingDs.showNumberOnOverlay;
+        delete incomingDs.includeCurrentInHistory;
+        const nextDs = Object.assign({}, state.displayConfig, incomingDs);
         const dsChanged = JSON.stringify(nextDs) !== JSON.stringify(state.displayConfig);
         if (dsChanged) {
           state.displayConfig = nextDs;
@@ -2674,9 +2750,9 @@
             syncDisplaySettingsUI();
           }
           if (typeof Cast !== 'undefined' && Cast && Cast.isConnected()) {
-            const isLabelRevealWait = Boolean(state.waitToShowLabel) && state.drawnKeys.length > 0;
             Cast.sendMessage('DISPLAY_SETTINGS', Object.assign({}, state.displayConfig, {
-              includeCurrentInHistory: (state.displayConfig.includeCurrentInHistory !== false) && !isLabelRevealWait,
+              showNumberOnOverlay: Boolean(state.showNumber),
+              includeCurrentInHistory: state.includeCurrentInHistory !== false,
               showColumn: state.showColumn !== false,
               waitToShowColumn: Boolean(state.waitToShowColumn),
               showLabel: state.showLabel !== false,
@@ -3673,8 +3749,8 @@
     const bfs = Math.max(0.5, Math.min(2.0, Number(d.boardFontScale) || 1.0));
     $('dispBoardFontScale').value = String(bfs);
     $('valDispBoardFontScale').textContent = Math.round(bfs * 100) + '%';
-    $('dispShowNum').checked = d.showNumberOnOverlay !== false;
-    $('dispIncludeCurrent').checked = d.includeCurrentInHistory !== false;
+    $('dispShowNum').checked = Boolean(state.showNumber);
+    $('dispIncludeCurrent').checked = state.includeCurrentInHistory !== false;
     syncLabelRevealControls();
     $('dispEnableBingoFlash').checked = d.enableBingoFlash !== false;
     $('dispBingoMsg').value = d.bingoMessage || 'BINGO';
@@ -3739,7 +3815,10 @@
       renderCompanionAppLinks();
     }
     if (state.user.displaySettings) {
-      state.displayConfig = Object.assign(state.displayConfig, state.user.displaySettings);
+      const globalDs = Object.assign({}, state.user.displaySettings);
+      delete globalDs.showNumberOnOverlay;
+      delete globalDs.includeCurrentInHistory;
+      state.displayConfig = Object.assign(state.displayConfig, globalDs);
     }
     syncPlanUi();
     syncDisplaySettingsUI();
@@ -3767,6 +3846,7 @@
 
     const initLib = getActiveLib();
     state.sessionHasFreeSpace = initLib ? Boolean(initLib.hasFreeSpace) : true;
+    loadCallRevealFromLib(initLib);
 
     state.drawnKeys = [];
     state.overlayState = null;
@@ -4166,6 +4246,7 @@
     state.roundSummary = null;
     const nextLib = getActiveLib();
     state.sessionHasFreeSpace = nextLib ? Boolean(nextLib.hasFreeSpace) : true;
+    loadCallRevealFromLib(nextLib);
     saveLocalStudioState();
     renderLibraryTab();
     syncDesignerControls();
@@ -4193,6 +4274,7 @@
       });
       state.libraries.unshift(res.library);
       state.activeLibId = res.library.id;
+      loadCallRevealFromLib(res.library);
       stopAutoDrawTimer({ clearPause: true, resetRemaining: true });
       state.activeSession = null;
       state.stateVersion = 0;
@@ -4232,6 +4314,7 @@
       });
       state.libraries.unshift(res.library);
       state.activeLibId = res.library.id;
+      loadCallRevealFromLib(res.library);
       state.drawnKeys = [];
       renderLibraryTab();
       syncDesignerControls();
@@ -4264,6 +4347,7 @@
       await Api.request('/libraries/delete', { method: 'POST', body: { libraryId: lib.id } });
       state.libraries = state.libraries.filter((l) => l.id !== lib.id);
       state.activeLibId = state.libraries.length > 0 ? state.libraries[0].id : null;
+      loadCallRevealFromLib(getActiveLib());
       state.drawnKeys = [];
       renderLibraryTab();
       syncDesignerControls();
@@ -4296,6 +4380,7 @@
       });
       state.libraries.unshift(res.library);
       state.activeLibId = res.library.id;
+      loadCallRevealFromLib(res.library);
       state.drawnKeys = [];
       $('importPackModal').style.display = 'none';
       $('catalogModal').style.display = 'none';
@@ -5048,17 +5133,38 @@
   const chkWaitShowCallColumn = $('chkWaitShowCallColumn');
   const chkShowCallLabel = $('chkShowCallLabel');
   const chkWaitShowCallLabel = $('chkWaitShowCallLabel');
+  const chkDispShowNum = $('dispShowNum');
   const chkDispIncludeCurrent = $('dispIncludeCurrent');
   const lblDispIncludeCurrent = $('lblDispIncludeCurrent');
   const callerTextOnlyWarning = $('callerTextOnlyWarning');
-  function isLabelRevealRestricted() {
-    return (
-      state.showColumn === false ||
-      Boolean(state.waitToShowColumn) ||
-      state.showLabel === false ||
-      Boolean(state.waitToShowLabel)
-    );
+
+  const libShowCallColumn = $('libShowCallColumn');
+  const libWaitShowCallColumn = $('libWaitShowCallColumn');
+  const libShowCallLabel = $('libShowCallLabel');
+  const libWaitShowCallLabel = $('libWaitShowCallLabel');
+  const libShowCallNumber = $('libShowCallNumber');
+  const libIncludeCurrentInHistory = $('libIncludeCurrentInHistory');
+  const libTextOnlyWarning = $('libTextOnlyWarning');
+  const libCallRevealToggle = $('libCallRevealToggle');
+  const libCallRevealBody = $('libCallRevealBody');
+  const libCallRevealCaret = $('libCallRevealCaret');
+
+  if (libCallRevealToggle && libCallRevealBody) {
+    const toggleLibReveal = () => {
+      const willCollapse = !libCallRevealBody.classList.contains('is-collapsed');
+      libCallRevealBody.classList.toggle('is-collapsed', willCollapse);
+      libCallRevealToggle.setAttribute('aria-expanded', willCollapse ? 'false' : 'true');
+      if (libCallRevealCaret) libCallRevealCaret.textContent = willCollapse ? '▸' : '▾';
+    };
+    libCallRevealToggle.addEventListener('click', toggleLibReveal);
+    libCallRevealToggle.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggleLibReveal();
+      }
+    });
   }
+
   function countTextOnlyItems(lib) {
     const items = lib && Array.isArray(lib.items) ? lib.items : [];
     let count = 0;
@@ -5071,95 +5177,119 @@
   }
   function syncLabelRevealControls() {
     const showCol = state.showColumn !== false;
+    const waitCol = Boolean(state.waitToShowColumn);
     const show = state.showLabel !== false;
-    const restricted = isLabelRevealRestricted();
+    const waitLbl = Boolean(state.waitToShowLabel);
+    const showNum = Boolean(state.showNumber);
+    const incHist = state.includeCurrentInHistory !== false;
+
+    // Live Caller checkboxes
     if (chkShowCallColumn) chkShowCallColumn.checked = showCol;
     if (chkWaitShowCallColumn) {
-      chkWaitShowCallColumn.checked = Boolean(state.waitToShowColumn);
+      chkWaitShowCallColumn.checked = waitCol;
       chkWaitShowCallColumn.disabled = !showCol;
     }
     if (chkShowCallLabel) chkShowCallLabel.checked = show;
     if (chkWaitShowCallLabel) {
-      chkWaitShowCallLabel.checked = Boolean(state.waitToShowLabel);
+      chkWaitShowCallLabel.checked = waitLbl;
       chkWaitShowCallLabel.disabled = !show;
     }
+    if (chkDispShowNum) chkDispShowNum.checked = showNum;
     if (chkDispIncludeCurrent) {
-      chkDispIncludeCurrent.disabled = restricted;
-      chkDispIncludeCurrent.checked = restricted
-        ? false
-        : (state.displayConfig.includeCurrentInHistory !== false);
+      chkDispIncludeCurrent.disabled = false;
+      chkDispIncludeCurrent.checked = incHist;
     }
     if (lblDispIncludeCurrent) {
-      lblDispIncludeCurrent.style.opacity = restricted ? '0.5' : '';
-      lblDispIncludeCurrent.title = restricted
-        ? 'Disabled while "Show column" / "Show label" is off or wait-to-reveal is enabled.'
-        : '';
+      lblDispIncludeCurrent.style.opacity = '';
+      lblDispIncludeCurrent.title = '';
     }
-    if (callerTextOnlyWarning) {
-      const lib = getActiveLib();
-      const textOnlyCount = countTextOnlyItems(lib);
-      const labelRestricted = state.showLabel === false || Boolean(state.waitToShowLabel);
-      if (labelRestricted && textOnlyCount > 0) {
-        const noun = textOnlyCount === 1
-          ? 'item in this library is'
-          : 'items in this library are';
-        callerTextOnlyWarning.textContent = '⚠️ ' + textOnlyCount + ' ' + noun + ' text-only (no image) — their labels will still show immediately.';
-        callerTextOnlyWarning.style.display = 'block';
-      } else {
-        callerTextOnlyWarning.textContent = '';
-        callerTextOnlyWarning.style.display = 'none';
-      }
+
+    // Library tab checkboxes (always enabled even on read-only catalog packs;
+    // only Wait checkboxes disable when their parent Show checkbox is off)
+    if (libShowCallColumn) {
+      libShowCallColumn.disabled = false;
+      libShowCallColumn.checked = showCol;
     }
+    if (libWaitShowCallColumn) {
+      libWaitShowCallColumn.checked = waitCol;
+      libWaitShowCallColumn.disabled = !showCol;
+    }
+    if (libShowCallLabel) {
+      libShowCallLabel.disabled = false;
+      libShowCallLabel.checked = show;
+    }
+    if (libWaitShowCallLabel) {
+      libWaitShowCallLabel.checked = waitLbl;
+      libWaitShowCallLabel.disabled = !show;
+    }
+    if (libShowCallNumber) {
+      libShowCallNumber.disabled = false;
+      libShowCallNumber.checked = showNum;
+    }
+    if (libIncludeCurrentInHistory) {
+      libIncludeCurrentInHistory.disabled = false;
+      libIncludeCurrentInHistory.checked = incHist;
+    }
+
+    // Text-only amber warning on both tabs
+    const lib = getActiveLib();
+    const textOnlyCount = countTextOnlyItems(lib);
+    const labelRestricted = show === false || waitLbl;
+    const warnMsg = (labelRestricted && textOnlyCount > 0)
+      ? ('⚠️ ' + textOnlyCount + ' ' + (textOnlyCount === 1 ? 'item in this library is' : 'items in this library are') + ' text-only (no image) — their labels will still show immediately.')
+      : '';
+    [callerTextOnlyWarning, libTextOnlyWarning].forEach((el) => {
+      if (!el) return;
+      el.textContent = warnMsg;
+      el.style.display = warnMsg ? 'block' : 'none';
+    });
   }
   syncLabelRevealControls();
-  if (chkShowCallColumn) {
-    chkShowCallColumn.addEventListener('change', () => {
-      state.showColumn = Boolean(chkShowCallColumn.checked);
-      try { localStorage.setItem('bingo_show_call_column', String(state.showColumn)); } catch (e) {}
-      syncLabelRevealControls();
-      if (isAttachedToActiveLibrary()) {
-        postCallerState({ showColumn: state.showColumn });
-      } else {
-        broadcastDisplayState();
-      }
-    });
+
+  function onShowColumnChange(val) {
+    state.showColumn = Boolean(val);
+    persistCallRevealPatch({ showColumn: state.showColumn });
   }
-  if (chkWaitShowCallColumn) {
-    chkWaitShowCallColumn.addEventListener('change', () => {
-      state.waitToShowColumn = Boolean(chkWaitShowCallColumn.checked);
-      try { localStorage.setItem('bingo_wait_show_call_column', String(state.waitToShowColumn)); } catch (e) {}
-      syncLabelRevealControls();
-      if (isAttachedToActiveLibrary()) {
-        postCallerState({ waitToShowColumn: state.waitToShowColumn });
-      } else {
-        broadcastDisplayState();
-      }
-    });
+  function onWaitShowColumnChange(val) {
+    state.waitToShowColumn = Boolean(val);
+    persistCallRevealPatch({ waitToShowColumn: state.waitToShowColumn });
   }
-  if (chkShowCallLabel) {
-    chkShowCallLabel.addEventListener('change', () => {
-      state.showLabel = Boolean(chkShowCallLabel.checked);
-      try { localStorage.setItem('bingo_show_call_label', String(state.showLabel)); } catch (e) {}
-      syncLabelRevealControls();
-      if (isAttachedToActiveLibrary()) {
-        postCallerState({ showLabel: state.showLabel });
-      } else {
-        broadcastDisplayState();
-      }
-    });
+  function onShowLabelChange(val) {
+    state.showLabel = Boolean(val);
+    persistCallRevealPatch({ showLabel: state.showLabel });
   }
-  if (chkWaitShowCallLabel) {
-    chkWaitShowCallLabel.addEventListener('change', () => {
-      state.waitToShowLabel = Boolean(chkWaitShowCallLabel.checked);
-      try { localStorage.setItem('bingo_wait_show_call_label', String(state.waitToShowLabel)); } catch (e) {}
-      syncLabelRevealControls();
-      if (isAttachedToActiveLibrary()) {
-        postCallerState({ waitToShowLabel: state.waitToShowLabel });
-      } else {
-        broadcastDisplayState();
-      }
-    });
+  function onWaitShowLabelChange(val) {
+    const next = Boolean(val);
+    const wasOff = !state.waitToShowLabel;
+    state.waitToShowLabel = next;
+    const patch = { waitToShowLabel: next };
+    if (wasOff && next) {
+      state.includeCurrentInHistory = false;
+      patch.includeCurrentInHistory = false;
+    }
+    persistCallRevealPatch(patch);
   }
+  function onShowNumberChange(val) {
+    state.showNumber = Boolean(val);
+    persistCallRevealPatch({ showNumber: state.showNumber });
+  }
+  function onIncludeCurrentChange(val) {
+    state.includeCurrentInHistory = Boolean(val);
+    persistCallRevealPatch({ includeCurrentInHistory: state.includeCurrentInHistory });
+  }
+
+  if (chkShowCallColumn) chkShowCallColumn.addEventListener('change', () => onShowColumnChange(chkShowCallColumn.checked));
+  if (libShowCallColumn) libShowCallColumn.addEventListener('change', () => onShowColumnChange(libShowCallColumn.checked));
+  if (chkWaitShowCallColumn) chkWaitShowCallColumn.addEventListener('change', () => onWaitShowColumnChange(chkWaitShowCallColumn.checked));
+  if (libWaitShowCallColumn) libWaitShowCallColumn.addEventListener('change', () => onWaitShowColumnChange(libWaitShowCallColumn.checked));
+  if (chkShowCallLabel) chkShowCallLabel.addEventListener('change', () => onShowLabelChange(chkShowCallLabel.checked));
+  if (libShowCallLabel) libShowCallLabel.addEventListener('change', () => onShowLabelChange(libShowCallLabel.checked));
+  if (chkWaitShowCallLabel) chkWaitShowCallLabel.addEventListener('change', () => onWaitShowLabelChange(chkWaitShowCallLabel.checked));
+  if (libWaitShowCallLabel) libWaitShowCallLabel.addEventListener('change', () => onWaitShowLabelChange(libWaitShowCallLabel.checked));
+  if (chkDispShowNum) chkDispShowNum.addEventListener('change', () => onShowNumberChange(chkDispShowNum.checked));
+  if (libShowCallNumber) libShowCallNumber.addEventListener('change', () => onShowNumberChange(libShowCallNumber.checked));
+  if (chkDispIncludeCurrent) chkDispIncludeCurrent.addEventListener('change', () => onIncludeCurrentChange(chkDispIncludeCurrent.checked));
+  if (libIncludeCurrentInHistory) libIncludeCurrentInHistory.addEventListener('change', () => onIncludeCurrentChange(libIncludeCurrentInHistory.checked));
 
   // Timed Draws controls (matches Android CallerViewModel / LiveCallerScreen)
   function applyAutoDrawSeconds(rawSec, opts) {
@@ -5587,8 +5717,6 @@
     scheduleDisplaySettingsSave();
     broadcastDisplayState();
   });
-  bindDisplayCtrl('dispShowNum', 'showNumberOnOverlay');
-  bindDisplayCtrl('dispIncludeCurrent', 'includeCurrentInHistory');
   bindDisplayCtrl('dispEnableBingoFlash', 'enableBingoFlash');
   bindDisplayCtrl('dispBingoMsg', 'bingoMessage');
   bindDisplayCtrl('dispFlashSpeed', 'bingoFlashSpeed', (el) => parseFloat(el.value) || 0.65);

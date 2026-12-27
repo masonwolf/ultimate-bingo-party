@@ -185,6 +185,8 @@ class BingoCastManager(
         waitToShowColumn: Boolean = false,
         showLabel: Boolean = true,
         waitToShowLabel: Boolean = false,
+        showNumber: Boolean? = null,
+        includeCurrentInHistory: Boolean? = null,
         finalDrawCompleted: Boolean = false,
         finalDrawCompletedAtMs: Long? = null,
         remoteOverlayState: JsonObject? = null
@@ -228,6 +230,10 @@ class BingoCastManager(
             put("waitToShowColumn", waitToShowColumn)
             put("showLabel", showLabel)
             put("waitToShowLabel", waitToShowLabel)
+            val effectiveShowNumber = showNumber ?: displaySettings.showNumberOnOverlay
+            val effectiveIncludeInHistory = includeCurrentInHistory ?: displaySettings.includeCurrentInHistory
+            put("showNumber", effectiveShowNumber)
+            put("includeCurrentInHistory", effectiveIncludeInHistory)
             put("finalDrawCompleted", finalDrawCompleted)
             if (finalDrawCompletedAtMs != null) {
                 put("finalDrawCompletedAtMs", finalDrawCompletedAtMs)
@@ -240,7 +246,18 @@ class BingoCastManager(
             } else {
                 put("roundSummary", kotlinx.serialization.json.JsonNull)
             }
-            put("displaySettings", buildDisplaySettingsJson(displaySettings, showColumn, waitToShowColumn, showLabel, waitToShowLabel))
+            put(
+                "displaySettings",
+                buildDisplaySettingsJson(
+                    displaySettings,
+                    showColumn,
+                    waitToShowColumn,
+                    showLabel,
+                    waitToShowLabel,
+                    showNumber,
+                    includeCurrentInHistory
+                )
+            )
             if (overlay != null) {
                 put("overlayState", buildJsonObject {
                     put("status", if (overlay.hasBingo) "bingo" else "no-bingo")
@@ -279,7 +296,9 @@ class BingoCastManager(
         showColumn: Boolean? = null,
         waitToShowColumn: Boolean? = null,
         showLabel: Boolean? = null,
-        waitToShowLabel: Boolean? = null
+        waitToShowLabel: Boolean? = null,
+        showNumber: Boolean? = null,
+        includeCurrentInHistory: Boolean? = null
     ) {
         val byKey = library.items.associateBy { BingoPrng.getItemKey(it) }
         val currentKey = drawnKeys.lastOrNull()
@@ -299,6 +318,8 @@ class BingoCastManager(
             if (waitToShowColumn != null) put("waitToShowColumn", waitToShowColumn)
             if (showLabel != null) put("showLabel", showLabel)
             if (waitToShowLabel != null) put("waitToShowLabel", waitToShowLabel)
+            if (showNumber != null) put("showNumber", showNumber)
+            if (includeCurrentInHistory != null) put("includeCurrentInHistory", includeCurrentInHistory)
             if (players != null) put("players", buildPlayersJson(players))
             if (autoDrawTimer != null) put("autoDrawTimer", buildAutoDrawTimerJson(autoDrawTimer))
             put("clearOverlay", true)
@@ -439,9 +460,22 @@ class BingoCastManager(
         showColumn: Boolean? = null,
         waitToShowColumn: Boolean? = null,
         showLabel: Boolean? = null,
-        waitToShowLabel: Boolean? = null
+        waitToShowLabel: Boolean? = null,
+        showNumber: Boolean? = null,
+        includeCurrentInHistory: Boolean? = null
     ) {
-        sendEnvelope("DISPLAY_SETTINGS", buildDisplaySettingsJson(settings, showColumn, waitToShowColumn, showLabel, waitToShowLabel))
+        sendEnvelope(
+            "DISPLAY_SETTINGS",
+            buildDisplaySettingsJson(
+                settings,
+                showColumn,
+                waitToShowColumn,
+                showLabel,
+                waitToShowLabel,
+                showNumber,
+                includeCurrentInHistory
+            )
+        )
     }
 
     fun sendStandby() {
@@ -457,17 +491,21 @@ class BingoCastManager(
         showColumn: Boolean? = null,
         waitToShowColumn: Boolean? = null,
         showLabel: Boolean? = null,
-        waitToShowLabel: Boolean? = null
+        waitToShowLabel: Boolean? = null,
+        showNumber: Boolean? = null,
+        includeCurrentInHistory: Boolean? = null
     ): JsonObject = buildJsonObject {
         put("theme", s.theme)
         put("imageFit", s.imageFit)
         put("boardFontScale", s.boardFontScale)
-        put("showNumberOnOverlay", s.showNumberOnOverlay)
+        val effectiveShowNumber = showNumber ?: s.showNumberOnOverlay
+        val effectiveIncludeInHistory = includeCurrentInHistory ?: s.includeCurrentInHistory
+        put("showNumberOnOverlay", effectiveShowNumber)
         val effectiveShowCol = showColumn ?: s.showCallColumn
         val effectiveWaitCol = waitToShowColumn ?: s.waitToShowCallColumn
         val effectiveShow = showLabel ?: s.showCallLabel
         val effectiveWait = waitToShowLabel ?: s.waitToShowCallLabel
-        put("includeCurrentInHistory", s.includeCurrentInHistory && effectiveShowCol && !effectiveWaitCol && effectiveShow && !effectiveWait)
+        put("includeCurrentInHistory", effectiveIncludeInHistory)
         put("enableBingoFlash", s.enableBingoFlash)
         put("bingoMessage", s.bingoMessage)
         put("bingoColor", s.bingoColor)
@@ -478,6 +516,7 @@ class BingoCastManager(
         put("waitToShowColumn", effectiveWaitCol)
         put("showLabel", effectiveShow)
         put("waitToShowLabel", effectiveWait)
+        put("showNumber", effectiveShowNumber)
     }
 
     fun disconnect() {

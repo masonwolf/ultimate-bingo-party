@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -30,19 +31,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.autofill.AutofillNode
-import androidx.compose.ui.autofill.AutofillType
-import androidx.compose.ui.composed
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalAutofill
-import androidx.compose.ui.platform.LocalAutofillTree
+import androidx.compose.ui.platform.LocalAutofillManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -53,13 +47,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import party.ultimatebingo.caller.ui.theme.BingoColors
 
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun AuthScreen(
     busy: Boolean,
@@ -82,6 +76,30 @@ fun AuthScreen(
 
     val shownError = localError ?: errorMessage
     val in2faStep = !pending2faChallengeToken.isNullOrBlank()
+    val autofillManager = LocalAutofillManager.current
+
+    fun submitSignIn() {
+        if (busy) return
+        if (loginId.isBlank() || password.isBlank()) {
+            localError = "Enter your username/email and password."
+        } else {
+            autofillManager?.commit()
+            onSignIn(loginId, password)
+        }
+    }
+
+    fun submitRegister() {
+        if (busy) return
+        when {
+            email.isBlank() || username.length < 3 -> localError = "Enter a valid email and username (3+ chars)."
+            password.length < 8 -> localError = "Password must be at least 8 characters."
+            password != confirmPassword -> localError = "Passwords do not match."
+            else -> {
+                autofillManager?.commit()
+                onRegister(email, username, password)
+            }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -232,10 +250,9 @@ fun AuthScreen(
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .autofill(
-                                autofillTypes = listOf(AutofillType.Username, AutofillType.EmailAddress),
-                                onFill = { loginId = it; localError = null }
-                            )
+                            .semantics {
+                                contentType = ContentType.Username + ContentType.EmailAddress
+                            }
                     )
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
@@ -249,22 +266,16 @@ fun AuthScreen(
                             keyboardType = KeyboardType.Password,
                             imeAction = ImeAction.Done
                         ),
+                        keyboardActions = KeyboardActions(onDone = { submitSignIn() }),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .autofill(
-                                autofillTypes = listOf(AutofillType.Password),
-                                onFill = { password = it; localError = null }
-                            )
+                            .semantics {
+                                contentType = ContentType.Password
+                            }
                     )
                     Spacer(Modifier.height(16.dp))
                     Button(
-                        onClick = {
-                            if (loginId.isBlank() || password.isBlank()) {
-                                localError = "Enter your username/email and password."
-                            } else {
-                                onSignIn(loginId, password)
-                            }
-                        },
+                        onClick = { submitSignIn() },
                         enabled = !busy,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -286,10 +297,9 @@ fun AuthScreen(
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .autofill(
-                                autofillTypes = listOf(AutofillType.EmailAddress),
-                                onFill = { email = it; localError = null }
-                            )
+                            .semantics {
+                                contentType = ContentType.EmailAddress
+                            }
                     )
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
@@ -300,10 +310,9 @@ fun AuthScreen(
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .autofill(
-                                autofillTypes = listOf(AutofillType.NewUsername),
-                                onFill = { username = it; localError = null }
-                            )
+                            .semantics {
+                                contentType = ContentType.NewUsername
+                            }
                     )
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
@@ -319,10 +328,9 @@ fun AuthScreen(
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .autofill(
-                                autofillTypes = listOf(AutofillType.NewPassword),
-                                onFill = { password = it; localError = null }
-                            )
+                            .semantics {
+                                contentType = ContentType.NewPassword
+                            }
                     )
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
@@ -336,23 +344,16 @@ fun AuthScreen(
                             keyboardType = KeyboardType.Password,
                             imeAction = ImeAction.Done
                         ),
+                        keyboardActions = KeyboardActions(onDone = { submitRegister() }),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .autofill(
-                                autofillTypes = listOf(AutofillType.NewPassword),
-                                onFill = { confirmPassword = it; localError = null }
-                            )
+                            .semantics {
+                                contentType = ContentType.NewPassword
+                            }
                     )
                     Spacer(Modifier.height(16.dp))
                     Button(
-                        onClick = {
-                            when {
-                                email.isBlank() || username.length < 3 -> localError = "Enter a valid email and username (3+ chars)."
-                                password.length < 8 -> localError = "Password must be at least 8 characters."
-                                password != confirmPassword -> localError = "Passwords do not match."
-                                else -> onRegister(email, username, password)
-                            }
-                        },
+                        onClick = { submitRegister() },
                         enabled = !busy,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -363,29 +364,6 @@ fun AuthScreen(
                         else Text("Create Account", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
                 }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalComposeUiApi::class)
-private fun Modifier.autofill(
-    autofillTypes: List<AutofillType>,
-    onFill: (String) -> Unit
-): Modifier = composed {
-    val autofill = LocalAutofill.current
-    val autofillNode = remember(autofillTypes) {
-        AutofillNode(onFill = onFill, autofillTypes = autofillTypes)
-    }
-    LocalAutofillTree.current += autofillNode
-    onGloballyPositioned {
-        autofillNode.boundingBox = it.boundsInWindow()
-    }.onFocusChanged { focusState ->
-        autofill?.run {
-            if (focusState.isFocused) {
-                requestAutofillForNode(autofillNode)
-            } else {
-                cancelAutofillForNode(autofillNode)
             }
         }
     }

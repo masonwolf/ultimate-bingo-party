@@ -148,16 +148,19 @@ final class SessionRepo
      *
      * @return array<string, mixed>
      */
-    public static function defaultCallerState(?int $autoDrawSecondsFallback = null, bool $showQrLobby = true): array
+    public static function defaultCallerState(?int $autoDrawSecondsFallback = null, bool $showQrLobby = true, ?array $callReveal = null): array
     {
         $adSec = ($autoDrawSecondsFallback !== null && $autoDrawSecondsFallback >= 5)
             ? min(120, $autoDrawSecondsFallback)
             : 15;
+        $reveal = LibraryValidation::normalizeCallReveal($callReveal);
         return [
-            'showColumn' => true,
-            'waitToShowColumn' => false,
-            'showLabel' => true,
-            'waitToShowLabel' => false,
+            'showColumn' => $reveal['showColumn'],
+            'waitToShowColumn' => $reveal['waitToShowColumn'],
+            'showLabel' => $reveal['showLabel'],
+            'waitToShowLabel' => $reveal['waitToShowLabel'],
+            'showNumber' => $reveal['showNumber'],
+            'includeCurrentInHistory' => $reveal['includeCurrentInHistory'],
             'showQrLobby' => $showQrLobby,
             'timedDrawsEnabled' => ($autoDrawSecondsFallback !== null && $autoDrawSecondsFallback >= 5),
             'autoDrawSeconds' => $adSec,
@@ -202,6 +205,12 @@ final class SessionRepo
         }
         if (array_key_exists('waitToShowLabel', $raw)) {
             $out['waitToShowLabel'] = (bool)$raw['waitToShowLabel'];
+        }
+        if (array_key_exists('showNumber', $raw)) {
+            $out['showNumber'] = (bool)$raw['showNumber'];
+        }
+        if (array_key_exists('includeCurrentInHistory', $raw)) {
+            $out['includeCurrentInHistory'] = (bool)$raw['includeCurrentInHistory'];
         }
         if (array_key_exists('showQrLobby', $raw)) {
             $out['showQrLobby'] = (bool)$raw['showQrLobby'];
@@ -558,6 +567,8 @@ final class SessionRepo
         $displaySettings['waitToShowColumn'] = (bool)$callerState['waitToShowColumn'];
         $displaySettings['showLabel'] = (bool)$callerState['showLabel'];
         $displaySettings['waitToShowLabel'] = (bool)$callerState['waitToShowLabel'];
+        $displaySettings['showNumberOnOverlay'] = (bool)$callerState['showNumber'];
+        $displaySettings['includeCurrentInHistory'] = (bool)$callerState['includeCurrentInHistory'];
 
         // Join URLs
         $branding = SettingsRepo::getPublicBranding($pdo);
@@ -624,6 +635,8 @@ final class SessionRepo
             'waitToShowColumn' => !empty($callerState['waitToShowColumn']),
             'showLabel' => !empty($callerState['showLabel']),
             'waitToShowLabel' => !empty($callerState['waitToShowLabel']),
+            'showNumber' => !empty($callerState['showNumber']),
+            'includeCurrentInHistory' => !empty($callerState['includeCurrentInHistory']),
             'players' => $players,
             'roundSummary' => $roundSummary,
             'overlayState' => $overlayState,
@@ -1337,6 +1350,23 @@ final class SessionRepo
                     $delOrphan->execute([':sid' => $sessionId, ':rnd' => $roundNum]);
                 }
                 $updCaller = self::callerStateFromRow($existing);
+                $libChanged = ((int)$existing['library_id'] !== $libraryId);
+                $libReveal = LibraryValidation::normalizeCallReveal(
+                    is_array($lib['callReveal'] ?? null) ? $lib['callReveal'] : null
+                );
+                if ($libChanged) {
+                    foreach (array_keys(LibraryValidation::DEFAULT_CALL_REVEAL) as $rKey) {
+                        $updCaller[$rKey] = array_key_exists($rKey, $body)
+                            ? (bool)$body[$rKey]
+                            : $libReveal[$rKey];
+                    }
+                } else {
+                    foreach (array_keys(LibraryValidation::DEFAULT_CALL_REVEAL) as $rKey) {
+                        if (array_key_exists($rKey, $body)) {
+                            $updCaller[$rKey] = (bool)$body[$rKey];
+                        }
+                    }
+                }
                 $upd = $pdo->prepare(
                     "UPDATE game_sessions
                      SET library_id = :lid,
@@ -1365,7 +1395,15 @@ final class SessionRepo
                 ]);
             } else {
                 $code = self::generateUniqueCode($pdo);
-                $initCaller = self::defaultCallerState(null, true);
+                $libReveal = LibraryValidation::normalizeCallReveal(
+                    is_array($lib['callReveal'] ?? null) ? $lib['callReveal'] : null
+                );
+                $initCaller = self::defaultCallerState(null, true, $libReveal);
+                foreach (array_keys(LibraryValidation::DEFAULT_CALL_REVEAL) as $rKey) {
+                    if (array_key_exists($rKey, $body)) {
+                        $initCaller[$rKey] = (bool)$body[$rKey];
+                    }
+                }
                 $ins = $pdo->prepare(
                     "INSERT INTO game_sessions
                         (code, host_user_id, library_id, started, started_at, drawn_keys_json, card_price_cents, max_cards_per_player, has_free_space, state_version, caller_state_json, status, expires_at)
@@ -1909,21 +1947,45 @@ final class SessionRepo
                 }
             }
 
+            $revealFlagChanged = false;
             if (array_key_exists('showColumn', $body)) {
                 $callerState['showColumn'] = (bool)$body['showColumn'];
                 $changed = true;
+                $revealFlagChanged = true;
             }
             if (array_key_exists('waitToShowColumn', $body)) {
                 $callerState['waitToShowColumn'] = (bool)$body['waitToShowColumn'];
                 $changed = true;
+                $revealFlagChanged = true;
             }
             if (array_key_exists('showLabel', $body)) {
                 $callerState['showLabel'] = (bool)$body['showLabel'];
                 $changed = true;
+                $revealFlagChanged = true;
             }
             if (array_key_exists('waitToShowLabel', $body)) {
                 $callerState['waitToShowLabel'] = (bool)$body['waitToShowLabel'];
                 $changed = true;
+                $revealFlagChanged = true;
+            }
+            if (array_key_exists('showNumber', $body)) {
+                $callerState['showNumber'] = (bool)$body['showNumber'];
+                $changed = true;
+                $revealFlagChanged = true;
+            }
+            if (array_key_exists('includeCurrentInHistory', $body)) {
+                $callerState['includeCurrentInHistory'] = (bool)$body['includeCurrentInHistory'];
+                $changed = true;
+                $revealFlagChanged = true;
+            }
+            if ($revealFlagChanged) {
+                $persistedReveal = LibraryValidation::normalizeCallReveal($callerState);
+                $pdo->prepare('UPDATE libraries SET call_reveal_json = :cr WHERE id = :lid AND owner_user_id = :uid')
+                    ->execute([
+                        ':cr' => json_encode($persistedReveal, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+                        ':lid' => (int)$row['library_id'],
+                        ':uid' => $hostUserId,
+                    ]);
             }
             $newShowQr = null;
             if (array_key_exists('showQrLobby', $body)) {
@@ -3463,6 +3525,8 @@ final class SessionRepo
             }
         }
         $displaySettings = Auth::normalizeDisplaySettings($rawDisp);
+        $displaySettings['showNumberOnOverlay'] = (bool)$callerState['showNumber'];
+        $displaySettings['includeCurrentInHistory'] = (bool)$callerState['includeCurrentInHistory'];
 
         return [
             'ok' => true,
@@ -3983,6 +4047,16 @@ final class SessionRepo
                 : (isset($sess['auto_draw_seconds']) && $sess['auto_draw_seconds'] !== null ? (int)$sess['auto_draw_seconds'] : null);
 
             $callerState = self::callerStateFromRow($sess);
+            if ($switchingLibrary && is_array($newLib)) {
+                $newLibReveal = LibraryValidation::normalizeCallReveal(
+                    is_array($newLib['callReveal'] ?? null) ? $newLib['callReveal'] : null
+                );
+                foreach (array_keys(LibraryValidation::DEFAULT_CALL_REVEAL) as $rKey) {
+                    $callerState[$rKey] = array_key_exists($rKey, $body)
+                        ? (bool)$body[$rKey]
+                        : $newLibReveal[$rKey];
+                }
+            }
             if ($keepCards) {
                 $callerState['boardResetSeq'] = max(0, (int)($callerState['boardResetSeq'] ?? 0)) + 1;
             }

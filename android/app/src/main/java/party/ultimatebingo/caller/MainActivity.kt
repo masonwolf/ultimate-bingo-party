@@ -183,6 +183,8 @@ class MainActivity : AppCompatActivity() {
                         onSetWaitToShowCallColumn = vm::setWaitToShowCallColumn,
                         onSetShowCallLabel = vm::setShowCallLabel,
                         onSetWaitToShowCallLabel = vm::setWaitToShowCallLabel,
+                        onSetShowCallNumber = vm::setShowCallNumber,
+                        onSetIncludeCurrentInHistory = vm::setIncludeCurrentInHistory,
                         onToggleAutoDrawPlayPause = vm::toggleAutoDrawPlayPause,
                         onToggleHostPause = vm::toggleHostPause,
                         onDismissPauseOverlay = vm::dismissPauseOverlay,

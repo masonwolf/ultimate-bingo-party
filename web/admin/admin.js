@@ -918,6 +918,35 @@
     }
   }
 
+  function syncCatCallRevealDisabled() {
+    const showCol = $('catShowCallColumn') ? $('catShowCallColumn').checked : true;
+    const showLbl = $('catShowCallLabel') ? $('catShowCallLabel').checked : true;
+    if ($('catWaitShowCallColumn')) $('catWaitShowCallColumn').disabled = !showCol;
+    if ($('catWaitShowCallLabel')) $('catWaitShowCallLabel').disabled = !showLbl;
+  }
+
+  function populateCatCallReveal(dcr) {
+    const raw = (dcr && typeof dcr === 'object') ? dcr : {};
+    if ($('catShowCallColumn')) $('catShowCallColumn').checked = typeof raw.showColumn === 'boolean' ? raw.showColumn : true;
+    if ($('catWaitShowCallColumn')) $('catWaitShowCallColumn').checked = Boolean(raw.waitToShowColumn);
+    if ($('catShowCallLabel')) $('catShowCallLabel').checked = typeof raw.showLabel === 'boolean' ? raw.showLabel : true;
+    if ($('catWaitShowCallLabel')) $('catWaitShowCallLabel').checked = Boolean(raw.waitToShowLabel);
+    if ($('catShowCallNumber')) $('catShowCallNumber').checked = Boolean(raw.showNumber);
+    if ($('catIncludeCurrentInHistory')) $('catIncludeCurrentInHistory').checked = typeof raw.includeCurrentInHistory === 'boolean' ? raw.includeCurrentInHistory : true;
+    syncCatCallRevealDisabled();
+  }
+
+  function readCatCallReveal() {
+    return {
+      showColumn: $('catShowCallColumn') ? Boolean($('catShowCallColumn').checked) : true,
+      waitToShowColumn: $('catWaitShowCallColumn') ? Boolean($('catWaitShowCallColumn').checked) : false,
+      showLabel: $('catShowCallLabel') ? Boolean($('catShowCallLabel').checked) : true,
+      waitToShowLabel: $('catWaitShowCallLabel') ? Boolean($('catWaitShowCallLabel').checked) : false,
+      showNumber: $('catShowCallNumber') ? Boolean($('catShowCallNumber').checked) : false,
+      includeCurrentInHistory: $('catIncludeCurrentInHistory') ? Boolean($('catIncludeCurrentInHistory').checked) : true
+    };
+  }
+
   function renderCatalogEditor() {
     const p = state.activePack;
     if (!p) {
@@ -947,6 +976,7 @@
       colsGrid.appendChild(div);
     }
 
+    populateCatCallReveal(p.defaultCallReveal);
     renderCatalogItems();
   }
 
@@ -1003,6 +1033,7 @@
         accessTier: tier,
         isPublished: tier !== 'draft',
         defaultColumns: { labels, colors, fullNames: (p.defaultColumns && p.defaultColumns.fullNames) || ['', '', '', '', ''] },
+        defaultCallReveal: readCatCallReveal(),
         items: p.items || []
       }
     });
@@ -1051,6 +1082,12 @@
   $('catPackDesc').addEventListener('input', () => setCatalogDirty(true));
   $('catPackTier').addEventListener('change', () => setCatalogDirty(true));
   $('catColumnsGrid').addEventListener('input', () => setCatalogDirty(true));
+  if ($('catCallRevealSection')) {
+    $('catCallRevealSection').addEventListener('change', () => {
+      syncCatCallRevealDisabled();
+      setCatalogDirty(true);
+    });
+  }
   $('btnCatSavePack').addEventListener('click', () => saveActivePack().catch((err) => toast(err.message, 'err')));
 
   $('btnCatNewPack').addEventListener('click', async () => {

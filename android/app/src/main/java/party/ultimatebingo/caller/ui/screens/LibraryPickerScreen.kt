@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,7 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
@@ -84,7 +85,7 @@ fun NativeCastButton(modifier: Modifier = Modifier) {
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun LibraryPickerScreen(
     ui: CallerUiState,
@@ -121,11 +122,7 @@ fun LibraryPickerScreen(
                 },
                 actions = {
                     IconButton(onClick = onOpenStudio) {
-                        Icon(
-                            Icons.Filled.Build,
-                            contentDescription = "Open Studio in Browser",
-                            tint = BingoColors.Text
-                        )
+                        OpenInBrowserIcon(tint = BingoColors.Text)
                     }
                     NativeCastButton()
                     IconButton(onClick = onRefresh) {
@@ -368,9 +365,10 @@ fun LibraryPickerScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        itemVerticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(pack.name, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                         if (!pack.isPublished) {
@@ -380,7 +378,14 @@ fun LibraryPickerScreen(
                                                     .background(Color(0x33F59E0B))
                                                     .padding(horizontal = 7.dp, vertical = 2.dp)
                                             ) {
-                                                Text("Unpublished", color = Color(0xFFFDE68A), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                                Text(
+                                                    "Unpublished",
+                                                    color = Color(0xFFFDE68A),
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
                                             }
                                         } else if (isProPack) {
                                             Box(
@@ -393,7 +398,9 @@ fun LibraryPickerScreen(
                                                     if (isLockedPro) "\uD83D\uDD12 Pro Pack" else "\uD83D\uDD13 Pro Pack",
                                                     color = if (isLockedPro) Color(0xFFFDE68A) else Color(0xFF6EE7B7),
                                                     fontSize = 10.sp,
-                                                    fontWeight = FontWeight.Bold
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    softWrap = false
                                                 )
                                             }
                                         }

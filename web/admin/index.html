@@ -385,6 +385,35 @@
             </div>
             <div id="catSlugHint" class="muted" style="margin-top:8px; font-size:12px;"></div>
             <div id="catColumnsGrid" class="cat-cols-grid" style="margin-top:12px;"></div>
+            <div id="catCallRevealSection" style="margin-top:12px; padding:10px 12px; border-radius:10px; background:rgba(255,255,255,0.025); border:1px solid var(--border, #253357);">
+              <div style="font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:var(--muted, #94a3b8); margin-bottom:8px;">Default Audience Call Reveal</div>
+              <div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px 14px;">
+                <label class="checkbox-row" style="margin:0;">
+                  <input id="catShowCallColumn" type="checkbox" checked />
+                  <span>Show column</span>
+                </label>
+                <label class="checkbox-row" style="margin:0;">
+                  <input id="catWaitShowCallColumn" type="checkbox" />
+                  <span>Wait to show column</span>
+                </label>
+                <label class="checkbox-row" style="margin:0;">
+                  <input id="catShowCallLabel" type="checkbox" checked />
+                  <span>Show label</span>
+                </label>
+                <label class="checkbox-row" style="margin:0;">
+                  <input id="catWaitShowCallLabel" type="checkbox" />
+                  <span>Wait to show label</span>
+                </label>
+                <label class="checkbox-row" style="margin:0;">
+                  <input id="catShowCallNumber" type="checkbox" />
+                  <span>Show #number badge</span>
+                </label>
+                <label class="checkbox-row" style="margin:0;">
+                  <input id="catIncludeCurrentInHistory" type="checkbox" checked />
+                  <span>Include current draw in recent calls bar</span>
+                </label>
+              </div>
+            </div>
           </div>
 
           <div class="cat-editor-grid">
