@@ -294,13 +294,13 @@
     $('settingsUpgradeRow').style.display = (tiersOn && !pro) ? 'flex' : 'none';
 
     const canSell = canSellCards();
+    if ($('settingsPricingCard')) $('settingsPricingCard').style.display = canSell ? '' : 'none';
+    if ($('btnOpenPricingSettings')) $('btnOpenPricingSettings').style.display = canSell ? '' : 'none';
     if ($('pricingProGateBanner')) $('pricingProGateBanner').style.display = 'none';
     if ($('gameCardPriceField')) $('gameCardPriceField').style.display = canSell ? '' : 'none';
     if ($('settingsStripeStatusPill')) $('settingsStripeStatusPill').style.display = canSell ? '' : 'none';
     if ($('settingsPricingCardTitle')) {
-      $('settingsPricingCardTitle').textContent = canSell
-        ? '💳 Digital Card Pricing & Payments'
-        : '📱 Digital Phone Cards';
+      $('settingsPricingCardTitle').textContent = '💳 Digital Card Pricing & Payments';
     }
     $('gameCardPrice').disabled = !canSell;
     $('btnSetCardFree').disabled = !canSell;
