@@ -1143,6 +1143,7 @@
     const rng = $('rngTimedDrawsSeconds');
     const presetsWrap = $('timedDrawsPresets');
     const actionsWrap = $('callerTimerActions');
+    const primaryActionRow = $('callerPrimaryActionRow');
     const btnPause = $('btnPauseResume');
     const statusEl = $('callerTimerStatus');
     const btnDismissPause = $('btnDismissPauseOverlay');
@@ -1151,13 +1152,13 @@
     const btnLifecycleBar = $('callerLifecycleBar');
     const btnEndRoundTop = $('btnEndRoundTop');
     const btnEndCaller = $('btnEndSessionCaller');
-    const btnUndo = $('btnUndoDraw');
     const winnersBar = $('callerWinnersBar');
     const summaryBar = $('callerRoundSummaryBar');
     const summaryText = $('callerRoundSummaryText');
     const screenHint = $('callerScreenHint');
 
     const attached = isAttachedToActiveLibrary();
+    const showSummary = attached && Boolean(state.roundSummary);
     const intervalSec = getAutoDrawIntervalSec();
     const enabled = Boolean(state.timedDrawsEnabled);
     const remaining = getCurrentRemainingItemsCount();
@@ -1169,16 +1170,17 @@
 
     if (screenHint) screenHint.style.display = attached ? 'none' : 'inline';
     if (btnStartRound) btnStartRound.style.display = attached ? 'none' : 'inline-flex';
+    if (primaryActionRow) primaryActionRow.style.display = (!attached || showSummary) ? 'none' : 'flex';
     if (btnLifecycleBar) btnLifecycleBar.style.display = attached ? 'flex' : 'none';
     if (btnEndCaller) btnEndCaller.style.display = attached ? 'inline-flex' : 'none';
     if (btnEndRoundTop) {
-      btnEndRoundTop.style.display = (attached && drawnCount > 0 && !state.roundSummary) ? 'inline-flex' : 'none';
+      btnEndRoundTop.style.display = (attached && drawnCount > 0 && !showSummary) ? 'inline-flex' : 'none';
       btnEndRoundTop.disabled = !attached;
       btnEndRoundTop.textContent = endRoundLabel;
     }
 
     if (winnersBar) {
-      const showWinners = attached && hasRoundWinners && !state.roundSummary;
+      const showWinners = attached && hasRoundWinners && !showSummary;
       winnersBar.style.display = showWinners ? 'block' : 'none';
       if (showWinners) {
         const names = state.roundWinners.map((w) => (w && (w.playerName || w.displayName)) || 'Player');
@@ -1187,7 +1189,6 @@
     }
 
     if (summaryBar) {
-      const showSummary = attached && Boolean(state.roundSummary);
       summaryBar.style.display = showSummary ? 'flex' : 'none';
       if (showSummary && summaryText) {
         const rNum = (state.roundSummary && state.roundSummary.roundNumber) || (state.activeSession && state.activeSession.roundNumber) || 1;
@@ -1213,10 +1214,8 @@
       });
     }
 
-    if (btnUndo) btnUndo.disabled = !attached || drawnCount === 0 || state.drawInFlight;
-
     if (btnDraw) {
-      btnDraw.style.display = attached ? 'inline-flex' : 'none';
+      btnDraw.style.display = (attached && !showSummary) ? 'inline-flex' : 'none';
       if (!attached) {
         btnDraw.disabled = true;
         btnDraw.textContent = 'Start Round to Draw';
@@ -1238,7 +1237,7 @@
       }
     }
 
-    const showActions = attached && (drawnCount > 0 || enabled || Boolean(state.isPaused));
+    const showActions = attached && !showSummary && (drawnCount > 0 || enabled || Boolean(state.isPaused));
     if (actionsWrap) actionsWrap.style.display = showActions ? 'block' : 'none';
     if (btnPause) {
       const showResume = Boolean(state.isPaused);
@@ -3155,6 +3154,10 @@
         : (Array.isArray(state.roundWinners) ? state.roundWinners.slice() : []);
       const castConnected = Boolean(Cast && Cast.isConnected());
       if (wasCurrent) {
+        sync.send('ROUND_SUMMARY', { roundNumber: endedRoundNumber, winners: endedWinners, sessionEnded: true, code: code });
+        if (castConnected) {
+          Cast.sendMessage('ROUND_SUMMARY', { roundNumber: endedRoundNumber, winners: endedWinners, sessionEnded: true });
+        }
         stopAutoDrawTimer({ clearPause: true, resetRemaining: true });
         state.activeSession = null;
         state.stateVersion = 0;
@@ -3176,9 +3179,6 @@
       renderSessionBanners();
       syncTimedDrawsUi();
       broadcastDisplayState();
-      if (wasCurrent && castConnected) {
-        Cast.sendMessage('ROUND_SUMMARY', { roundNumber: endedRoundNumber, winners: endedWinners, sessionEnded: true });
-      }
       toast('Ended Game Code ' + code + '.', 'ok');
     } catch (err) {
       toast('Could not end session: ' + err.message, 'err');
@@ -3250,46 +3250,6 @@
       } else {
         if (o.fromTimer) state.autoDrawCooldownUntilMs = Date.now() + 1000;
         toast('Could not draw: ' + (err && err.message ? err.message : err), 'err');
-      }
-    } finally {
-      state.drawInFlight = false;
-      syncTimedDrawsUi();
-    }
-  }
-
-  async function handleUndoDraw() {
-    if (!isAttachedToActiveLibrary() || state.drawInFlight || state.drawnKeys.length === 0) return;
-    const code = state.activeSession.code;
-    const lastKey = state.drawnKeys[state.drawnKeys.length - 1];
-    const lib = getActiveLib();
-    const items = lib ? (lib.items || []) : [];
-    const part = Core.partitionLibraryIntoColumns(items);
-    const colLabels = getResolvedColLabels(lib);
-    const lastItem = items.find((it) => Core.getItemKey(it) === lastKey) || null;
-    const lastColNum = lastItem ? (part.columnByKey.get(lastKey) || 1) : 1;
-    const lastColLabel = lastItem ? (colLabels[lastColNum - 1] || '') : '';
-    const lastItemLabel = lastItem ? String(lastItem.label || '') : '';
-
-    state.drawInFlight = true;
-    syncTimedDrawsUi();
-    try {
-      const res = await Api.request('/sessions/' + encodeURIComponent(code) + '/undo', {
-        method: 'POST',
-        body: { expectedVersion: state.stateVersion || 1 }
-      });
-      if (res && typeof res.serverNowMs === 'number') {
-        state.clockOffsetMs = res.serverNowMs - Date.now();
-      }
-      if (res && res.sessionState) {
-        await applyAuthoritativeSessionState(res.sessionState);
-      }
-      toast(lastItem ? ('Undid last call: ' + lastColLabel + ' — ' + lastItemLabel) : 'Undid last call.', 'ok');
-    } catch (err) {
-      if (err && err.status === 409 && err.data && err.data.sessionState) {
-        await applyAuthoritativeSessionState(err.data.sessionState);
-        toast('Synced latest state from another controller.', 'info');
-      } else {
-        toast('Could not undo: ' + (err && err.message ? err.message : err), 'err');
       }
     } finally {
       state.drawInFlight = false;
@@ -6028,7 +5988,6 @@
     });
   }
   $('btnDrawNext').addEventListener('click', handleDrawNext);
-  $('btnUndoDraw').addEventListener('click', handleUndoDraw);
   $('btnDismissOverlay').addEventListener('click', dismissOverlayAndResumeTimer);
 
   // Guided Library next-step CTAs
@@ -6142,6 +6101,25 @@
   if (btnPlayAgainKeepCards) btnPlayAgainKeepCards.addEventListener('click', () => handleResetGame(false, { keepCards: true }));
   const btnNewRoundNewCards = $('btnNewRoundNewCards');
   if (btnNewRoundNewCards) btnNewRoundNewCards.addEventListener('click', () => handleResetGame(false, { keepCards: false }));
+  const btnChangeGameSummary = $('btnChangeGameSummary');
+  if (btnChangeGameSummary) {
+    btnChangeGameSummary.addEventListener('click', async () => {
+      state.roundSummary = null;
+      syncTimedDrawsUi();
+      if (isAttachedToActiveLibrary()) {
+        await postCallerState({ action: 'clear_round_summary' });
+      }
+      switchTab('library');
+    });
+  }
+  const btnEndSessionSummary = $('btnEndSessionSummary');
+  if (btnEndSessionSummary) {
+    btnEndSessionSummary.addEventListener('click', () => {
+      if (state.activeSession && state.activeSession.code) {
+        endSessionByCode(state.activeSession.code);
+      }
+    });
+  }
 
   const btnCallerMoreMenu = $('btnCallerMoreMenu');
   const callerMoreMenu = $('callerMoreMenu');

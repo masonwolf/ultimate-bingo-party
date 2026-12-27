@@ -57,6 +57,8 @@
     roundSummaryOverlay: document.getElementById('roundSummaryOverlay'),
     roundSummaryHeading: document.getElementById('roundSummaryHeading'),
     roundSummaryList: document.getElementById('roundSummaryList'),
+    sessionOutroOverlay: document.getElementById('sessionOutroOverlay'),
+    sessionOutroQrBox: document.getElementById('sessionOutroQrBox'),
     pauseOverlay: document.getElementById('pauseOverlay'),
     verifyModalBackdrop: document.getElementById('verifyModalBackdrop'),
     modalCloseBtn: document.getElementById('modalCloseBtn'),
@@ -92,6 +94,7 @@
   let lastRemoteSuccessAt = 0;
   let hostExplicitlyDisconnected = false;
   let remoteSessionEnded = false;
+  let sessionOutroQrRendered = false;
   let hasEverConnected = false;
   let isDisconnectOverlayShown = false;
   let remotePollIntervalMs = 700;
@@ -784,6 +787,43 @@
     dom.roundSummaryOverlay.style.display = 'flex';
   }
 
+  function renderSessionOutroOverlay(visible) {
+    if (!dom.sessionOutroOverlay) return;
+    if (!visible) {
+      dom.sessionOutroOverlay.style.display = 'none';
+      dom.sessionOutroOverlay.style.visibility = 'hidden';
+      dom.sessionOutroOverlay.hidden = true;
+      return;
+    }
+    if (dom.roundSummaryOverlay) {
+      dom.roundSummaryOverlay.style.display = 'none';
+      dom.roundSummaryOverlay.style.visibility = 'hidden';
+      dom.roundSummaryOverlay.hidden = true;
+    }
+    if (dom.pauseOverlay) {
+      dom.pauseOverlay.style.display = 'none';
+      dom.pauseOverlay.style.visibility = 'hidden';
+      dom.pauseOverlay.hidden = true;
+    }
+    if (dom.resultOverlay) {
+      dom.resultOverlay.style.display = 'none';
+      dom.resultOverlay.style.visibility = 'hidden';
+      dom.resultOverlay.hidden = true;
+      dom.resultOverlay.classList.remove('is-bingo', 'is-no-bingo', 'is-verifying', 'is-false-x');
+    }
+    if (!sessionOutroQrRendered && dom.sessionOutroQrBox && window.BingoQR) {
+      try {
+        dom.sessionOutroQrBox.innerHTML = window.BingoQR.toSvgString('https://ultimatebingoparty.com', { quietZone: 4 });
+        sessionOutroQrRendered = true;
+      } catch (e) {
+        dom.sessionOutroQrBox.innerHTML = '';
+      }
+    }
+    dom.sessionOutroOverlay.hidden = false;
+    dom.sessionOutroOverlay.style.visibility = 'visible';
+    dom.sessionOutroOverlay.style.display = 'flex';
+  }
+
   function renderResultOverlay(overlayState, cfg) {
     const enabled = cfg.enableBingoFlash !== false;
     const st = overlayState ? String(overlayState.type || overlayState.status || '').toLowerCase() : '';
@@ -1439,6 +1479,7 @@
       receivedCallerState = true;
       if (isDisconnectOverlayShown) hideDisconnectOverlay();
       hideDisplayJoinOverlay();
+      renderSessionOutroOverlay(false);
       renderState(p);
       // Always keep polling the active gameCode snapshot so phone controller actions
       // still reach this display even if the laptop Studio tab's auth times out.
@@ -1495,10 +1536,17 @@
           renderResultOverlay(null, cfg);
         }, noBingoMs);
       }, xFlashMs);
+    } else if (msg.type === 'SESSION_ENDED') {
+      showSessionEndedSummary(p);
     } else if (msg.type === 'ROUND_SUMMARY') {
+      if (p.sessionEnded === true) {
+        showSessionEndedSummary(p);
+        return;
+      }
       clearOverlayTimers();
       applyAutoDrawTimer(null);
       hideDisconnectOverlay();
+      renderSessionOutroOverlay(false);
       currentCustomOverlay = null;
       currentPauseState = { paused: false, showOverlay: false };
       currentRoundSummary = {
@@ -1887,6 +1935,7 @@
       remoteState.finalDrawCompletedAtMs = p.finalDrawCompletedAtMs !== null ? Number(p.finalDrawCompletedAtMs) : null;
     }
     renderState(buildRenderStateFromRemote());
+    renderSessionOutroOverlay(false);
     renderPauseOverlay();
     renderRoundSummaryOverlay(currentRoundSummary);
     renderResultOverlay(currentCustomOverlay, remoteState.displaySettings);
@@ -1926,6 +1975,7 @@
           currentCustomOverlay = null;
         }
         remoteState.inStandby = false;
+        renderSessionOutroOverlay(false);
         renderState(buildRenderStateFromRemote());
         break;
       case 'PAUSE_STATE': {
@@ -1949,6 +1999,7 @@
       case 'CLAIM_VERIFYING':
       case 'CLAIM_FALSE_X':
       case 'ROUND_SUMMARY':
+      case 'SESSION_ENDED':
       case 'VERIFY_OVERLAY':
       case 'CLEAR_OVERLAY':
         handleDisplayMessage({ type: type, payload: p });
@@ -1980,6 +2031,7 @@
         currentCustomOverlay = null;
         currentRoundSummary = null;
         currentPauseState = remoteState.pauseState;
+        renderSessionOutroOverlay(false);
         renderState(buildRenderStateFromRemote());
         break;
     }
@@ -1991,26 +2043,14 @@
     clearOverlayTimers();
     applyAutoDrawTimer(null);
     currentCustomOverlay = null;
+    currentRoundSummary = null;
+    remoteState.roundSummary = null;
     currentPauseState = { paused: false, showOverlay: false };
     hideDisconnectOverlay();
     renderPauseOverlay();
     renderResultOverlay(null, remoteState.displaySettings);
-    const d = (data && typeof data === 'object') ? data : {};
-    const stateRs = (d.state && d.state.roundSummary && typeof d.state.roundSummary === 'object')
-      ? d.state.roundSummary
-      : null;
-    const payloadRs = (d.roundSummary && typeof d.roundSummary === 'object')
-      ? d.roundSummary
-      : null;
-    const existingRs = currentRoundSummary || remoteState.roundSummary || null;
-    const fallbackWinners = Array.isArray(d.winners) ? d.winners : [];
-    const nextRs = payloadRs || stateRs || existingRs || {
-      roundNumber: Number(d.roundNumber) || 1,
-      winners: fallbackWinners
-    };
-    remoteState.roundSummary = nextRs;
-    currentRoundSummary = nextRs;
-    renderRoundSummaryOverlay(currentRoundSummary);
+    renderRoundSummaryOverlay(null);
+    renderSessionOutroOverlay(true);
   }
 
   async function pollRemoteDisplayOnce() {

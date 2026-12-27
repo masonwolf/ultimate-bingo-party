@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ultimate Bingo Party — Audience Display</title>
   <link rel="icon" type="image/svg+xml" href="../favicon.svg?v=1" />
-  <link rel="stylesheet" href="display.css?v=14" />
+  <link rel="stylesheet" href="display.css?v=15" />
 </head>
 <body class="theme-dark">
   <!-- Shrinking Right-to-Left Auto-Draw Timer Bar -->
@@ -136,6 +136,18 @@
     </div>
   </div>
 
+  <div id="sessionOutroOverlay" class="session-outro-overlay" style="display:none;" hidden role="dialog" aria-live="polite">
+    <div class="session-outro-card">
+      <h2 class="session-outro-heading">Thanks for playing</h2>
+      <p class="session-outro-sub">Powered by UltimateBingoParty</p>
+      <div class="session-outro-divider" aria-hidden="true"></div>
+      <div class="session-outro-qr-wrap">
+        <div id="sessionOutroQrBox" class="session-outro-qr-box" aria-label="QR code to ultimatebingoparty.com"></div>
+        <div class="session-outro-qr-caption">ultimatebingoparty.com</div>
+      </div>
+    </div>
+  </div>
+
   <div id="verifyModalBackdrop" class="modal-backdrop" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="verifyModalHeading">
     <div class="modal-card">
       <div class="modal-header">
@@ -191,6 +203,6 @@
   <script src="../shared/prng.js?v=1"></script>
   <script src="../shared/sync.js?v=2"></script>
   <script src="../shared/qr.js?v=1"></script>
-  <script src="display.js?v=30"></script>
+  <script src="display.js?v=31"></script>
 </body>
 </html>

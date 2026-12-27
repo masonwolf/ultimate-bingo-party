@@ -65,6 +65,8 @@
     roundSummaryOverlay: document.getElementById('roundSummaryOverlay'),
     roundSummaryHeading: document.getElementById('roundSummaryHeading'),
     roundSummaryList: document.getElementById('roundSummaryList'),
+    sessionOutroOverlay: document.getElementById('sessionOutroOverlay'),
+    sessionOutroQrBox: document.getElementById('sessionOutroQrBox'),
     pauseOverlay: document.getElementById('pauseOverlay'),
     autoDrawTimerWrap: document.getElementById('autoDrawTimerWrap'),
     autoDrawTimerFill: document.getElementById('autoDrawTimerFill'),
@@ -94,6 +96,7 @@
     includeCurrentInHistory: true,
     players: [],
     roundSummary: null,
+    sessionEndedOutro: false,
     overlayState: null,
     pauseState: { paused: false, showOverlay: false },
     finalDrawCompleted: false,
@@ -122,6 +125,7 @@
   let allDrawnCompletedPerfMs = 0;
   let autoDrawTimerMeta = { active: false, paused: false, durationMs: 0, remainingMs: 0, startPerfMs: 0, nextAtMs: 0 };
   let lastRenderedQrUrl = null;
+  let sessionOutroQrRendered = false;
   let castContext = null;
   let overlayTimerA = null;
   let overlayTimerB = null;
@@ -680,6 +684,43 @@
     dom.roundSummaryOverlay.style.display = 'flex';
   }
 
+  function renderSessionOutroOverlay(visible) {
+    if (!dom.sessionOutroOverlay) return;
+    if (!visible) {
+      dom.sessionOutroOverlay.style.display = 'none';
+      dom.sessionOutroOverlay.style.visibility = 'hidden';
+      dom.sessionOutroOverlay.hidden = true;
+      return;
+    }
+    if (dom.roundSummaryOverlay) {
+      dom.roundSummaryOverlay.style.display = 'none';
+      dom.roundSummaryOverlay.style.visibility = 'hidden';
+      dom.roundSummaryOverlay.hidden = true;
+    }
+    if (dom.pauseOverlay) {
+      dom.pauseOverlay.style.display = 'none';
+      dom.pauseOverlay.style.visibility = 'hidden';
+      dom.pauseOverlay.hidden = true;
+    }
+    if (dom.resultOverlay) {
+      dom.resultOverlay.style.display = 'none';
+      dom.resultOverlay.style.visibility = 'hidden';
+      dom.resultOverlay.hidden = true;
+      dom.resultOverlay.classList.remove('is-bingo', 'is-no-bingo', 'is-verifying', 'is-false-x');
+    }
+    if (!sessionOutroQrRendered && dom.sessionOutroQrBox && QR) {
+      try {
+        dom.sessionOutroQrBox.innerHTML = QR.toSvgString('https://ultimatebingoparty.com', { quietZone: 4 });
+        sessionOutroQrRendered = true;
+      } catch (e) {
+        dom.sessionOutroQrBox.innerHTML = '';
+      }
+    }
+    dom.sessionOutroOverlay.hidden = false;
+    dom.sessionOutroOverlay.style.visibility = 'visible';
+    dom.sessionOutroOverlay.style.display = 'flex';
+  }
+
   function renderResultOverlay() {
     const cfg = state.displaySettings || {};
     const ov = state.overlayState;
@@ -964,8 +1005,10 @@
       clearOverlayTimers();
       applyAutoDrawTimer(null);
       state.inStandby = true;
+      state.sessionEndedOutro = false;
       state.overlayState = null;
       state.roundSummary = null;
+      renderSessionOutroOverlay(false);
       state.finalDrawCompleted = false;
       state.finalDrawCompletedAtMs = null;
       state.pauseState = { paused: false, showOverlay: false };
@@ -997,6 +1040,8 @@
 
     if (msg.type === 'STATE_SYNC') {
       state.inStandby = false;
+      state.sessionEndedOutro = false;
+      renderSessionOutroOverlay(false);
       state.libraryName = p.libraryName || 'Ultimate Bingo Party';
       if (typeof p.hasFreeSpace === 'boolean') state.hasFreeSpace = p.hasFreeSpace;
       if (Array.isArray(p.columnLabels)) state.columnLabels = p.columnLabels;
@@ -1063,7 +1108,9 @@
     if (msg.type === 'DRAW_UPDATE') {
       clearOverlayTimers();
       state.inStandby = false;
+      state.sessionEndedOutro = false;
       state.roundSummary = null;
+      renderSessionOutroOverlay(false);
       state.pauseState = { paused: false, showOverlay: false };
       if (typeof p.finalDrawCompleted === 'boolean') {
         state.finalDrawCompleted = p.finalDrawCompleted;
@@ -1142,10 +1189,28 @@
       return;
     }
 
+    if (msg.type === 'SESSION_ENDED' || (msg.type === 'ROUND_SUMMARY' && p.sessionEnded === true)) {
+      clearOverlayTimers();
+      applyAutoDrawTimer(null);
+      state.inStandby = false;
+      state.sessionEndedOutro = true;
+      state.roundSummary = null;
+      state.overlayState = null;
+      state.pauseState = { paused: false, showOverlay: false };
+      dom.standbyScreen.style.display = 'none';
+      dom.tvShell.style.display = 'grid';
+      renderPauseOverlay();
+      renderResultOverlay();
+      renderRoundSummaryOverlay();
+      renderSessionOutroOverlay(true);
+      return;
+    }
+
     if (msg.type === 'ROUND_SUMMARY') {
       clearOverlayTimers();
       applyAutoDrawTimer(null);
       state.inStandby = false;
+      state.sessionEndedOutro = false;
       state.overlayState = null;
       state.pauseState = { paused: false, showOverlay: false };
       state.roundSummary = {
@@ -1154,6 +1219,7 @@
       };
       dom.standbyScreen.style.display = 'none';
       dom.tvShell.style.display = 'grid';
+      renderSessionOutroOverlay(false);
       renderPauseOverlay();
       renderResultOverlay();
       renderRoundSummaryOverlay();

@@ -1135,6 +1135,116 @@ body.theme-light .pause-icon-badge {
   line-height: 1.3;
 }
 
+/* ==================== END SESSION OUTRO OVERLAY ==================== */
+.session-outro-overlay {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  inset: 0;
+  z-index: 960;
+  background: radial-gradient(circle at 50% 38%, #141e38 0%, #070b18 72%);
+  color: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6vh 6vw;
+  text-align: center;
+}
+
+body.theme-light .session-outro-overlay {
+  background: radial-gradient(circle at 50% 38%, #ffffff 0%, #e2e8f0 78%);
+  color: #0f172a;
+}
+
+body.theme-hall .session-outro-overlay {
+  background: radial-gradient(circle at 50% 38%, #1e293b 0%, #0b1120 75%);
+  color: #fff7ed;
+}
+
+.session-outro-overlay[hidden] {
+  display: none !important;
+  visibility: hidden !important;
+}
+
+.session-outro-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  max-width: 82vw;
+  padding: 2vh 2vw;
+}
+
+.session-outro-heading {
+  margin: 0;
+  font-size: clamp(40px, 5.4vw, 88px);
+  font-weight: 900;
+  letter-spacing: -0.01em;
+  line-height: 1.08;
+}
+
+.session-outro-sub {
+  margin: 14px 0 0;
+  font-size: clamp(18px, 2vw, 32px);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  opacity: 0.72;
+  line-height: 1.3;
+}
+
+.session-outro-divider {
+  width: clamp(72px, 12vw, 140px);
+  height: 1px;
+  margin: clamp(28px, 4.8vh, 54px) 0 clamp(24px, 4vh, 44px);
+  background: currentColor;
+  opacity: 0.16;
+}
+
+.session-outro-qr-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.session-outro-qr-box {
+  width: 140px;
+  height: 140px;
+  padding: 6px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  opacity: 0.88;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+body.theme-light .session-outro-qr-box {
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+  opacity: 0.94;
+}
+
+.session-outro-qr-box svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.session-outro-qr-caption {
+  font-size: clamp(13px, 1.15vw, 18px);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  opacity: 0.56;
+}
+
 /* ==================== PRE-GAME JOINED PLAYERS PANEL (REPLACES FLASHBOARD) ==================== */
 .board-players-panel {
   flex: 1;

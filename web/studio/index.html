@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ultimate Bingo Party</title>
   <link rel="icon" type="image/svg+xml" href="../favicon.svg?v=1" />
-  <link rel="stylesheet" href="studio.css?v=11" />
+  <link rel="stylesheet" href="studio.css?v=12" />
   <script src="../shared/branding.js?v=3"></script>
 </head>
 <body class="auth-locked">
@@ -608,6 +608,16 @@
                 <button id="btnEndRoundTop" class="btn btn-end-round-top" type="button" style="display:none;">End Round</button>
               </div>
 
+              <div id="callerRoundSummaryBar" class="round-summary-bar" style="display:none;">
+                <div id="callerRoundSummaryText" class="round-summary-text">Round summary is showing on Audience Display.</div>
+                <div class="round-summary-actions">
+                  <button id="btnPlayAgainKeepCards" class="btn btn-sm btn-primary" type="button">↻ Play Again (Keep Cards)</button>
+                  <button id="btnNewRoundNewCards" class="btn btn-sm btn-success" type="button">🃏 Play Again (New Cards)</button>
+                  <button id="btnChangeGameSummary" class="btn btn-sm" type="button">📚 Change Game</button>
+                  <button id="btnEndSessionSummary" class="btn btn-sm btn-danger" type="button">✕ End Session</button>
+                </div>
+              </div>
+
               <div id="callerTimerActions" style="display:none; margin-top:8px;">
                 <button id="btnPauseResume" class="btn btn-sm btn-warn btn-full" type="button">⏸ Pause</button>
                 <div id="callerTimerStatus" class="caller-timer-status" style="display:none;"></div>
@@ -634,20 +644,9 @@
                 </div>
               </div>
 
-              <div class="toolbar-group" style="margin-top:12px;">
-                <button id="btnUndoDraw" class="btn btn-sm" type="button" disabled>↩ Undo</button>
-                <button id="btnDismissOverlay" class="btn btn-sm" type="button" style="display:none;">✕ Clear BINGO Banner on Display</button>
-              </div>
+              <button id="btnDismissOverlay" class="btn btn-sm" type="button" style="display:none; margin-top:12px;">✕ Clear BINGO Banner on Display</button>
 
               <div id="callerWinnersBar" class="caller-winners-bar" style="display:none;"></div>
-
-              <div id="callerRoundSummaryBar" class="round-summary-bar" style="display:none;">
-                <div id="callerRoundSummaryText" class="round-summary-text">Round summary is showing on Audience Display.</div>
-                <div class="round-summary-actions">
-                  <button id="btnPlayAgainKeepCards" class="btn btn-sm btn-primary" type="button">↻ Play Again (Keep Cards)</button>
-                  <button id="btnNewRoundNewCards" class="btn btn-sm btn-success" type="button">🃏 New Round (New Cards)</button>
-                </div>
-              </div>
 
               <div class="reveal-group" style="margin-top:12px;">
                 <div id="callerRevealToggle" class="collapsible-hdr reveal-group-hdr" role="button" tabindex="0" aria-expanded="true">
@@ -1247,6 +1246,6 @@
   <script src="../shared/qr.js?v=1"></script>
   <script src="../shared/sync.js?v=2"></script>
   <script src="../shared/cast-sender.js?v=2"></script>
-  <script src="studio.js?v=79"></script>
+  <script src="studio.js?v=80"></script>
 </body>
 </html>

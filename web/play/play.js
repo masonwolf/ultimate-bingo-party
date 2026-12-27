@@ -517,18 +517,22 @@
           : currentBoardResetSeq;
         const priceCents = Number.isFinite(Number(hb.p)) ? Number(hb.p) : (Number(activeGame.cardPriceCents) || 0);
 
-        if (newRound > currentRound) {
-          currentBoardResetSeq = newBr;
-          handleNewRoundDetected(newRound, priceCents);
-          return;
-        }
-
         if (newBr > currentBoardResetSeq) {
           currentBoardResetSeq = newBr;
+          if (newRound > currentRound) {
+            currentRound = newRound;
+            if (activeGame) activeGame.roundNumber = newRound;
+          }
           liveDrawnCount = newDraw;
           liveMinDraws = newMin;
           isHostPaused = Boolean(hb.ps);
           handleBoardResetKeepCards();
+          return;
+        }
+
+        if (newRound > currentRound) {
+          currentBoardResetSeq = newBr;
+          handleNewRoundDetected(newRound, priceCents);
           return;
         }
 

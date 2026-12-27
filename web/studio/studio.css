@@ -951,7 +951,7 @@ input[type="color"] {
 
 /* Inline Round Summary Action Bar */
 .round-summary-bar {
-  margin-top: 12px;
+  margin-top: 0;
   padding: 10px 12px;
   border-radius: 10px;
   background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(59, 130, 246, 0.14));
@@ -966,9 +966,14 @@ input[type="color"] {
   color: #d1fae5;
 }
 .round-summary-actions {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
-  flex-wrap: wrap;
+}
+@media (max-width: 480px) {
+  .round-summary-actions {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* Library Card Design Thumbnail CTA */

@@ -4033,9 +4033,8 @@ final class SessionRepo
             }
 
             $keepCards = !empty($body['keepCards']) && !$switchingLibrary;
-            $newRound = $keepCards
-                ? max(1, (int)($sess['round_number'] ?? 1))
-                : max(1, (int)($sess['round_number'] ?? 1)) + 1;
+            $oldRound = max(1, (int)($sess['round_number'] ?? 1));
+            $newRound = $oldRound + 1;
             $showQrLobby = array_key_exists('showQrLobby', $body)
                 ? (!empty($body['showQrLobby']) ? 1 : 0)
                 : (array_key_exists('show_qr_lobby', $sess) ? (int)$sess['show_qr_lobby'] : 1);
@@ -4123,19 +4122,31 @@ final class SessionRepo
             }
 
             if ($keepCards) {
+                $carrySeeds = $pdo->prepare(
+                    "UPDATE session_issued_seeds
+                     SET round_number = :newRnd, won_at = NULL, winning_detail = NULL
+                     WHERE session_id = :sid AND round_number = :oldRnd AND source = 'mobile'"
+                );
+                $carrySeeds->execute([':newRnd' => $newRound, ':sid' => $sid, ':oldRnd' => $oldRound]);
+
+                $carryPlayers = $pdo->prepare(
+                    'UPDATE session_players SET round_number = :newRnd WHERE session_id = :sid AND left_at IS NULL'
+                );
+                $carryPlayers->execute([':newRnd' => $newRound, ':sid' => $sid]);
+
                 $sup = $pdo->prepare(
                     "UPDATE session_bingo_claims
                      SET status = 'superseded', resolved_at = COALESCE(resolved_at, UTC_TIMESTAMP())
-                     WHERE session_id = :sid AND round_number = :rnd AND status IN ('pending', 'verifying', 'valid', 'bingo')"
+                     WHERE session_id = :sid AND round_number = :oldRnd AND status IN ('pending', 'verifying', 'valid', 'bingo')"
                 );
-                $sup->execute([':sid' => $sid, ':rnd' => $newRound]);
+                $sup->execute([':sid' => $sid, ':oldRnd' => $oldRound]);
 
-                $clrWon = $pdo->prepare(
-                    'UPDATE session_issued_seeds
+                $clrPaperWon = $pdo->prepare(
+                    "UPDATE session_issued_seeds
                      SET won_at = NULL, winning_detail = NULL
-                     WHERE session_id = :sid AND round_number = :rnd AND won_at IS NOT NULL'
+                     WHERE session_id = :sid AND source = 'paper' AND won_at IS NOT NULL"
                 );
-                $clrWon->execute([':sid' => $sid, ':rnd' => $newRound]);
+                $clrPaperWon->execute([':sid' => $sid]);
             } else {
                 $sup = $pdo->prepare(
                     "UPDATE session_bingo_claims

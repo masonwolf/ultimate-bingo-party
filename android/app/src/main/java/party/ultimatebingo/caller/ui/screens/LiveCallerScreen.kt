@@ -515,15 +515,26 @@ fun LiveCallerScreen(
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB), contentColor = Color.White),
                                     shape = RoundedCornerShape(10.dp)
                                 ) {
-                                    Text("New Round (New Cards)", fontWeight = FontWeight.Black, fontSize = 12.sp, textAlign = TextAlign.Center)
+                                    Text("Play Again (New Cards)", fontWeight = FontWeight.Black, fontSize = 12.sp, textAlign = TextAlign.Center)
                                 }
                             }
-                            OutlinedButton(
-                                onClick = onSwitchLibrary,
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Text("Switch Library", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedButton(
+                                    onClick = onSwitchLibrary,
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text("Change Game", fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = { confirmEndCode = true },
+                                    enabled = !ui.busy && ui.activeSession != null,
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFCA5A5))
+                                ) {
+                                    Text("End Session", fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
+                                }
                             }
                         }
                     }
@@ -1167,13 +1178,6 @@ fun LiveCallerScreen(
                             }
                         }
                     }
-
-                    OutlinedButton(
-                        onClick = onUndo,
-                        enabled = isAttached && drawnItems.isNotEmpty() && !ui.drawInFlight,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(9.dp)
-                    ) { Text("↩ Undo Last Draw") }
                 }
             }
 
@@ -1449,27 +1453,45 @@ fun LiveCallerScreen(
                             }
                         }
 
-                        if (ui.showFlashboard) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color.Black)
-                                    .padding(6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                for (c in 0 until 5) {
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(5.dp))
-                                                .background(colColors[c])
-                                                .padding(vertical = 4.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(colShort[c], color = contrastTextFor(colColors[c]), fontWeight = FontWeight.Black, fontSize = 11.sp, maxLines = 1)
-                                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.Black)
+                                .padding(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            for (c in 0 until 5) {
+                                val colDrawnCount = part.columns[c].count { calledSet.contains(BingoPrng.getItemKey(it)) }
+                                val hdrTextColor = contrastTextFor(colColors[c])
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(colColors[c])
+                                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            colShort[c],
+                                            color = hdrTextColor,
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            colDrawnCount.toString(),
+                                            color = hdrTextColor.copy(alpha = 0.78f),
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 9.5.sp,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    if (ui.showFlashboard) {
                                         part.columns[c].forEach { item ->
                                             val k = BingoPrng.getItemKey(item)
                                             val called = calledSet.contains(k)
@@ -1488,7 +1510,7 @@ fun LiveCallerScreen(
                                             ) {
                                                 Text(
                                                     item.label,
-                                                    color = if (called) contrastTextFor(colColors[c]) else Color(0xFF8B95A7),
+                                                    color = if (called) hdrTextColor else Color(0xFF8B95A7),
                                                     fontSize = 9.5.sp,
                                                     lineHeight = 11.sp,
                                                     fontWeight = if (called) FontWeight.Bold else FontWeight.Normal,
@@ -1723,7 +1745,7 @@ fun LiveCallerScreen(
         AlertDialog(
             onDismissRequest = { confirmReset = false },
             title = { Text("Reset Board (Keep Cards)?") },
-            text = { Text("Clear all ${drawnItems.size} drawn labels and phone daubs? Players keep their current cards and the round number stays the same.") },
+            text = { Text("Clear all ${drawnItems.size} drawn items and phone daubs? Players keep their current cards and advance to the next round.") },
             confirmButton = {
                 TextButton(onClick = { confirmReset = false; onResetBoardKeepCards() }) {
                     Text("Reset Board", color = BingoColors.Warn, fontWeight = FontWeight.Bold)
