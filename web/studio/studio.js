@@ -95,7 +95,6 @@
     sessionIssuedSeeds: {},
     sessionSeedCounts: { paper: 0, mobile: 0, total: 0 },
     sessionHasFreeSpace: true,
-    pdfIncludeFreeSpace: true,
     showQrLobby: true,
     showColumn: (function () {
       try { return localStorage.getItem('bingo_show_call_column') !== 'false'; } catch (e) { return true; }
@@ -1632,7 +1631,6 @@
     $('btnPerPage1').classList.toggle('active', cpp === 1);
     $('btnPerPage2').classList.toggle('active', cpp === 2);
     updatePaperSeedIndicators();
-    renderPdfFreeSpaceControls(lib);
   }
 
   let libThumbRenderSeq = 0;
@@ -1737,29 +1735,6 @@
     renderLibraryCardThumb(lib);
   }
 
-  function renderPdfFreeSpaceControls(lib) {
-    const chk = $('pdfIncludeFreeSpace');
-    const note = $('pdfFreeSpaceNote');
-    if (!chk) return;
-    const itemCount = lib ? (lib.items || []).length : 0;
-    if (itemCount < 25) {
-      state.pdfIncludeFreeSpace = true;
-      chk.checked = true;
-      chk.disabled = true;
-      if (note) {
-        note.style.display = 'block';
-        note.textContent = 'Add at least 25 items to print without a FREE space.';
-      }
-    } else {
-      chk.disabled = false;
-      chk.checked = Boolean(state.pdfIncludeFreeSpace);
-      if (note) {
-        note.style.display = 'none';
-        note.textContent = '';
-      }
-    }
-  }
-
   async function handleGeneratePdf() {
     if (!isProUser()) {
       openProUpgradeModal();
@@ -1773,7 +1748,7 @@
       column: it.column,
       imageDataUrl: resolveAssetUrl(it.imageRef || '')
     }));
-    const includeFreeSpace = items.length < 25 ? true : Boolean($('pdfIncludeFreeSpace') ? $('pdfIncludeFreeSpace').checked : state.pdfIncludeFreeSpace);
+    const includeFreeSpace = items.length < 25 ? true : Boolean(lib.hasFreeSpace);
     const needed = includeFreeSpace ? 24 : 25;
     if (items.length < needed) {
       toast('Library needs at least ' + needed + ' items before generating a PDF.', 'err');
@@ -2007,7 +1982,6 @@
         if (noteCallerFree) noteCallerFree.textContent = '';
       }
     }
-    renderPdfFreeSpaceControls(lib);
     syncLabelRevealControls();
     $('statDrawn').textContent = String(drawnCount);
     $('statRemaining').textContent = String(remaining);
@@ -4082,7 +4056,6 @@
     state.roundSummary = null;
     const nextLib = getActiveLib();
     state.sessionHasFreeSpace = nextLib ? Boolean(nextLib.hasFreeSpace) : true;
-    state.pdfIncludeFreeSpace = nextLib ? Boolean(nextLib.hasFreeSpace) : true;
     saveLocalStudioState();
     renderLibraryTab();
     syncDesignerControls();
@@ -4890,19 +4863,6 @@
     renderDesignerPreview();
   });
   $('btnGeneratePdf').addEventListener('click', handleGeneratePdf);
-  if ($('pdfIncludeFreeSpace')) {
-    $('pdfIncludeFreeSpace').addEventListener('change', () => {
-      const lib = getActiveLib();
-      const itemCount = lib ? (lib.items || []).length : 0;
-      if (itemCount < 25) {
-        $('pdfIncludeFreeSpace').checked = true;
-        state.pdfIncludeFreeSpace = true;
-        return;
-      }
-      state.pdfIncludeFreeSpace = Boolean($('pdfIncludeFreeSpace').checked);
-      renderPdfFreeSpaceControls(lib);
-    });
-  }
   if ($('chkCallerFreeSpace')) {
     $('chkCallerFreeSpace').addEventListener('change', async () => {
       const lib = getActiveLib();
