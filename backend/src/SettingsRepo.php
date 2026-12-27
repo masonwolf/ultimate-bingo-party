@@ -137,6 +137,7 @@ final class SettingsRepo
             'googlePlayUrl' => '',
             'appleAppStoreUrl' => '',
             'androidPackageName' => 'party.ultimatebingo.caller',
+            'castAppId' => '',
         ];
     }
 
@@ -266,7 +267,24 @@ final class SettingsRepo
             'googlePlayUrl' => $str('googlePlayUrl', $d['googlePlayUrl']),
             'appleAppStoreUrl' => $str('appleAppStoreUrl', $d['appleAppStoreUrl']),
             'androidPackageName' => $str('androidPackageName', $d['androidPackageName']),
+            'castAppId' => $str('cast_app_id', $d['castAppId']),
         ];
+    }
+
+    /**
+     * Returns the effective Google Cast Receiver App ID:
+     * site_settings.cast_app_id if non-blank, otherwise config cast_app_id or built-in default.
+     */
+    public static function getEffectiveCastAppId(PDO $pdo): string
+    {
+        $stmt = $pdo->prepare('SELECT setting_value FROM site_settings WHERE setting_key = :k LIMIT 1');
+        $stmt->execute([':k' => 'cast_app_id']);
+        $row = $stmt->fetch();
+        $val = ($row !== false && $row['setting_value'] !== null) ? trim((string)$row['setting_value']) : '';
+        if ($val !== '') {
+            return $val;
+        }
+        return trim((string)Config::get('cast_app_id', '')) ?: '1FFED2B5';
     }
 
     /**
@@ -515,6 +533,11 @@ final class SettingsRepo
                     $pkg = 'party.ultimatebingo.caller';
                 }
                 self::upsert($pdo, 'androidPackageName', mb_substr($pkg, 0, 120), false);
+            }
+            if (array_key_exists('castAppId', $body)) {
+                $cleanCastId = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string)$body['castAppId']) ?? '');
+                $cleanCastId = substr($cleanCastId, 0, 16);
+                self::upsert($pdo, 'cast_app_id', $cleanCastId, false);
             }
 
             // Encrypted secrets (only overwrite when non-empty string provided, or explicitly cleared via clear<Key>)

@@ -606,9 +606,9 @@
   }
 
   function getEffectiveCastAppId() {
-    const userVal = String((state.displayConfig && state.displayConfig.castAppId) || '').trim().toUpperCase();
-    if (userVal) return userVal;
-    return String(state.defaultCastAppId || '').trim().toUpperCase();
+    const siteVal = String(state.defaultCastAppId || '').trim().toUpperCase();
+    if (siteVal) return siteVal;
+    return String((state.displayConfig && state.displayConfig.castAppId) || '').trim().toUpperCase();
   }
 
   function buildCastStateSyncPayload() {
@@ -3631,8 +3631,6 @@
     const clampedPrice = (pCents > 0 && pCents < MIN_PAID_PRICE_CENTS) ? MIN_PAID_PRICE_CENTS : pCents;
     $('gameCardPrice').value = (clampedPrice / 100).toFixed(2);
     $('gameMaxCardsPerPlayer').value = String(Math.max(1, Math.min(20, Number(d.maxCardsPerPlayer) || 1)));
-    $('dispCastAppId').value = d.castAppId || state.defaultCastAppId || '';
-    $('dispCastReceiverUrl').value = getCastReceiverUrl();
     updatePricingSummaryHint();
   }
 
@@ -4969,10 +4967,7 @@
   $('btnCastToTv').addEventListener('click', () => {
     if (!isAttachedToActiveLibrary() && !(Cast && Cast.isConnected())) return;
     if (!getEffectiveCastAppId()) {
-      toast('Enter your Google Cast Receiver App ID in ⚙️ Settings first.', 'err');
-      switchTab('settings');
-      const inp = $('dispCastAppId');
-      if (inp) setTimeout(() => inp.focus(), 60);
+      toast('Chromecast is not configured for this site. An administrator can set the Cast Receiver App ID in Admin → Site Settings.', 'err');
       return;
     }
     if (Cast) Cast.toggleCast();
@@ -5494,14 +5489,6 @@
   bindDisplayCtrl('dispBingoColor', 'bingoColor');
   bindDisplayCtrl('dispNoBingoMsg', 'noBingoMessage');
   bindDisplayCtrl('dispNoBingoColor', 'noBingoColor');
-  $('dispCastAppId').addEventListener('change', () => {
-    const clean = $('dispCastAppId').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16);
-    $('dispCastAppId').value = clean;
-    state.displayConfig.castAppId = clean;
-    scheduleDisplaySettingsSave();
-    configureCastSender();
-    if (clean) toast('Saved Cast Receiver App ID: ' + clean, 'ok');
-  });
 
   $('btnRefreshTokens').addEventListener('click', loadApiTokens);
   const _changeEmailForm = $('changeEmailForm');

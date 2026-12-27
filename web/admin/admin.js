@@ -1484,6 +1484,8 @@
     $('setGooglePlayUrl').value = s.googlePlayUrl || '';
     $('setAppleAppStoreUrl').value = s.appleAppStoreUrl || '';
     $('setAndroidPackage').value = s.androidPackageName || 'party.ultimatebingo.caller';
+    if ($('setCastAppId')) $('setCastAppId').value = s.castAppId || '';
+    if ($('setCastReceiverUrl')) $('setCastReceiverUrl').value = window.location.origin + '/cast-receiver/';
 
     applyBrandEmblems(s);
     renderUsersTable();
@@ -1637,6 +1639,23 @@
       androidPackageName: $('setAndroidPackage').value.trim() || 'party.ultimatebingo.caller'
     }, 'Platform defaults & app links saved!').catch((err) => toast(err.message, 'err'));
   });
+
+  if ($('setCastAppId')) {
+    $('setCastAppId').addEventListener('change', () => {
+      $('setCastAppId').value = $('setCastAppId').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16);
+    });
+  }
+
+  if ($('btnSaveCast')) {
+    $('btnSaveCast').addEventListener('click', () => {
+      const raw = $('setCastAppId') ? $('setCastAppId').value : '';
+      const clean = raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16);
+      if ($('setCastAppId')) $('setCastAppId').value = clean;
+      saveSettingsPatch({
+        castAppId: clean
+      }, 'Google Cast settings saved!').catch((err) => toast(err.message, 'err'));
+    });
+  }
 
   document.querySelectorAll('.btn-eye').forEach((btn) => {
     btn.addEventListener('click', () => {

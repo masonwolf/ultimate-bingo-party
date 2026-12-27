@@ -698,6 +698,30 @@
               </div>
             </div>
           </div>
+
+          <!-- Google Cast / Chromecast Receiver -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>📺 Google Cast / Chromecast Receiver</h2>
+                <p class="muted">Configure the site-wide Cast Receiver Application ID for all hosts.</p>
+              </div>
+              <button id="btnSaveCast" class="btn btn-sm btn-primary" type="button">Save Cast Settings</button>
+            </div>
+            <div class="form-grid-2">
+              <div class="field">
+                <label for="setCastAppId">Cast Receiver App ID</label>
+                <input id="setCastAppId" class="input" type="text" maxlength="16" placeholder="e.g. 1FFED2B5" style="font-family:ui-monospace,Consolas,monospace; text-transform:uppercase;" />
+              </div>
+              <div class="field">
+                <label for="setCastReceiverUrl">Receiver URL (for Cast Developer Console)</label>
+                <input id="setCastReceiverUrl" class="input" type="text" readonly style="font-family:ui-monospace,Consolas,monospace; opacity:0.85;" />
+              </div>
+            </div>
+            <p class="muted" style="margin:10px 0 0; font-size:12px;">
+              Register the Receiver URL above at <strong>cast.google.com/publish</strong> and paste your 8-character Application ID here to enable 📺 Cast to TV for all hosts on this site.
+            </p>
+          </div>
         </div>
       </section>
     </main>
@@ -831,6 +855,6 @@
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
   <script src="../shared/qr.js?v=1"></script>
-  <script src="admin.js?v=14"></script>
+  <script src="admin.js?v=15"></script>
 </body>
 </html>

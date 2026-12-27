@@ -74,7 +74,7 @@ try {
             'needsOwnerSetup' => Auth::needsOwnerSetup($pdo),
             'user' => $ctx['user'],
             'csrfToken' => $csrf,
-            'defaultCastAppId' => (trim((string)Config::get('cast_app_id', '')) ?: '1FFED2B5'),
+            'defaultCastAppId' => SettingsRepo::getEffectiveCastAppId($pdo),
             'studioAdConfig' => [
                 'adsenseClient' => trim((string)Config::get('studio_adsense_client', '')),
                 'adsenseSlot' => trim((string)Config::get('studio_adsense_slot', '')),
