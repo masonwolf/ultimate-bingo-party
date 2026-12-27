@@ -1959,6 +1959,11 @@ final class SessionRepo
                 case 'resume':
                     $callerState['timerPaused'] = false;
                     $callerState['pauseOverlayVisible'] = false;
+                    $callerState['overlayState'] = null;
+                    $callerState['overlayId'] = null;
+                    $callerState['overlayExpiresAtMs'] = null;
+                    $callerState['verifyingClaimId'] = null;
+                    $callerState['wasRunningBeforeOverlay'] = false;
                     if (!empty($callerState['timerActive'])) {
                         $adSec = max(5, min(120, (int)($callerState['autoDrawSeconds'] ?? 15)));
                         $remMs = isset($callerState['timerRemainingMs']) && $callerState['timerRemainingMs'] !== null
