@@ -1967,10 +1967,13 @@
         ? state.activeSession.maxCardsPerPlayer
         : p.maxCardsPerPlayer;
       if (!canSellCards()) {
-        callerSummaryEl.textContent = effectiveMax + ' card' + (effectiveMax === 1 ? '' : 's') + ' per phone';
+        callerSummaryEl.textContent = '';
+        callerSummaryEl.style.display = 'none';
       } else if (effectivePrice === 0) {
+        callerSummaryEl.style.display = '';
         callerSummaryEl.textContent = 'Free ($0.00) · ' + effectiveMax + ' card' + (effectiveMax === 1 ? '' : 's') + ' per phone';
       } else {
+        callerSummaryEl.style.display = '';
         callerSummaryEl.textContent = formatUsdCents(effectivePrice) + ' / card · Up to ' + effectiveMax + ' card' + (effectiveMax === 1 ? '' : 's') + ' per phone';
       }
     }
