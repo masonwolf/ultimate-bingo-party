@@ -291,7 +291,15 @@
     const pdfBtn = $('btnGeneratePdf');
     pdfBtn.textContent = pro ? '📄 Generate PDF' : '🔒 Pro Required — Generate PDF';
     pdfBtn.className = pro ? 'btn btn-primary' : 'btn btn-warn';
+    pdfBtn.disabled = !pro;
     $('pdfCardCount').disabled = !pro;
+    if ($('tplPagePreset')) $('tplPagePreset').disabled = !pro;
+    if ($('tplOrientation')) $('tplOrientation').disabled = !pro;
+    if ($('btnPerPage1')) $('btnPerPage1').disabled = !pro;
+    if ($('btnPerPage2')) $('btnPerPage2').disabled = !pro;
+    if ($('btnDownloadSeeds')) $('btnDownloadSeeds').disabled = !pro;
+    if ($('btnClearPaperSeeds')) $('btnClearPaperSeeds').disabled = !pro;
+    if ($('pdfControlsBody')) $('pdfControlsBody').style.opacity = pro ? '' : '0.55';
 
     // Tab 4 Settings Plan Card & Pricing gate (Free accounts only when Pro tiers enabled)
     const planCard = $('settingsPlanCard');
@@ -4905,11 +4913,13 @@
   bindTemplateField('pdfCardCount', 'cardCount', (el) => Math.max(1, Math.min(500, parseInt(el.value, 10) || 20)));
 
   $('btnPerPage1').addEventListener('click', () => {
+    if (!isProUser()) return;
     const lib = getActiveLib(); if (!lib) return;
     lib.template = Object.assign(getEffectiveTemplate(lib), { cardsPerPage: 1 });
     syncDesignerControls(); renderDesignerPreview(); scheduleLibrarySave(false);
   });
   $('btnPerPage2').addEventListener('click', () => {
+    if (!isProUser()) return;
     const lib = getActiveLib(); if (!lib) return;
     lib.template = Object.assign(getEffectiveTemplate(lib), { cardsPerPage: 2 });
     syncDesignerControls(); renderDesignerPreview(); scheduleLibrarySave(false);

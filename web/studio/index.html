@@ -389,24 +389,6 @@
                 <input id="tplFontScale" type="range" min="0.65" max="1.5" step="0.05" value="1" />
               </div>
             </div>
-
-            <div class="section-label">Print Sheet Setup</div>
-            <div class="form-grid-2">
-              <div class="field">
-                <label for="tplPagePreset">Paper Size</label>
-                <select id="tplPagePreset" class="input">
-                  <option value="letter">US Letter (8.5" × 11")</option>
-                  <option value="a4">A4 (210 × 297 mm)</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="tplOrientation">Orientation</label>
-                <select id="tplOrientation" class="input">
-                  <option value="portrait">Portrait</option>
-                  <option value="landscape">Landscape</option>
-                </select>
-              </div>
-            </div>
           </aside>
 
           <div class="designer-preview-col">
@@ -434,35 +416,54 @@
                 </div>
                 <button id="btnDesignerUpgradePro" class="btn btn-sm btn-warn" type="button">Upgrade to Pro</button>
               </div>
-              <div class="card-header">
-                <div>
-                  <h2 class="card-title">Generate Printable PDF</h2>
-                  <p id="pdfReadySummary" class="card-desc">Generates unique verifiable cards and registers every paper seed in your library.</p>
-                </div>
-                <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                  <button id="btnDownloadSeeds" class="btn btn-sm" type="button" style="display:none;">⬇ Seed List (.csv)</button>
-                  <button id="btnGeneratePdf" class="btn btn-primary" type="button">📄 Generate PDF</button>
-                </div>
-              </div>
-
-              <div class="toolbar" style="margin-top:10px;">
-                <div class="toolbar-group">
-                  <label for="pdfCardCount" class="inline-lbl">Cards:</label>
-                  <input id="pdfCardCount" class="input" type="number" min="1" max="500" value="20" style="width:90px;" />
-                  <div class="seg-tabs" style="margin:0;">
-                    <button id="btnPerPage1" class="seg-tab" type="button">1 / Page</button>
-                    <button id="btnPerPage2" class="seg-tab active" type="button">2 / Page</button>
+              <div id="pdfControlsBody">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title">Generate Printable PDF</h2>
+                    <p id="pdfReadySummary" class="card-desc">Generates unique verifiable cards and registers every paper seed in your library.</p>
+                  </div>
+                  <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <button id="btnDownloadSeeds" class="btn btn-sm" type="button" style="display:none;">⬇ Seed List (.csv)</button>
+                    <button id="btnGeneratePdf" class="btn btn-primary" type="button">📄 Generate PDF</button>
                   </div>
                 </div>
-                <div class="toolbar-group">
-                  <span id="registeredSeedsBadge" class="card-desc" style="margin:0;">0 paper seeds registered</span>
-                  <button id="btnClearPaperSeeds" class="btn btn-sm btn-danger" type="button" style="display:none;">🗑 Clear Old Seeds</button>
-                </div>
-              </div>
 
-              <div id="pdfProgressWrap" class="progress-wrap" style="display:none; margin-top:12px;">
-                <div class="progress-track"><div id="pdfProgressFill" class="progress-fill"></div></div>
-                <div id="pdfProgressText" class="card-desc" style="margin-top:4px;">Preparing…</div>
+                <div class="form-grid-2" style="margin-top:10px;">
+                  <div class="field">
+                    <label for="tplPagePreset">Paper Size</label>
+                    <select id="tplPagePreset" class="input">
+                      <option value="letter">US Letter (8.5" × 11")</option>
+                      <option value="a4">A4 (210 × 297 mm)</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="tplOrientation">Orientation</label>
+                    <select id="tplOrientation" class="input">
+                      <option value="portrait">Portrait</option>
+                      <option value="landscape">Landscape</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="toolbar" style="margin-top:10px;">
+                  <div class="toolbar-group">
+                    <label for="pdfCardCount" class="inline-lbl">Cards:</label>
+                    <input id="pdfCardCount" class="input" type="number" min="1" max="500" value="20" style="width:90px;" />
+                    <div class="seg-tabs" style="margin:0;">
+                      <button id="btnPerPage1" class="seg-tab" type="button">1 / Page</button>
+                      <button id="btnPerPage2" class="seg-tab active" type="button">2 / Page</button>
+                    </div>
+                  </div>
+                  <div class="toolbar-group">
+                    <span id="registeredSeedsBadge" class="card-desc" style="margin:0;">0 paper seeds registered</span>
+                    <button id="btnClearPaperSeeds" class="btn btn-sm btn-danger" type="button" style="display:none;">🗑 Clear Old Seeds</button>
+                  </div>
+                </div>
+
+                <div id="pdfProgressWrap" class="progress-wrap" style="display:none; margin-top:12px;">
+                  <div class="progress-track"><div id="pdfProgressFill" class="progress-fill"></div></div>
+                  <div id="pdfProgressText" class="card-desc" style="margin-top:4px;">Preparing…</div>
+                </div>
               </div>
             </div>
           </div>
@@ -1089,6 +1090,6 @@
   <script src="../shared/qr.js?v=1"></script>
   <script src="../shared/sync.js?v=2"></script>
   <script src="../shared/cast-sender.js?v=2"></script>
-  <script src="studio.js?v=74"></script>
+  <script src="studio.js?v=75"></script>
 </body>
 </html>
