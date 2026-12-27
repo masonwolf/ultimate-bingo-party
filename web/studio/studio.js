@@ -4507,25 +4507,48 @@
     if (!confirmSeedInvalidationIfNeeded('Importing CSV items')) return;
     const text = await file.text();
     const lines = text.split(/\r?\n/).filter((l) => l.trim() !== '');
-    let added = 0;
+    const parsedItems = [];
+    const invalidCols = [];
     lines.forEach((line, idx) => {
       const cols = parseCsvLine(line);
       if (idx === 0 && /label/i.test(cols.join(','))) return;
+      const rawCol = (cols[3] || '').trim();
+      let pinned = null;
+      if (rawCol !== '') {
+        if (!/^[1-5]$/.test(rawCol)) {
+          invalidCols.push({ row: idx + 1, value: rawCol });
+          return;
+        }
+        pinned = parseInt(rawCol, 10);
+      }
       const num = parseInt(cols[0], 10);
       const lbl = cols[1] || cols[0] || '';
       const rawImg = cols[2] || '';
       const imgUrl = isAllowedImageRef(rawImg) ? rawImg : '';
-      const pinned = cols[3] ? parseInt(cols[3], 10) : null;
       if (lbl) {
-        lib.items.push({
-          number: Number.isFinite(num) ? num : (lib.items.length + 1),
+        parsedItems.push({
+          number: Number.isFinite(num) ? num : (lib.items.length + parsedItems.length + 1),
           label: lbl,
-          column: (pinned >= 1 && pinned <= 5) ? pinned : null,
+          column: pinned,
           imageRef: imgUrl
         });
-        added++;
       }
     });
+
+    if (invalidCols.length > 0) {
+      const sample = invalidCols.slice(0, 5).map((e) => 'Row ' + e.row + ': "' + e.value + '"').join('\n');
+      const more = invalidCols.length > 5 ? ('\n…and ' + (invalidCols.length - 5) + ' more row(s).') : '';
+      window.alert(
+        'CSV import cancelled — invalid value in the "column" field.\n\n' +
+        'The "column" field is optional, but when present it must be a number from 1 to 5 (or blank).\n\n' +
+        sample + more
+      );
+      toast('CSV import cancelled: "column" values must be 1–5 or blank.', 'err');
+      return;
+    }
+
+    parsedItems.forEach((it) => lib.items.push(it));
+    const added = parsedItems.length;
 
     scheduleLibrarySave(true);
     renderLibraryTab();
