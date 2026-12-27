@@ -383,12 +383,31 @@
     return s;
   }
 
-  function toast(msg, kind) {
+  function toast(msg, kind, opts) {
     const el = document.createElement('div');
     el.className = 'toast' + (kind === 'ok' ? ' ok' : (kind === 'err' ? ' err' : ''));
-    el.textContent = msg;
+    const span = document.createElement('span');
+    span.className = 'toast-msg';
+    span.textContent = msg;
+    el.appendChild(span);
+
+    const durationMs = (opts && Number(opts.durationMs) > 0) ? Number(opts.durationMs) : 3600;
+    const timer = setTimeout(() => el.remove(), durationMs);
+
+    if (opts && opts.action && opts.action.label && typeof opts.action.onClick === 'function') {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'toast-action';
+      btn.textContent = opts.action.label;
+      btn.addEventListener('click', () => {
+        clearTimeout(timer);
+        el.remove();
+        opts.action.onClick();
+      });
+      el.appendChild(btn);
+    }
+
     $('toastStack').appendChild(el);
-    setTimeout(() => el.remove(), 3600);
   }
 
   function esc(str) {
@@ -1313,10 +1332,11 @@
   function confirmSeedInvalidationIfNeeded(actionDesc) {
     const lib = getActiveLib();
     if (!lib || !lib.paperSeeds || lib.paperSeeds.length === 0) return true;
+    const cnt = lib.paperSeeds.length;
     const ok = window.confirm(
-      'This library has ' + lib.paperSeeds.length + ' registered paper card seed(s). ' +
-      actionDesc + ' will invalidate those previously printed cards and clear their registered seeds.\n\n' +
-      'Tip: Cancel and click "Duplicate" if you want to keep your old printed cards valid.\n\nProceed anyway?'
+      'You have ' + cnt + ' printed paper card' + (cnt === 1 ? '' : 's') + ' linked to this library. ' +
+      actionDesc + ' will make those printed cards invalid for bingo checking.\n\n' +
+      'Click Cancel and use Duplicate if you want to keep your existing printed cards valid.'
     );
     if (ok) {
       lib.paperSeeds = [];
@@ -1413,24 +1433,36 @@
       libNote.style.display = 'none';
     } else {
       libNote.style.display = '';
-      libNote.textContent = cnt + ' registered paper seed' + (cnt === 1 ? '' : 's');
+      libNote.textContent = cnt + ' printed paper card' + (cnt === 1 ? '' : 's') + ' tracked';
     }
     $('registeredSeedsBadge').textContent = cnt + ' paper seed' + (cnt === 1 ? '' : 's') + ' registered';
     $('btnClearPaperSeeds').style.display = cnt > 0 ? 'inline-flex' : 'none';
   }
 
-  // ==================== TAB 1: LIBRARY ====================
-  function renderLibraryTab() {
-    updateTopbar();
+  function renderLibrarySelectOptions() {
     const sel = $('librarySelect');
+    if (!sel) return;
     sel.innerHTML = '';
     state.libraries.forEach((l) => {
       const opt = document.createElement('option');
       opt.value = String(l.id);
-      opt.textContent = l.name + ' (' + (l.items ? l.items.length : 0) + ')';
+      const hasActive = Boolean(getSessionForLibrary(l.id));
+      opt.textContent = (hasActive ? '🟢 ' : '') + l.name + ' (' + (l.items ? l.items.length : 0) + ')';
       if (l.id === state.activeLibId) opt.selected = true;
       sel.appendChild(opt);
     });
+  }
+
+  // ==================== TAB 1: LIBRARY ====================
+  function computeNextItemNumber(lib) {
+    const items = (lib && Array.isArray(lib.items)) ? lib.items : [];
+    if (items.length === 0) return 1;
+    return Math.max(...items.map((i) => Number(i.number) || 0)) + 1;
+  }
+
+  function renderLibraryTab() {
+    updateTopbar();
+    renderLibrarySelectOptions();
 
     const lib = getActiveLib();
     const hasLib = Boolean(lib);
@@ -1440,6 +1472,9 @@
     $('columnsBarCard').style.display = hasLib ? 'block' : 'none';
     if ($('libCallRevealCard')) $('libCallRevealCard').style.display = hasLib ? 'block' : 'none';
     $('libraryEditorWrap').style.display = hasLib ? 'grid' : 'none';
+    if ($('addItemCard')) $('addItemCard').style.display = isReadOnly ? 'none' : '';
+    if ($('readOnlyPackInfoCard')) $('readOnlyPackInfoCard').style.display = isReadOnly ? '' : 'none';
+    if ($('itemsImgColHeader')) $('itemsImgColHeader').textContent = isReadOnly ? 'Image Thumbnail' : 'Image Link (Optional)';
     $('btnDupLib').disabled = !hasLib || isReadOnly;
     $('btnDupLib').style.display = isReadOnly ? 'none' : '';
     $('btnRenameLib').disabled = !hasLib || isReadOnly;
@@ -1461,8 +1496,10 @@
       return;
     }
     const itemCount = (lib.items || []).length;
+    const freeSpaceDisabled = Boolean(lib.hasFreeSpace) && itemCount < 25;
     $('libFreeSpaceToggle').checked = Boolean(lib.hasFreeSpace);
-    $('libFreeSpaceToggle').disabled = Boolean(lib.hasFreeSpace) && itemCount < 25;
+    $('libFreeSpaceToggle').disabled = freeSpaceDisabled;
+    if ($('libFreeSpaceHint')) $('libFreeSpaceHint').style.display = freeSpaceDisabled ? '' : 'none';
     if (typeof syncLabelRevealControls === 'function') syncLabelRevealControls();
     renderSessionBanners();
 
@@ -1473,6 +1510,19 @@
     const colFull = getResolvedColFullNames(lib);
     const colColors = getResolvedColColors(lib);
     const needed = lib.hasFreeSpace ? 24 : 25;
+    const isPlayable = items.length >= needed && val.valid;
+    const unplayableTitle = 'Add at least ' + needed + ' items (min 5 per column) to unlock.';
+    if ($('btnLibRunLiveGame')) {
+      $('btnLibRunLiveGame').disabled = !isPlayable;
+      $('btnLibRunLiveGame').title = isPlayable ? '' : unplayableTitle;
+    }
+    if ($('btnLibPrintCards')) {
+      $('btnLibPrintCards').disabled = !isPlayable;
+      $('btnLibPrintCards').title = isPlayable ? '' : unplayableTitle;
+    }
+    if (!isReadOnly && $('addNum') && document.activeElement !== $('addNum')) {
+      $('addNum').value = String(computeNextItemNumber(lib));
+    }
 
     const banner = $('libraryStatusBanner');
     banner.className = 'status-banner';
@@ -1485,7 +1535,7 @@
     } else {
       banner.classList.add('ok');
       const withImgs = items.filter((it) => Boolean(it.imageRef)).length;
-      $('libraryStatusText').textContent = 'Ready for Bingo! ' + items.length + ' items (' + (withImgs === 0 ? 'text-only gradients' : (withImgs + ' with image URLs')) + ') · ' + (lib.hasFreeSpace ? 'FREE center space ON' : '25 labels (no FREE space)');
+      $('libraryStatusText').textContent = 'Ready for Bingo! ' + items.length + ' items (' + (withImgs === 0 ? 'text only' : (withImgs + ' with image URLs')) + ') · ' + (lib.hasFreeSpace ? 'FREE center space ON' : '25 labels (no FREE space)');
     }
 
     // Populate Add Item column dropdown labels
@@ -1493,6 +1543,24 @@
     for (let i = 1; i <= 5; i++) {
       addCol.options[i].textContent = 'Col ' + i + ' (' + colLabels[i - 1] + ')';
     }
+
+    // Populate compact 5-column summary pills in collapsible header
+    const colSummary = $('columnsBarSummary');
+    if (colSummary) {
+      colSummary.innerHTML = '';
+      part.columnRanges.forEach((r, idx) => {
+        const minReq = (lib.hasFreeSpace && r.col === 3) ? 4 : 5;
+        const chip = document.createElement('span');
+        chip.className = 'col-summary-chip' + (r.count < minReq ? ' is-short' : '');
+        const dot = document.createElement('span');
+        dot.className = 'col-dot';
+        dot.style.background = colColors[idx];
+        chip.appendChild(dot);
+        chip.appendChild(document.createTextNode(colLabels[idx] + ' (' + r.count + ')'));
+        colSummary.appendChild(chip);
+      });
+    }
+    syncColumnsBarCollapseState(lib, val);
 
     // Render 5-column summary pills
     const qBar = $('quintileBar');
@@ -1607,114 +1675,167 @@
       }
 
       const tdNum = document.createElement('td');
-      const inNum = document.createElement('input');
-      inNum.className = 'input';
-      inNum.type = 'number';
-      inNum.value = String(it.number);
-      inNum.disabled = isReadOnly;
-      inNum.addEventListener('change', () => {
-        const nv = parseInt(inNum.value, 10);
-        if (!Number.isFinite(nv)) { inNum.value = String(it.number); return; }
-        if (!confirmSeedInvalidationIfNeeded('Changing an item number')) { inNum.value = String(it.number); return; }
-        it.number = nv;
-        scheduleLibrarySave(true);
-        renderLibraryTab();
-      });
-      tdNum.appendChild(inNum);
-
       const tdLbl = document.createElement('td');
-      const inLbl = document.createElement('input');
-      inLbl.className = 'input';
-      inLbl.type = 'text';
-      inLbl.maxLength = 200;
-      inLbl.value = it.label;
-      inLbl.disabled = isReadOnly;
-      inLbl.addEventListener('change', () => {
-        const nv = inLbl.value.trim();
-        if (!nv) { inLbl.value = it.label; return; }
-        if (!confirmSeedInvalidationIfNeeded('Renaming a label')) { inLbl.value = it.label; return; }
-        it.label = nv;
-        scheduleLibrarySave(true);
-        renderLibraryTab();
-      });
-      tdLbl.appendChild(inLbl);
-
       const tdCol = document.createElement('td');
-      const selCol = document.createElement('select');
-      selCol.className = 'input';
-      selCol.disabled = isReadOnly;
-      const optAuto = document.createElement('option');
-      optAuto.value = '';
-      optAuto.textContent = 'Auto (' + colLabels[assignedCol - 1] + ')';
-      selCol.appendChild(optAuto);
-      for (let c = 1; c <= 5; c++) {
-        const o = document.createElement('option');
-        o.value = String(c);
-        o.textContent = colLabels[c - 1];
-        if (pinned === c) o.selected = true;
-        selCol.appendChild(o);
-      }
-      selCol.addEventListener('change', () => {
-        if (!confirmSeedInvalidationIfNeeded('Reassigning a column')) {
-          selCol.value = pinned ? String(pinned) : '';
-          return;
-        }
-        it.column = selCol.value ? parseInt(selCol.value, 10) : null;
-        scheduleLibrarySave(true);
-        renderLibraryTab();
-      });
-      tdCol.appendChild(selCol);
-
       const tdImg = document.createElement('td');
-      const imgWrap = document.createElement('div');
-      imgWrap.style.display = 'flex';
-      imgWrap.style.alignItems = 'center';
-      imgWrap.style.gap = '6px';
-      if (it.imageRef) {
-        const th = document.createElement('img');
-        const resolvedUrl = resolveAssetUrl(it.imageRef);
-        th.className = 'mini-thumb';
-        th.src = resolvedUrl;
-        th.title = 'Click to view full-size image';
-        th.addEventListener('click', () => openImagePreviewModal(resolvedUrl, it.label || 'Image Preview'));
-        th.onerror = () => { th.style.opacity = '0.25'; th.title = 'Image failed to load — will fall back to column gradient'; };
-        imgWrap.appendChild(th);
-      }
-      const inUrl = document.createElement('input');
-      inUrl.className = 'input';
-      inUrl.type = 'text';
-      inUrl.placeholder = 'https://… (optional)';
-      inUrl.value = it.imageRef || '';
-      inUrl.disabled = isReadOnly;
-      inUrl.addEventListener('change', () => {
-        const valUrl = inUrl.value.trim();
-        if (valUrl && !isAllowedImageRef(valUrl)) {
-          toast('Image URLs must start with https://', 'err');
-          inUrl.value = it.imageRef || '';
-          return;
-        }
-        it.imageRef = valUrl;
-        scheduleLibrarySave(false);
-        renderLibraryTab();
-      });
-      imgWrap.appendChild(inUrl);
-      tdImg.appendChild(imgWrap);
-
       const tdAct = document.createElement('td');
-      const btnDel = document.createElement('button');
-      btnDel.type = 'button';
-      btnDel.className = 'btn btn-sm btn-danger';
-      btnDel.textContent = '×';
-      btnDel.title = 'Remove item';
-      btnDel.disabled = isReadOnly;
-      btnDel.style.visibility = isReadOnly ? 'hidden' : 'visible';
-      btnDel.addEventListener('click', () => {
-        if (!confirmSeedInvalidationIfNeeded('Removing an item')) return;
-        lib.items.splice(origIdx, 1);
-        scheduleLibrarySave(true);
-        renderLibraryTab();
-      });
-      tdAct.appendChild(btnDel);
+
+      if (isReadOnly) {
+        const spNum = document.createElement('span');
+        spNum.className = 'ro-cell-num';
+        spNum.textContent = String(it.number);
+        tdNum.appendChild(spNum);
+
+        const spLbl = document.createElement('span');
+        spLbl.className = 'ro-cell-label';
+        spLbl.textContent = it.label;
+        tdLbl.appendChild(spLbl);
+
+        const spCol = document.createElement('span');
+        spCol.className = 'ro-cell-col';
+        spCol.textContent = pinned ? colLabels[pinned - 1] : colLabels[assignedCol - 1];
+        tdCol.appendChild(spCol);
+
+        const imgWrap = document.createElement('div');
+        imgWrap.style.display = 'flex';
+        imgWrap.style.alignItems = 'center';
+        imgWrap.style.gap = '6px';
+        if (it.imageRef) {
+          const th = document.createElement('img');
+          const resolvedUrl = resolveAssetUrl(it.imageRef);
+          th.className = 'mini-thumb';
+          th.src = resolvedUrl;
+          th.title = 'Click to view full-size image';
+          th.addEventListener('click', () => openImagePreviewModal(resolvedUrl, it.label || 'Image Preview'));
+          th.onerror = () => { th.style.opacity = '0.25'; th.title = 'Image failed to load — will show a colored text card'; };
+          imgWrap.appendChild(th);
+        } else {
+          const spNoImg = document.createElement('span');
+          spNoImg.className = 'ro-cell-url';
+          spNoImg.textContent = '🚫';
+          spNoImg.title = 'Text only (no image)';
+          spNoImg.style.filter = 'grayscale(1)';
+          spNoImg.style.opacity = '0.6';
+          spNoImg.style.fontSize = '16px';
+          spNoImg.style.lineHeight = '1';
+          spNoImg.style.cursor = 'default';
+          imgWrap.appendChild(spNoImg);
+        }
+        tdImg.appendChild(imgWrap);
+      } else {
+        const inNum = document.createElement('input');
+        inNum.className = 'input';
+        inNum.type = 'number';
+        inNum.value = String(it.number);
+        inNum.addEventListener('change', () => {
+          const nv = parseInt(inNum.value, 10);
+          if (!Number.isFinite(nv)) { inNum.value = String(it.number); return; }
+          if (!confirmSeedInvalidationIfNeeded('Changing an item number')) { inNum.value = String(it.number); return; }
+          it.number = nv;
+          scheduleLibrarySave(true);
+          renderLibraryTab();
+        });
+        tdNum.appendChild(inNum);
+
+        const inLbl = document.createElement('input');
+        inLbl.className = 'input';
+        inLbl.type = 'text';
+        inLbl.maxLength = 200;
+        inLbl.value = it.label;
+        inLbl.addEventListener('change', () => {
+          const nv = inLbl.value.trim();
+          if (!nv) { inLbl.value = it.label; return; }
+          if (!confirmSeedInvalidationIfNeeded('Renaming a label')) { inLbl.value = it.label; return; }
+          it.label = nv;
+          scheduleLibrarySave(true);
+          renderLibraryTab();
+        });
+        tdLbl.appendChild(inLbl);
+
+        const selCol = document.createElement('select');
+        selCol.className = 'input';
+        const optAuto = document.createElement('option');
+        optAuto.value = '';
+        optAuto.textContent = 'Auto (' + colLabels[assignedCol - 1] + ')';
+        selCol.appendChild(optAuto);
+        for (let c = 1; c <= 5; c++) {
+          const o = document.createElement('option');
+          o.value = String(c);
+          o.textContent = colLabels[c - 1];
+          if (pinned === c) o.selected = true;
+          selCol.appendChild(o);
+        }
+        selCol.addEventListener('change', () => {
+          if (!confirmSeedInvalidationIfNeeded('Reassigning a column')) {
+            selCol.value = pinned ? String(pinned) : '';
+            return;
+          }
+          it.column = selCol.value ? parseInt(selCol.value, 10) : null;
+          scheduleLibrarySave(true);
+          renderLibraryTab();
+        });
+        tdCol.appendChild(selCol);
+
+        const imgWrap = document.createElement('div');
+        imgWrap.style.display = 'flex';
+        imgWrap.style.alignItems = 'center';
+        imgWrap.style.gap = '6px';
+        if (it.imageRef) {
+          const th = document.createElement('img');
+          const resolvedUrl = resolveAssetUrl(it.imageRef);
+          th.className = 'mini-thumb';
+          th.src = resolvedUrl;
+          th.title = 'Click to view full-size image';
+          th.addEventListener('click', () => openImagePreviewModal(resolvedUrl, it.label || 'Image Preview'));
+          th.onerror = () => { th.style.opacity = '0.25'; th.title = 'Image failed to load — will show a colored text card'; };
+          imgWrap.appendChild(th);
+        }
+        const inUrl = document.createElement('input');
+        inUrl.className = 'input';
+        inUrl.type = 'text';
+        inUrl.placeholder = 'https://… (optional)';
+        inUrl.value = it.imageRef || '';
+        inUrl.addEventListener('change', () => {
+          const valUrl = inUrl.value.trim();
+          if (valUrl && !isAllowedImageRef(valUrl)) {
+            toast('Image URLs must start with https://', 'err');
+            inUrl.value = it.imageRef || '';
+            return;
+          }
+          it.imageRef = valUrl;
+          scheduleLibrarySave(false);
+          renderLibraryTab();
+        });
+        imgWrap.appendChild(inUrl);
+        tdImg.appendChild(imgWrap);
+
+        const btnDel = document.createElement('button');
+        btnDel.type = 'button';
+        btnDel.className = 'btn btn-sm btn-danger';
+        btnDel.textContent = '×';
+        btnDel.title = 'Remove item';
+        btnDel.addEventListener('click', () => {
+          if (!confirmSeedInvalidationIfNeeded('Removing an item')) return;
+          const removed = lib.items.splice(origIdx, 1)[0];
+          scheduleLibrarySave(true);
+          renderLibraryTab();
+          if (removed) {
+            toast('Deleted "' + removed.label + '".', '', {
+              durationMs: 6000,
+              action: {
+                label: 'Undo',
+                onClick: () => {
+                  const insertAt = Math.min(origIdx, lib.items.length);
+                  lib.items.splice(insertAt, 0, removed);
+                  scheduleLibrarySave(true);
+                  renderLibraryTab();
+                }
+              }
+            });
+          }
+        });
+        tdAct.appendChild(btnDel);
+      }
 
       tr.append(tdNum, tdLbl, tdCol, tdImg, tdAct);
       frag.appendChild(tr);
@@ -2410,6 +2531,7 @@
   }
 
   function renderSessionBanners() {
+    renderLibrarySelectOptions();
     const lib = getActiveLib();
     const libSess = lib ? getSessionForLibrary(lib.id) : null;
 
@@ -3320,7 +3442,7 @@
     $('catalogModal').style.display = 'flex';
     $('catalogModalDesc').textContent = isOwnerUser()
       ? 'Import any Published or Unpublished (Admin Only) catalog pack into your own playable & printable library. Non-admin users only see published packs.'
-      : 'Import any curated pack into your own playable & printable library. Choose whether your copy uses a FREE center space.';
+      : 'Import any curated pack into your own playable & printable library. You can toggle the FREE center space and customize card design after importing.';
     const grid = $('catalogPacksGrid');
     grid.innerHTML = '<div class="card-desc">Loading Shared Catalog…</div>';
     try {
@@ -3740,7 +3862,7 @@
         th.src = resolvedUrl;
         th.title = 'Click to view full-size image';
         th.addEventListener('click', () => openImagePreviewModal(resolvedUrl, it.label || 'Image Preview'));
-        th.onerror = () => { th.style.opacity = '0.25'; th.title = 'Image failed to load — will fall back to column gradient'; };
+        th.onerror = () => { th.style.opacity = '0.25'; th.title = 'Image failed to load — will show a colored text card'; };
         imgWrap.appendChild(th);
       }
       const inUrl = document.createElement('input');
@@ -4314,8 +4436,82 @@
     broadcastDisplayState();
   });
 
+  function openLibNameModal({ title, description, defaultValue, confirmLabel } = {}) {
+    return new Promise((resolve) => {
+      const modal = $('libNameModal');
+      const form = $('libNameForm');
+      const titleEl = $('libNameModalTitle');
+      const descEl = $('libNameModalDesc');
+      const inputEl = $('libNameModalInput');
+      const confirmBtn = $('btnLibNameConfirm');
+      const cancelBtn = $('btnLibNameCancel');
+      const closeBtn = $('btnCloseLibNameModal');
+      if (!modal || !form || !inputEl) return resolve(null);
+
+      titleEl.textContent = title || 'Library Name';
+      if (description) {
+        descEl.textContent = description;
+        descEl.style.display = '';
+      } else {
+        descEl.textContent = '';
+        descEl.style.display = 'none';
+      }
+      inputEl.value = defaultValue || '';
+      confirmBtn.textContent = confirmLabel || 'Save';
+      modal.style.display = 'flex';
+
+      let settled = false;
+      const finish = (val) => {
+        if (settled) return;
+        settled = true;
+        modal.style.display = 'none';
+        form.removeEventListener('submit', onSubmit);
+        cancelBtn.removeEventListener('click', onCancel);
+        closeBtn.removeEventListener('click', onCancel);
+        modal.removeEventListener('click', onBackdrop);
+        document.removeEventListener('keydown', onKeydown);
+        resolve(val);
+      };
+      const onSubmit = (e) => {
+        e.preventDefault();
+        const trimmed = inputEl.value.trim();
+        if (!trimmed) {
+          inputEl.focus();
+          return;
+        }
+        finish(trimmed);
+      };
+      const onCancel = () => finish(null);
+      const onBackdrop = (e) => { if (e.target === modal) finish(null); };
+      const onKeydown = (e) => { if (e.key === 'Escape') finish(null); };
+
+      form.addEventListener('submit', onSubmit);
+      cancelBtn.addEventListener('click', onCancel);
+      closeBtn.addEventListener('click', onCancel);
+      modal.addEventListener('click', onBackdrop);
+      document.addEventListener('keydown', onKeydown);
+
+      setTimeout(() => {
+        inputEl.focus();
+        inputEl.select();
+      }, 0);
+    });
+  }
+
+  function closeLibMoreMenu() {
+    const menu = $('libMoreMenu');
+    const btn = $('btnLibMoreMenu');
+    if (menu) menu.classList.remove('open');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+
   async function createBlankLibrary() {
-    const name = window.prompt('New Library Name:', '');
+    const name = await openLibNameModal({
+      title: 'New Library',
+      description: 'Give your custom bingo library a name.',
+      defaultValue: '',
+      confirmLabel: 'Create Library'
+    });
     if (!name || !name.trim()) return;
     const trimmedName = name.trim();
     const initialTemplate = Themes.applyTheme(Renderer.getDefaultTemplate(), 'classic-hall');
@@ -4362,9 +4558,15 @@
   $('btnEmptyNewLib').addEventListener('click', createBlankLibrary);
 
   $('btnDupLib').addEventListener('click', async () => {
+    closeLibMoreMenu();
     const lib = getActiveLib();
     if (!lib) return;
-    const name = window.prompt('Duplicate library as:', lib.name + ' (Copy)');
+    const name = await openLibNameModal({
+      title: 'Duplicate Library',
+      description: 'Enter a name for the duplicated library.',
+      defaultValue: lib.name + ' (Copy)',
+      confirmLabel: 'Duplicate'
+    });
     if (!name || !name.trim()) return;
     try {
       const res = await Api.request('/libraries/duplicate', {
@@ -4377,16 +4579,22 @@
       state.drawnKeys = [];
       renderLibraryTab();
       syncDesignerControls();
-      toast('Duplicated into "' + res.library.name + '"' + (isProUser() ? ' (0 paper seeds)' : '') + '.', 'ok');
+      toast('Duplicated into "' + res.library.name + '"' + (isProUser() ? ' (0 printed paper cards)' : '') + '.', 'ok');
     } catch (err) {
       toast(err.message, 'err');
     }
   });
 
-  $('btnRenameLib').addEventListener('click', () => {
+  $('btnRenameLib').addEventListener('click', async () => {
+    closeLibMoreMenu();
     const lib = getActiveLib();
     if (!lib) return;
-    const name = window.prompt('Rename library:', lib.name);
+    const name = await openLibNameModal({
+      title: 'Rename Library',
+      description: 'Update the name for this library.',
+      defaultValue: lib.name,
+      confirmLabel: 'Rename'
+    });
     if (!name || !name.trim() || name.trim() === lib.name) return;
     lib.name = name.trim();
     renderLibraryTab();
@@ -4395,6 +4603,7 @@
   });
 
   $('btnDeleteLib').addEventListener('click', async () => {
+    closeLibMoreMenu();
     const lib = getActiveLib();
     if (!lib) return;
     const paperCount = Array.isArray(lib.paperSeeds) ? lib.paperSeeds.length : 0;
@@ -4486,7 +4695,7 @@
     };
     img.onerror = () => {
       img.style.display = 'none';
-      status.textContent = 'Image failed to load — will fall back to column gradient';
+      status.textContent = 'Image failed to load — will show a colored text card';
       status.style.display = 'block';
     };
     img.src = resolveAssetUrl(trimmed);
@@ -4516,6 +4725,7 @@
     if (!modal || !inLabel || !inNum || !selCol || !inUrl) return;
 
     if (titleEl) titleEl.textContent = isReadOnly ? 'Item Details' : 'Edit Item';
+    if ($('mobileItemReadOnlyNote')) $('mobileItemReadOnlyNote').style.display = isReadOnly ? 'block' : 'none';
     inLabel.value = it.label || '';
     inNum.value = String(it.number);
     inUrl.value = it.imageRef || '';
@@ -4537,6 +4747,8 @@
     inNum.disabled = isReadOnly;
     selCol.disabled = isReadOnly;
     inUrl.disabled = isReadOnly;
+    const urlField = inUrl.closest('.field');
+    if (urlField) urlField.style.display = isReadOnly ? 'none' : '';
 
     if (btnDel) btnDel.style.display = isReadOnly ? 'none' : '';
     if (btnSave) btnSave.style.display = isReadOnly ? 'none' : '';
@@ -4704,7 +4916,7 @@
     const img = $('addImgPreview');
     img.style.display = 'block';
     img.onload = () => { $('addImgPreviewStatus').textContent = '✓ Image loaded'; };
-    img.onerror = () => { $('addImgPreviewStatus').textContent = '⚠ Image could not load (will fall back to gradient)'; };
+    img.onerror = () => { $('addImgPreviewStatus').textContent = '⚠ Image could not load (will show a colored text card)'; };
     img.src = resolveAssetUrl(url);
   }
   $('addImageUrl').addEventListener('input', updateAddImgPreview);
@@ -4921,7 +5133,7 @@
     const img = $('catAddImgPreview');
     img.style.display = 'block';
     img.onload = () => { $('catAddImgPreviewStatus').textContent = '✓ Image loaded'; };
-    img.onerror = () => { $('catAddImgPreviewStatus').textContent = '⚠ Image could not load (will fall back to gradient)'; };
+    img.onerror = () => { $('catAddImgPreviewStatus').textContent = '⚠ Image could not load (will show a colored text card)'; };
     img.src = resolveAssetUrl(url);
   }
   $('catAddImageUrl').addEventListener('input', updateCatAddImgPreview);
@@ -5199,6 +5411,7 @@
     const lines = text.split(/\r?\n/).filter((l) => l.trim() !== '');
     const parsedItems = [];
     const invalidCols = [];
+    let skippedImgs = 0;
     lines.forEach((line, idx) => {
       const cols = parseCsvLine(line);
       if (idx === 0 && /label/i.test(cols.join(','))) return;
@@ -5213,8 +5426,10 @@
       }
       const num = parseInt(cols[0], 10);
       const lbl = cols[1] || cols[0] || '';
-      const rawImg = cols[2] || '';
-      const imgUrl = isAllowedImageRef(rawImg) ? rawImg : '';
+      const rawImg = (cols[2] || '').trim();
+      const imgAllowed = !rawImg || isAllowedImageRef(rawImg);
+      if (rawImg && !imgAllowed) skippedImgs++;
+      const imgUrl = imgAllowed ? rawImg : '';
       if (lbl) {
         parsedItems.push({
           number: Number.isFinite(num) ? num : (lib.items.length + parsedItems.length + 1),
@@ -5242,12 +5457,34 @@
 
     scheduleLibrarySave(true);
     renderLibraryTab();
-    toast('Imported ' + added + ' item(s) from CSV.', 'ok');
+    const skippedNote = skippedImgs > 0
+      ? (' (' + skippedImgs + ' invalid image link' + (skippedImgs === 1 ? '' : 's') + ' skipped)')
+      : '';
+    toast('Imported ' + added + ' item(s) from CSV.' + skippedNote, 'ok');
   });
 
-  $('btnExportCsv').addEventListener('click', () => {
+  if ($('btnCsvTemplate')) {
+    $('btnCsvTemplate').addEventListener('click', () => {
+      const csv = [
+        'number,label,image_url,column',
+        '1,Sample Item One,https://example.com/image.jpg,',
+        '2,Sample Text Only Item,,1'
+      ].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'bingo-items-template.csv';
+      a.click();
+    });
+  }
+
+  function exportActiveLibraryCsv() {
     const lib = getActiveLib();
     if (!lib) return;
+    if (lib.sourceCatalogPackId != null || lib.sourcePackId != null) {
+      toast('Official catalog packs cannot be exported as CSV.', 'warn');
+      return;
+    }
     const rows = ['number,label,image_url,column'];
     (lib.items || []).forEach((it) => {
       const q = (s) => '"' + String(s ?? '').replace(/"/g, '""') + '"';
@@ -5258,7 +5495,8 @@
     a.href = URL.createObjectURL(blob);
     a.download = (lib.slug || 'library') + '.csv';
     a.click();
-  });
+  }
+  $('btnExportCsv').addEventListener('click', exportActiveLibraryCsv);
 
   // Designer controls
   function bindTemplateField(id, prop, parseFn) {
@@ -5453,6 +5691,106 @@
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         toggleLibReveal();
+      }
+    });
+  }
+
+  // Collapsible 5-Column Customization Bar (collapsed by default unless a column is short)
+  const columnsBarToggle = $('columnsBarToggle');
+  const columnsBarBody = $('columnsBarBody');
+  const columnsBarCaret = $('columnsBarCaret');
+  let columnsBarManualOverride = null; // 'expanded' | 'collapsed' | null
+  let columnsBarOverrideLibId = null;
+
+  function syncColumnsBarCollapseState(lib, val) {
+    if (!columnsBarToggle || !columnsBarBody) return;
+    const libId = lib ? lib.id : null;
+    if (libId !== columnsBarOverrideLibId) {
+      columnsBarOverrideLibId = libId;
+      columnsBarManualOverride = null;
+    }
+    const autoExpand = Boolean(val && !val.valid);
+    const expanded = columnsBarManualOverride === 'expanded'
+      ? true
+      : (columnsBarManualOverride === 'collapsed' ? false : autoExpand);
+    columnsBarBody.classList.toggle('is-collapsed', !expanded);
+    columnsBarToggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    if (columnsBarCaret) columnsBarCaret.textContent = expanded ? '▾' : '▸';
+  }
+  if (columnsBarToggle && columnsBarBody) {
+    const toggleColumnsBar = () => {
+      const currentlyCollapsed = columnsBarBody.classList.contains('is-collapsed');
+      columnsBarManualOverride = currentlyCollapsed ? 'expanded' : 'collapsed';
+      columnsBarOverrideLibId = state.activeLibId;
+      syncColumnsBarCollapseState(getActiveLib(), null);
+    };
+    columnsBarToggle.addEventListener('click', toggleColumnsBar);
+    columnsBarToggle.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggleColumnsBar();
+      }
+    });
+  }
+
+  // Library toolbar overflow menu (Duplicate / Rename / Delete)
+  const btnLibMoreMenu = $('btnLibMoreMenu');
+  const libMoreMenu = $('libMoreMenu');
+  if (btnLibMoreMenu && libMoreMenu) {
+    btnLibMoreMenu.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = !libMoreMenu.classList.contains('open');
+      libMoreMenu.classList.toggle('open', willOpen);
+      btnLibMoreMenu.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    });
+    document.addEventListener('click', (e) => {
+      if (!libMoreMenu.classList.contains('open')) return;
+      if (!libMoreMenu.contains(e.target) && e.target !== btnLibMoreMenu) {
+        closeLibMoreMenu();
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeLibMoreMenu();
+    });
+  }
+
+  // Collapsible Add Item card (collapsed by default on mobile <= 760px, expanded on desktop)
+  const addItemToggle = $('addItemToggle');
+  const addItemBody = $('addItemBody');
+  const addItemCaret = $('addItemCaret');
+  const addItemMobileMq = window.matchMedia ? window.matchMedia('(max-width: 760px)') : null;
+  let addItemManualOverride = null; // 'expanded' | 'collapsed' | null
+
+  function syncAddItemCollapseState() {
+    if (!addItemToggle || !addItemBody) return;
+    const isMobile = Boolean(addItemMobileMq && addItemMobileMq.matches);
+    const expanded = addItemManualOverride === 'expanded'
+      ? true
+      : (addItemManualOverride === 'collapsed' ? false : !isMobile);
+    addItemBody.classList.toggle('is-collapsed', !expanded);
+    addItemToggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    if (addItemCaret) addItemCaret.textContent = expanded ? '▾' : '▸';
+  }
+  syncAddItemCollapseState();
+  if (addItemMobileMq) {
+    const onAddItemMqChange = () => {
+      addItemManualOverride = null;
+      syncAddItemCollapseState();
+    };
+    if (addItemMobileMq.addEventListener) addItemMobileMq.addEventListener('change', onAddItemMqChange);
+    else if (addItemMobileMq.addListener) addItemMobileMq.addListener(onAddItemMqChange);
+  }
+  if (addItemToggle && addItemBody) {
+    const toggleAddItem = () => {
+      const currentlyCollapsed = addItemBody.classList.contains('is-collapsed');
+      addItemManualOverride = currentlyCollapsed ? 'expanded' : 'collapsed';
+      syncAddItemCollapseState();
+    };
+    addItemToggle.addEventListener('click', toggleAddItem);
+    addItemToggle.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggleAddItem();
       }
     });
   }

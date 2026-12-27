@@ -152,9 +152,14 @@
               <select id="librarySelect" class="input" style="min-width:220px; width:auto;"></select>
               <button id="btnBrowseCatalog" class="btn btn-primary btn-sm" type="button">📚 Import from Catalog</button>
               <button id="btnNewLib" class="btn btn-sm" type="button">+ New</button>
-              <button id="btnDupLib" class="btn btn-sm" type="button">⧉ Duplicate</button>
-              <button id="btnRenameLib" class="btn btn-sm" type="button">Rename</button>
-              <button id="btnDeleteLib" class="btn btn-sm btn-danger" type="button">Delete</button>
+              <div class="overflow-wrap">
+                <button id="btnLibMoreMenu" class="btn btn-sm" type="button" aria-haspopup="menu" aria-expanded="false" title="More library actions">⋯</button>
+                <div id="libMoreMenu" class="overflow-menu overflow-menu-down" role="menu">
+                  <button id="btnDupLib" class="overflow-item" type="button" role="menuitem">⧉ Duplicate</button>
+                  <button id="btnRenameLib" class="overflow-item" type="button" role="menuitem">Rename</button>
+                  <button id="btnDeleteLib" class="overflow-item danger" type="button" role="menuitem">Delete</button>
+                </div>
+              </div>
             </div>
             <div id="libSaveIndicator" class="save-pill">Saved</div>
           </div>
@@ -164,10 +169,13 @@
           </div>
 
           <div id="libFreeSpaceWrap" style="display:none; margin-top:10px; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
-            <label class="checkbox-row">
-              <input id="libFreeSpaceToggle" type="checkbox" checked />
-              <span><strong>FREE Center Space</strong> (24 labels + FREE; uncheck for all 25 labels)</span>
-            </label>
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <label class="checkbox-row">
+                <input id="libFreeSpaceToggle" type="checkbox" checked />
+                <span><strong>FREE Center Space</strong> <span class="card-desc" style="margin:0;">(adds a FREE middle square; uncheck for 25 item squares)</span></span>
+              </label>
+              <span id="libFreeSpaceHint" class="card-desc" style="margin:0; font-size:12px; color:#fcd34d; display:none;">Add at least 25 items to turn off the FREE space.</span>
+            </div>
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <span id="libReadOnlyBadge" class="lib-readonly-pill" style="display:none;">🔒 Official Catalog Pack (Read-Only Items)</span>
               <button id="libCardThumbBtn" type="button" title="Preview of player &amp; printed cards — click to customize in Card Designer" style="display:none;"><canvas id="libCardThumbCanvas" width="160" height="200" aria-label="Card design thumbnail"></canvas></button>
@@ -191,102 +199,125 @@
           </div>
         </div>
 
-        <!-- 5-Column Customization Bar -->
+        <!-- 5-Column Customization Bar (Collapsible, collapsed by default unless a column is short) -->
         <div id="columnsBarCard" class="card" style="margin-bottom:16px; display:none;">
-          <div class="card-header">
-            <div>
+          <div id="columnsBarToggle" class="collapsible-hdr" role="button" tabindex="0" aria-expanded="false">
+            <div style="min-width:0; flex:1;">
               <h2 class="card-title">5 Columns — Short Codes, Optional Full Names &amp; Colors</h2>
-              <p class="card-desc">Items auto-split into 5 numeric quintiles by default, or pin any item to a specific column below.</p>
+              <div id="columnsBarSummary" class="columns-bar-summary"></div>
             </div>
-            <button id="btnResetAutoCols" class="btn btn-sm" type="button">Reset All to Auto</button>
+            <span id="columnsBarCaret" class="collapsible-caret" aria-hidden="true">▸</span>
           </div>
-          <div id="quintileBar" class="quintile-bar"></div>
-        </div>
-
-        <!-- Per-Library Audience Call Reveal Defaults (Collapsible, default collapsed) -->
-        <div id="libCallRevealCard" class="card" style="margin-bottom:16px; display:none;">
-          <div id="libCallRevealToggle" class="collapsible-hdr" role="button" tabindex="0" aria-expanded="false">
-            <div>
-              <h2 class="card-title">Audience Call Reveal</h2>
-              <p class="card-desc">Default display settings for this library (remembered when calling live)</p>
+          <div id="columnsBarBody" class="collapsible-body is-collapsed">
+            <div class="card-header" style="margin-bottom:10px;">
+              <p class="card-desc" style="margin:0;">Items automatically split evenly across the 5 columns by number, or you can assign any item to a specific column below.</p>
+              <button id="btnResetAutoCols" class="btn btn-sm" type="button">Reset All to Auto</button>
             </div>
-            <span id="libCallRevealCaret" class="collapsible-caret" aria-hidden="true">▸</span>
-          </div>
-          <div id="libCallRevealBody" class="collapsible-body is-collapsed">
-            <div class="reveal-grid">
-              <label class="checkbox-row" style="margin:0;">
-                <input id="libShowCallColumn" type="checkbox" checked />
-                <span>Show column</span>
-              </label>
-              <label class="checkbox-row" style="margin:0;" title="With Timed Draws active, reveals the column badge in the last 3 seconds. For manual draws, reveals after 3 seconds.">
-                <input id="libWaitShowCallColumn" type="checkbox" />
-                <span>Wait to show column</span>
-              </label>
-              <label class="checkbox-row" style="margin:0;">
-                <input id="libShowCallLabel" type="checkbox" checked />
-                <span>Show label</span>
-              </label>
-              <label class="checkbox-row" style="margin:0;" title="With Timed Draws active, reveals the label and flashboard tile in the last 3 seconds. For manual draws, reveals after 3 seconds.">
-                <input id="libWaitShowCallLabel" type="checkbox" />
-                <span>Wait to show label</span>
-              </label>
-              <label class="checkbox-row" style="margin:0;">
-                <input id="libShowCallNumber" type="checkbox" />
-                <span>Show #number badge on overlay</span>
-              </label>
-              <label class="checkbox-row" style="margin:0;">
-                <input id="libIncludeCurrentInHistory" type="checkbox" checked />
-                <span>Include current draw in recent calls bar</span>
-              </label>
-            </div>
-            <div id="libTextOnlyWarning" class="reveal-text-only-warning" style="display:none;"></div>
+            <div id="quintileBar" class="quintile-bar"></div>
           </div>
         </div>
 
         <!-- Add Item & CSV Import -->
         <div id="libraryEditorWrap" class="grid-2-uneven" style="display:none;">
-          <div class="card">
-            <h2 class="card-title" style="margin-bottom:10px;">Add Label</h2>
-            <form id="addItemForm" class="stack-form">
-              <div class="form-grid-2">
-                <div class="field">
-                  <label for="addNum">Number</label>
-                  <input id="addNum" class="input" type="number" required placeholder="1" />
+          <div style="display:flex; flex-direction:column; gap:16px; min-width:0;">
+            <!-- Per-Library Audience Call Reveal Defaults (Collapsible, default collapsed) -->
+            <div id="libCallRevealCard" class="card" style="display:none;">
+              <div id="libCallRevealToggle" class="collapsible-hdr" role="button" tabindex="0" aria-expanded="false">
+                <div>
+                  <h2 class="card-title">Audience Call Reveal</h2>
+                  <p class="card-desc">Default display settings for this library (used when calling live)</p>
                 </div>
-                <div class="field">
-                  <label for="addCol">Column</label>
-                  <select id="addCol" class="input">
-                    <option value="">Auto (Quintile)</option>
-                    <option value="1">Col 1</option>
-                    <option value="2">Col 2</option>
-                    <option value="3">Col 3</option>
-                    <option value="4">Col 4</option>
-                    <option value="5">Col 5</option>
-                  </select>
+                <span id="libCallRevealCaret" class="collapsible-caret" aria-hidden="true">▸</span>
+              </div>
+              <div id="libCallRevealBody" class="collapsible-body is-collapsed">
+                <div class="reveal-grid">
+                  <label class="checkbox-row" style="margin:0;">
+                    <input id="libShowCallColumn" type="checkbox" checked />
+                    <span>Show column</span>
+                  </label>
+                  <label class="checkbox-row" style="margin:0;" title="With Timed Draws active, reveals the column badge in the last 3 seconds. For manual draws, reveals after 3 seconds.">
+                    <input id="libWaitShowCallColumn" type="checkbox" />
+                    <span>Delay column reveal (3s)</span>
+                  </label>
+                  <label class="checkbox-row" style="margin:0;">
+                    <input id="libShowCallLabel" type="checkbox" checked />
+                    <span>Show label</span>
+                  </label>
+                  <label class="checkbox-row" style="margin:0;" title="With Timed Draws active, reveals the label and flashboard tile in the last 3 seconds. For manual draws, reveals after 3 seconds.">
+                    <input id="libWaitShowCallLabel" type="checkbox" />
+                    <span>Delay label reveal (3s)</span>
+                  </label>
+                  <label class="checkbox-row" style="margin:0;">
+                    <input id="libShowCallNumber" type="checkbox" />
+                    <span>Show item # on Audience Display</span>
+                  </label>
+                  <label class="checkbox-row" style="margin:0;">
+                    <input id="libIncludeCurrentInHistory" type="checkbox" checked />
+                    <span>Show current call in Recent Calls list</span>
+                  </label>
                 </div>
+                <p class="card-desc" style="margin:8px 0 0; font-size:11.5px;">Delay options hide the column or name for 3 seconds (or until the final 3 seconds on Timed Draws) — great for picture-guessing games.</p>
+                <div id="libTextOnlyWarning" class="reveal-text-only-warning" style="display:none;"></div>
               </div>
-              <div class="field">
-                <label for="addLabel">Label Text</label>
-                <input id="addLabel" class="input" type="text" maxlength="200" required placeholder="e.g. Golden Gate Bridge" />
-              </div>
-              <div class="field">
-                <label for="addImageUrl">Optional Public HTTPS Image URL</label>
-                <input id="addImageUrl" class="input" type="text" maxlength="512" placeholder="https://… (or leave blank for gradient)" />
-                <div id="addImgPreviewWrap" class="url-preview" style="display:none;">
-                  <img id="addImgPreview" alt="Preview" />
-                  <span id="addImgPreviewStatus">Checking URL…</span>
-                </div>
-              </div>
-              <button class="btn btn-primary" type="submit">+ Add Item</button>
-            </form>
+            </div>
 
-            <div class="section-label">Bulk Import (.csv)</div>
-            <p class="card-desc" style="margin-bottom:8px;">Columns: <code>number,label,image_url,column</code> (header optional; image URLs must be <code>https://</code>).</p>
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <input id="csvFileInput" type="file" accept=".csv,text/csv" style="display:none;" />
-              <button id="btnImportCsv" class="btn btn-sm" type="button">📄 Import CSV</button>
-              <button id="btnExportCsv" class="btn btn-sm" type="button">⬇ Export CSV</button>
-              <button id="btnClearItems" class="btn btn-sm btn-danger" type="button">Clear All Items</button>
+            <div id="readOnlyPackInfoCard" class="card" style="display:none;">
+              <h2 class="card-title" style="margin-bottom:6px;">🔒 Official Catalog Pack</h2>
+              <p class="card-desc" style="margin:0;">Items and columns are locked to keep this pack ready to play. You can still change the FREE center space, Audience Call Reveal, and Card Design.</p>
+            </div>
+
+            <div id="addItemCard" class="card">
+              <div id="addItemToggle" class="collapsible-hdr" role="button" tabindex="0" aria-expanded="true" style="align-items:center;">
+                <h2 class="card-title" style="margin:0;">Add Item</h2>
+                <span id="addItemCaret" class="collapsible-caret" aria-hidden="true">▾</span>
+              </div>
+              <div id="addItemBody" class="collapsible-body">
+              <form id="addItemForm" class="stack-form">
+                <div class="form-grid-2">
+                  <div class="field">
+                    <label for="addNum">Number</label>
+                    <input id="addNum" class="input" type="number" required placeholder="1" />
+                  </div>
+                  <div class="field">
+                    <label for="addCol">Column</label>
+                    <select id="addCol" class="input">
+                      <option value="">Auto (By Number)</option>
+                      <option value="1">Col 1</option>
+                      <option value="2">Col 2</option>
+                      <option value="3">Col 3</option>
+                      <option value="4">Col 4</option>
+                      <option value="5">Col 5</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="addLabel">Item Name</label>
+                  <input id="addLabel" class="input" type="text" maxlength="200" required placeholder="e.g. Golden Gate Bridge" />
+                </div>
+                <div class="field">
+                  <label for="addImageUrl">Image Link (Optional)</label>
+                  <input id="addImageUrl" class="input" type="text" maxlength="512" placeholder="Paste a web image link (https://...) or leave blank" />
+                  <span class="card-desc" style="margin:2px 0 0; font-size:11.5px;">Paste a link to an online image, or leave blank for a colored text card.</span>
+                  <div id="addImgPreviewWrap" class="url-preview" style="display:none;">
+                    <img id="addImgPreview" alt="Preview" />
+                    <span id="addImgPreviewStatus">Checking URL…</span>
+                  </div>
+                </div>
+                <button class="btn btn-primary" type="submit">+ Add Item</button>
+              </form>
+
+              <div class="section-label">Bulk Import (.csv)</div>
+              <p class="card-desc" style="margin-bottom:8px;">Columns: <code>number,label,image_url,column</code> (header optional; image links must start with <code>https://</code>).</p>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <input id="csvFileInput" type="file" accept=".csv,text/csv" style="display:none;" />
+                <button id="btnImportCsv" class="btn btn-sm" type="button">📄 Import CSV</button>
+                <button id="btnExportCsv" class="btn btn-sm" type="button">⬇ Export CSV</button>
+                <button id="btnCsvTemplate" class="btn btn-sm" type="button">📋 CSV Template</button>
+              </div>
+              <div class="csv-danger-row">
+                <button id="btnClearItems" class="btn btn-sm btn-danger" type="button">Clear All Items</button>
+              </div>
+              </div>
             </div>
           </div>
 
@@ -295,7 +326,7 @@
             <div class="card-header">
               <div>
                 <h2 class="card-title">Library Items (<span id="itemsCountLbl">0</span>)</h2>
-                <p id="paperSeedsLibNote" class="card-desc">0 registered paper seeds</p>
+                <p id="paperSeedsLibNote" class="card-desc">0 printed paper cards tracked</p>
               </div>
               <input id="itemSearchInput" class="input" type="search" placeholder="Filter items…" style="width:200px;" />
             </div>
@@ -306,7 +337,7 @@
                     <th style="width:74px;">#</th>
                     <th>Label</th>
                     <th style="width:110px;">Column</th>
-                    <th>Image URL (Optional)</th>
+                    <th id="itemsImgColHeader">Image Link (Optional)</th>
                     <th style="width:54px;"></th>
                   </tr>
                 </thead>
@@ -625,7 +656,7 @@
                     </label>
                     <label class="checkbox-row" style="margin:0;" title="With Timed Draws active, reveals the column badge in the last 3 seconds. For manual draws, reveals after 3 seconds.">
                       <input id="chkWaitShowCallColumn" type="checkbox" />
-                      <span>Wait to show column</span>
+                      <span>Delay column reveal (3s)</span>
                     </label>
                     <label class="checkbox-row" style="margin:0;">
                       <input id="chkShowCallLabel" type="checkbox" checked />
@@ -633,17 +664,18 @@
                     </label>
                     <label class="checkbox-row" style="margin:0;" title="With Timed Draws active, reveals the label and flashboard tile in the last 3 seconds. For manual draws, reveals after 3 seconds.">
                       <input id="chkWaitShowCallLabel" type="checkbox" />
-                      <span>Wait to show label</span>
+                      <span>Delay label reveal (3s)</span>
                     </label>
                     <label class="checkbox-row" style="margin:0;">
                       <input id="dispShowNum" type="checkbox" />
-                      <span>Show #number badge on overlay</span>
+                      <span>Show item # on Audience Display</span>
                     </label>
                     <label id="lblDispIncludeCurrent" class="checkbox-row" style="margin:0;">
                       <input id="dispIncludeCurrent" type="checkbox" checked />
-                      <span>Include current draw in recent calls bar</span>
+                      <span>Show current call in Recent Calls list</span>
                     </label>
                   </div>
+                  <p class="card-desc" style="margin:8px 0 0; font-size:11.5px;">Delay options hide the column or name for 3 seconds (or until the final 3 seconds on Timed Draws) — great for picture-guessing games.</p>
                   <div id="callerTextOnlyWarning" style="display:none; font-size:12px; color:#fcd34d; background:rgba(251,191,36,0.12); border:1px solid rgba(251,191,36,0.35); border-radius:8px; padding:6px 10px; line-height:1.35;"></div>
                 </div>
               </div>
@@ -1085,7 +1117,7 @@
       <div class="card-header">
         <div>
           <h2 id="catalogModalTitle" class="card-title">📚 Shared Catalog Packs</h2>
-          <p id="catalogModalDesc" class="card-desc">Import any curated pack into your own playable &amp; printable library. Choose whether your copy uses a FREE center space.</p>
+          <p id="catalogModalDesc" class="card-desc">Import any curated pack into your own playable &amp; printable library. You can toggle the FREE center space and customize card design after importing.</p>
         </div>
         <button id="btnCloseCatalogModal" class="btn btn-sm btn-ghost" type="button">✕</button>
       </div>
@@ -1119,6 +1151,27 @@
     </div>
   </div>
 
+  <!-- Library Name Modal (New / Rename / Duplicate) -->
+  <div id="libNameModal" class="modal-backdrop" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="libNameModalTitle">
+    <div class="modal-card">
+      <div class="card-header">
+        <h2 id="libNameModalTitle" class="card-title">Library Name</h2>
+        <button id="btnCloseLibNameModal" class="btn btn-sm btn-ghost" type="button" aria-label="Close">✕</button>
+      </div>
+      <form id="libNameForm" class="stack-form">
+        <p id="libNameModalDesc" class="card-desc" style="margin:0; display:none;"></p>
+        <div class="field">
+          <label for="libNameModalInput">Library Name</label>
+          <input id="libNameModalInput" class="input" type="text" maxlength="160" required />
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px;">
+          <button id="btnLibNameCancel" class="btn btn-sm" type="button">Cancel</button>
+          <button id="btnLibNameConfirm" class="btn btn-primary" type="submit">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- QR Code Fallback Modal (shown if browser blocks popup window) -->
   <div id="qrFallbackModal" class="modal-backdrop" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="qrFallbackTitle">
     <div class="modal-card" style="text-align:center;">
@@ -1144,13 +1197,14 @@
         <h2 id="mobileItemModalTitle" class="card-title">Edit Item</h2>
         <button id="btnCloseMobileItemModal" class="btn btn-sm btn-ghost" type="button" aria-label="Close item editor">✕</button>
       </div>
+      <div id="mobileItemReadOnlyNote" class="status-banner info" style="display:none; margin-bottom:10px; padding:8px 10px; font-size:12px;">🔒 Official catalog pack item — view only.</div>
       <div id="mobileItemPreviewWrap" class="mobile-item-preview-wrap">
         <img id="mobileItemPreviewImg" alt="" style="display:none;" />
         <div id="mobileItemPreviewStatus" class="mobile-item-preview-status">No image URL</div>
       </div>
       <form id="mobileItemEditForm" class="stack-form">
         <div class="field">
-          <label for="mobileItemLabel">Label</label>
+          <label for="mobileItemLabel">Item Name</label>
           <input id="mobileItemLabel" class="input" type="text" maxlength="200" required />
         </div>
         <div class="form-grid-2">
@@ -1164,8 +1218,8 @@
           </div>
         </div>
         <div class="field">
-          <label for="mobileItemUrl">Image URL (Optional)</label>
-          <input id="mobileItemUrl" class="input" type="text" maxlength="512" placeholder="https://… (optional)" />
+          <label for="mobileItemUrl">Image Link (Optional)</label>
+          <input id="mobileItemUrl" class="input" type="text" maxlength="512" placeholder="Paste a web image link (https://...) or leave blank" />
         </div>
         <div class="mobile-item-modal-footer">
           <button id="btnMobileItemDelete" class="btn btn-danger btn-sm" type="button">Delete</button>
