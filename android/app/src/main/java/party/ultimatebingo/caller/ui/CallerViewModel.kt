@@ -168,12 +168,6 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                             )
                         }
                     }
-                } else if (wasCastConnected && _ui.value.screen == AppScreen.CALLER) {
-                    _ui.update {
-                        it.copy(
-                            castDisconnectBanner = "Cast disconnected. The session timer continues running for other controllers."
-                        )
-                    }
                 }
                 wasCastConnected = cs.connected
             }
@@ -1533,6 +1527,13 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
             showToast("Auto-Draw Play-Along is only for free games.")
             return
         }
+        if (!s.isPlayAlongPlaying && s.hostPlayerToken != null && s.hostSeeds.isNotEmpty() && s.drawnKeys.isNotEmpty()) {
+            _ui.update { it.copy(isPlayAlongPlaying = true) }
+            if (!s.autoDrawRunning && !s.gamePaused && s.drawnKeys.size < lib.items.size) {
+                startAutoDrawLoop(sendAtomicStateSync = false)
+            }
+            return
+        }
         if (s.drawnKeys.size >= lib.items.size) {
             showToast("All labels have been drawn!")
             return
@@ -1570,8 +1571,6 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun exitPlayAlongToPanel() {
-        pauseAutoDrawInternal()
-        autoDrawWasRunningBeforeClaim = false
         _ui.update {
             it.copy(
                 isPlayAlongPlaying = false,
@@ -2474,7 +2473,7 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun buildJoinUrl(code: String): String =
-        "${BuildConfig.PLAY_BASE_URL.trimEnd('/')}/?code=$code"
+        "${BuildConfig.PLAY_BASE_URL.trimEnd('/')}/?code=${android.net.Uri.encode(code)}"
 
     fun openStudioInBrowser(
         libraryId: Int? = _ui.value.selectedLibrary?.id,

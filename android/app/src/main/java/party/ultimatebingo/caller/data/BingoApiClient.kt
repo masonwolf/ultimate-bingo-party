@@ -1,5 +1,6 @@
 package party.ultimatebingo.caller.data
 
+import android.net.Uri
 import android.os.Build
 import party.ultimatebingo.caller.BuildConfig
 import party.ultimatebingo.caller.core.BingoLibrary
@@ -313,7 +314,7 @@ class BingoApiClient(private val tokenStore: TokenStore) {
     }
 
     suspend fun pollSession(code: String): SessionPollResult {
-        val text = rawRequest("GET", "/sessions/$code/poll")
+        val text = rawRequest("GET", "/sessions/${Uri.encode(code)}/poll")
         return json.decodeFromString<SessionPollResult>(text)
     }
 
@@ -326,7 +327,7 @@ class BingoApiClient(private val tokenStore: TokenStore) {
             if (!displayName.isNullOrBlank()) put("displayName", displayName.trim())
             if (!playerToken.isNullOrBlank()) put("playerToken", playerToken.trim())
         }.toString()
-        val text = rawRequest("POST", "/sessions/$code/host-join", body)
+        val text = rawRequest("POST", "/sessions/${Uri.encode(code)}/host-join", body)
         return json.decodeFromString<HostJoinResult>(text)
     }
 
@@ -376,7 +377,7 @@ class BingoApiClient(private val tokenStore: TokenStore) {
             }
             if (supersedeRemaining) put("supersedeRemaining", true)
         }.toString()
-        val text = rawRequest("POST", "/sessions/$code/claims/resolve", body)
+        val text = rawRequest("POST", "/sessions/${Uri.encode(code)}/claims/resolve", body)
         return json.decodeFromString<ResolveClaimResponseDto>(text)
     }
 
@@ -397,7 +398,7 @@ class BingoApiClient(private val tokenStore: TokenStore) {
             if (hasFreeSpace != null) put("hasFreeSpace", hasFreeSpace)
             if (keepCards) put("keepCards", true)
         }.toString()
-        val text = rawRequest("POST", "/sessions/$code/new-round", body)
+        val text = rawRequest("POST", "/sessions/${Uri.encode(code)}/new-round", body)
         return json.decodeFromString<SingleSessionEnvelope>(text).session
             ?: throw ApiException(500, "Could not start new round.")
     }
@@ -411,7 +412,7 @@ class BingoApiClient(private val tokenStore: TokenStore) {
             if (expectedVersion != null) put("expectedVersion", expectedVersion)
             put("reason", reason)
         }.toString()
-        val (status, text) = rawRequestAllowConflict("POST", "/sessions/$code/draw", body)
+        val (status, text) = rawRequestAllowConflict("POST", "/sessions/${Uri.encode(code)}/draw", body)
         val parsed = json.decodeFromString<DrawResponseDto>(text)
         return if (status == 409) parsed.copy(conflict = true) else parsed
     }
@@ -423,7 +424,7 @@ class BingoApiClient(private val tokenStore: TokenStore) {
         val body = buildJsonObject {
             if (expectedVersion != null) put("expectedVersion", expectedVersion)
         }.toString()
-        val (status, text) = rawRequestAllowConflict("POST", "/sessions/$code/undo", body)
+        val (status, text) = rawRequestAllowConflict("POST", "/sessions/${Uri.encode(code)}/undo", body)
         val parsed = json.decodeFromString<UndoResponseDto>(text)
         return if (status == 409) parsed.copy(conflict = true) else parsed
     }
@@ -443,7 +444,7 @@ class BingoApiClient(private val tokenStore: TokenStore) {
         } else {
             patch
         }
-        val text = rawRequest("POST", "/sessions/$code/caller-state", body.toString())
+        val text = rawRequest("POST", "/sessions/${Uri.encode(code)}/caller-state", body.toString())
         return json.decodeFromString<CallerStateResponseDto>(text)
     }
 
@@ -467,7 +468,7 @@ class BingoApiClient(private val tokenStore: TokenStore) {
     }
 
     suspend fun getSessionLedger(code: String): SessionLedger {
-        val text = rawRequest("GET", "/sessions/$code/ledger")
+        val text = rawRequest("GET", "/sessions/${Uri.encode(code)}/ledger")
         return json.decodeFromString<SessionLedger>(text)
     }
 
@@ -498,7 +499,8 @@ class BingoApiClient(private val tokenStore: TokenStore) {
     fun resolveAssetUrl(ref: String): String {
         val s = ref.trim()
         if (s.isEmpty()) return ""
-        if (s.startsWith("https://", ignoreCase = true) || s.startsWith("http://", ignoreCase = true)) return s
+        if (s.startsWith("https://", ignoreCase = true)) return s
+        if (s.startsWith("http://", ignoreCase = true)) return ""
         val playRoot = BuildConfig.PLAY_BASE_URL.trimEnd('/')
         return "$playRoot/${s.trimStart('/')}"
     }

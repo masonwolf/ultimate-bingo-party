@@ -1812,8 +1812,18 @@
 
   // Bootstrap
   const params = new URLSearchParams(window.location.search);
+  const hashParams = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
   isEmbeddedHost = params.get('embedded') === '1';
-  hostTokenParam = (params.get('hostToken') || '').trim();
+  const hashHostToken = (hashParams.get('hostToken') || '').trim();
+  hostTokenParam = hashHostToken || (params.get('hostToken') || '').trim();
+  if (hashHostToken) {
+    try {
+      hashParams.delete('hostToken');
+      const cleanedHash = hashParams.toString();
+      const cleanedUrl = window.location.pathname + window.location.search + (cleanedHash ? '#' + cleanedHash : '');
+      window.history.replaceState(null, '', cleanedUrl);
+    } catch (e) {}
+  }
   hostNameParam = (params.get('hostName') || '').trim();
 
   if (isEmbeddedHost) {

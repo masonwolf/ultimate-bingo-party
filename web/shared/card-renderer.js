@@ -850,47 +850,6 @@
     ctx.restore();
   }
 
-  /**
-   * Rasterize page 1 of a user-uploaded PDF template file into a high-res PNG data URL.
-   * Dynamically loads PDF.js only when a .pdf background template is uploaded.
-   */
-  function loadPdfJsIfNeeded() {
-    if (global.pdfjsLib) return Promise.resolve(global.pdfjsLib);
-    return new Promise(function (resolve, reject) {
-      const script = document.createElement('script');
-      script.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
-      script.onload = function () {
-        if (global.pdfjsLib) {
-          global.pdfjsLib.GlobalWorkerOptions.workerSrc =
-            'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-          resolve(global.pdfjsLib);
-        } else {
-          reject(new Error('PDF.js failed to initialize.'));
-        }
-      };
-      script.onerror = function () {
-        reject(new Error('Could not load PDF.js (you appear to be offline). Please export your PDF template page as PNG or JPG and upload it instead.'));
-      };
-      document.head.appendChild(script);
-    });
-  }
-
-  async function pdfFileToImageDataUrl(pdfFile) {
-    const pdfjs = await loadPdfJsIfNeeded();
-    const arrayBuffer = await pdfFile.arrayBuffer();
-    const doc = await pdfjs.getDocument({ data: arrayBuffer }).promise;
-    const page = await doc.getPage(1);
-    const viewport = page.getViewport({ scale: 2.5 });
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(viewport.width);
-    canvas.height = Math.round(viewport.height);
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    await page.render({ canvasContext: ctx, viewport: viewport }).promise;
-    return canvas.toDataURL('image/png');
-  }
-
   global.BingoRenderer = {
     PAGE_PRESETS: PAGE_PRESETS,
     getDefaultTemplate: getDefaultTemplate,
@@ -902,7 +861,6 @@
     getTemplateImageRect: getTemplateImageRect,
     getImageRemoveButtonCenter: getImageRemoveButtonCenter,
     renderCard: renderCard,
-    drawCutMarks: drawCutMarks,
-    pdfFileToImageDataUrl: pdfFileToImageDataUrl
+    drawCutMarks: drawCutMarks
   };
 })(window);

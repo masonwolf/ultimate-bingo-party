@@ -19,17 +19,13 @@ $payload = [
     'ok' => true,
     'service' => 'bingo-studio-api',
     'apiVersion' => 'v1',
-    'phpVersion' => PHP_VERSION,
     'database' => 'untested',
-    'tables' => 0,
 ];
 
 try {
     $pdo = Database::connection();
     $row = $pdo->query('SELECT 1 AS alive')->fetch();
     $payload['database'] = ($row && (int)$row['alive'] === 1) ? 'connected' : 'error';
-    $tbls = $pdo->query('SHOW TABLES')->fetchAll();
-    $payload['tables'] = is_array($tbls) ? count($tbls) : 0;
     http_response_code(200);
 } catch (\Throwable $e) {
     error_log('[bingo-studio health] ' . $e->getMessage());

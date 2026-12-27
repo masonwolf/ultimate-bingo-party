@@ -250,7 +250,20 @@ final class Mailer
         $apiKey = (string)($cfg['emailPassword'] ?? '');
         $domainOrHost = trim((string)($cfg['emailHost'] ?? ''));
         if (str_starts_with($domainOrHost, 'http://') || str_starts_with($domainOrHost, 'https://')) {
-            $url = rtrim($domainOrHost, '/') . '/messages';
+            $lowerHost = strtolower($domainOrHost);
+            if (str_starts_with($lowerHost, 'https://api.eu.mailgun.net/')) {
+                $base = 'https://api.eu.mailgun.net';
+            } elseif (str_starts_with($lowerHost, 'https://api.mailgun.net/')) {
+                $base = 'https://api.mailgun.net';
+            } else {
+                throw new \RuntimeException('Mailgun endpoint must use https://api.mailgun.net or https://api.eu.mailgun.net.');
+            }
+            $path = (string)(parse_url($domainOrHost, PHP_URL_PATH) ?? '');
+            $path = rtrim($path, '/');
+            if ($path === '' || str_contains($path, '..')) {
+                throw new \RuntimeException('Invalid Mailgun endpoint path.');
+            }
+            $url = $base . $path . '/messages';
         } else {
             $cleanDomain = preg_replace('/^api\./i', '', $domainOrHost) ?? $domainOrHost;
             $url = 'https://api.mailgun.net/v3/' . rawurlencode($cleanDomain) . '/messages';

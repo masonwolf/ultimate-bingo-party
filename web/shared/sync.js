@@ -47,6 +47,7 @@
     }
 
     global.addEventListener('message', function (evt) {
+      if (evt.origin !== global.location.origin) return;
       handleIncoming(evt.data, evt.source);
     });
 
@@ -87,7 +88,7 @@
       // Direct postMessage to any registered child windows or opener
       if (global.opener && !global.opener.closed) {
         try {
-          global.opener.postMessage(msg, '*');
+          global.opener.postMessage(msg, global.location.origin);
         } catch (e) {
           // ignore
         }
@@ -99,7 +100,7 @@
           return;
         }
         try {
-          w.postMessage(msg, '*');
+          w.postMessage(msg, global.location.origin);
         } catch (e) {
           // ignore
         }

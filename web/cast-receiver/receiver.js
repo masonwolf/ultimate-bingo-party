@@ -118,6 +118,13 @@
 
   let lastRenderedDrawKey = null;
   let lastSeenCallKey = null;
+
+  function safeCssImageUrl(rawUrl) {
+    const url = String(rawUrl || '').trim();
+    if (!url || /["'\\()\r\n]/.test(url)) return '';
+    if (!/^(https:\/\/|(\.\.\/)?assets\/curated\/|(\.\.\/)?assets\/branding\/)/i.test(url)) return '';
+    return url;
+  }
   let currentCallShownAtMs = 0;
   let labelRevealCheckTimer = null;
   let finalDrawExpiryCheckTimer = null;
@@ -923,7 +930,8 @@
         dom.stageLabel.style.color = '';
         dom.stageLabel.style.textShadow = '';
         dom.stageBackdrop.style.display = 'block';
-        dom.stageBackdrop.style.backgroundImage = 'url("' + imgUrl + '")';
+        const safeBg = safeCssImageUrl(imgUrl);
+        dom.stageBackdrop.style.backgroundImage = safeBg ? ('url("' + safeBg + '")') : 'none';
         dom.stageImageWrap.style.display = 'flex';
         dom.stageImage.onerror = applyGradientStage;
         dom.stageImage.src = imgUrl;

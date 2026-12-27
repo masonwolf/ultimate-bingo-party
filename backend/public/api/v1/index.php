@@ -50,7 +50,6 @@ try {
             'ok' => true,
             'service' => 'bingo-studio-api',
             'apiVersion' => 'v1',
-            'phpVersion' => PHP_VERSION,
             'database' => ($row && (int)$row['alive'] === 1) ? 'connected' : 'error',
             'planSchemaReady' => $allReady,
             'milestone8SchemaReady' => $allReady,
@@ -83,6 +82,12 @@ try {
     }
 
     if ($route === '/auth/register' && $method === 'POST') {
+        if (!Auth::needsOwnerSetup($pdo)) {
+            $branding = SettingsRepo::getPublicBranding($pdo);
+            if (empty($branding['allowPublicSignups'])) {
+                Http::json(403, ['ok' => false, 'error' => 'Public account registration is currently disabled.']);
+            }
+        }
         $body = Http::readJsonBody();
         $requireVerify = Auth::shouldRequireEmailConfirmation($pdo);
         $row = Auth::registerUser(
@@ -163,6 +168,10 @@ try {
     }
 
     if ($route === '/auth/logout' && $method === 'POST') {
+        $ctx = Auth::context($pdo);
+        if ($ctx['authMode'] === 'session') {
+            Auth::requireUser($pdo, true);
+        }
         Auth::destroySession();
         Http::json(200, ['ok' => true]);
     }
@@ -252,6 +261,24 @@ try {
         $user = Auth::requireUser($pdo, true);
         if (!Auth::isAdmin($user)) {
             Http::json(403, ['ok' => false, 'error' => 'Two-factor authentication setup is currently for admin accounts.']);
+        }
+        $sel = $pdo->prepare('SELECT totp_enabled, totp_secret, password_hash FROM users WHERE id = :id LIMIT 1');
+        $sel->execute([':id' => (int)$user['id']]);
+        $row = $sel->fetch();
+        if (!is_array($row)) {
+            Http::json(404, ['ok' => false, 'error' => 'Account not found.']);
+        }
+        if (!empty($row['totp_enabled'])) {
+            $body = Http::readJsonBody();
+            $curPw = (string)($body['currentPassword'] ?? '');
+            $curCode = trim((string)($body['currentCode'] ?? ''));
+            if ($curPw === '' || !password_verify($curPw, (string)$row['password_hash'])) {
+                Http::json(403, ['ok' => false, 'error' => 'Current password is required to reset two-factor authentication.']);
+            }
+            $existingSecret = Auth::decryptSecretIfNeeded(isset($row['totp_secret']) ? (string)$row['totp_secret'] : null);
+            if ($curCode === '' || $existingSecret === null || $existingSecret === '' || !Totp::verifyCode($existingSecret, $curCode, 1)) {
+                Http::json(400, ['ok' => false, 'error' => 'Valid current 6-digit authenticator code is required to reset two-factor authentication.']);
+            }
         }
         $secret = Totp::generateSecret(20);
         $stored = Auth::encryptSecretIfPossible($secret);
@@ -367,6 +394,9 @@ try {
         }
         $upd = $pdo->prepare('UPDATE users SET password_hash = :hash WHERE id = :id');
         $upd->execute([':hash' => Auth::hashPassword($newPw), ':id' => (int)$user['id']]);
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_regenerate_id(true);
+        }
 
         if (!empty($body['revokeOtherTokens'])) {
             $ctx = Auth::context($pdo);
@@ -399,6 +429,31 @@ try {
         $dup->execute([':email' => $newEmail, ':id' => (int)$user['id']]);
         if ($dup->fetch()) {
             Http::json(409, ['ok' => false, 'error' => 'That email address is already registered to another account.']);
+        }
+        $requireVerify = Auth::shouldRequireEmailConfirmation($pdo) && (($user['role'] ?? 'user') !== 'owner');
+        if ($requireVerify) {
+            $upd = $pdo->prepare('UPDATE users SET email = :email, email_verified_at = NULL WHERE id = :id');
+            $upd->execute([':email' => $newEmail, ':id' => (int)$user['id']]);
+            $branding = SettingsRepo::getPublicBranding($pdo);
+            $siteName = (string)($branding['siteName'] ?: 'Ultimate Bingo Party');
+            $domain = preg_replace('/^https?:\/\//i', '', rtrim((string)($branding['primaryDomain'] ?: 'ultimatebingo.party'), '/')) ?? 'ultimatebingo.party';
+            $rawToken = Auth::createEmailVerificationToken($pdo, (int)$user['id']);
+            $verifyUrl = 'https://' . $domain . '/studio/?verifyEmailToken=' . rawurlencode($rawToken);
+            $safeName = htmlspecialchars((string)($user['username'] ?? ''), ENT_QUOTES, 'UTF-8');
+            $safeSite = htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8');
+            $safeUrl = htmlspecialchars($verifyUrl, ENT_QUOTES, 'UTF-8');
+            try {
+                Mailer::send(
+                    $pdo,
+                    $newEmail,
+                    "Confirm your new email — {$siteName}",
+                    "<p>Hi {$safeName},</p><p>Please confirm your new email address for your {$safeSite} account:</p><p><a href=\"{$safeUrl}\">Confirm Email Address</a></p><p>This link expires in 24 hours.</p>",
+                    "Hi " . ($user['username'] ?? '') . ",\n\nConfirm your new {$siteName} email address:\n{$verifyUrl}\n\nThis link expires in 24 hours."
+                );
+            } catch (\Throwable $e) {
+                error_log('[bingo-studio mail] change-email verify send failed: ' . $e->getMessage());
+            }
+            Http::json(200, ['ok' => true, 'email' => $newEmail, 'requiresEmailVerification' => true]);
         }
         $upd = $pdo->prepare('UPDATE users SET email = :email WHERE id = :id');
         $upd->execute([':email' => $newEmail, ':id' => (int)$user['id']]);
@@ -828,6 +883,9 @@ try {
         }
         if (($event['type'] ?? '') === 'checkout.session.completed') {
             $obj = $event['data']['object'] ?? [];
+            if (is_array($obj) && (($obj['payment_status'] ?? '') !== 'paid')) {
+                Http::json(200, ['ok' => true, 'pendingPayment' => true]);
+            }
             $meta = is_array($obj['metadata'] ?? null) ? $obj['metadata'] : [];
             if ((string)($meta['order_type'] ?? '') === 'pro_store') {
                 if (class_exists('\\BingoStudioPro\\ProStoreRepo')) {
@@ -918,11 +976,14 @@ try {
         if (!Mailer::isConfigured($pdo)) {
             Http::json(400, ['ok' => false, 'error' => 'Configure the Email Gateway in Settings before sending password resets.']);
         }
-        $sel = $pdo->prepare('SELECT id, email, username FROM users WHERE id = :id LIMIT 1');
+        $sel = $pdo->prepare('SELECT id, email, username, role FROM users WHERE id = :id LIMIT 1');
         $sel->execute([':id' => $targetId]);
         $target = $sel->fetch();
         if (!is_array($target)) {
             Http::json(404, ['ok' => false, 'error' => 'User not found.']);
+        }
+        if ((string)$target['role'] === 'owner' && (string)($admin['role'] ?? '') !== 'owner') {
+            Http::json(403, ['ok' => false, 'error' => 'Only an owner can send a password reset for an owner account.']);
         }
         $rawToken = Auth::createPasswordResetToken($pdo, $targetId);
         $branding = SettingsRepo::getPublicBranding($pdo);

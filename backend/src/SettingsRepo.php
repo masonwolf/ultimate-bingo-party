@@ -98,7 +98,6 @@ final class SettingsRepo
         'image/vnd.microsoft.icon' => 'ico',
         'image/png' => 'png',
         'image/webp' => 'webp',
-        'image/svg+xml' => 'svg',
     ];
 
     /**
@@ -566,6 +565,24 @@ final class SettingsRepo
         return self::getAdminSettings($pdo);
     }
 
+    private static function ensureBrandingHtaccess(string $dir): void
+    {
+        $hta = $dir . DIRECTORY_SEPARATOR . '.htaccess';
+        if (!is_file($hta)) {
+            $rules = implode("\n", [
+                'Options -Indexes -ExecCGI',
+                '<IfModule mod_php.c>',
+                '  php_flag engine off',
+                '</IfModule>',
+                '<FilesMatch "\.(?i:php|phtml|phar|cgi|pl|py|sh|exe|html|htm|svg|js)$">',
+                '  Require all denied',
+                '</FilesMatch>',
+                '',
+            ]);
+            @file_put_contents($hta, $rules);
+        }
+    }
+
     /**
      * Uploads and validates a branding logo (PNG/JPG/WEBP <= 2 MB).
      *
@@ -593,20 +610,7 @@ final class SettingsRepo
         if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
             Http::json(500, ['ok' => false, 'error' => 'Could not create assets/branding directory.']);
         }
-        $hta = $dir . DIRECTORY_SEPARATOR . '.htaccess';
-        if (!is_file($hta)) {
-            $rules = implode("\n", [
-                'Options -Indexes -ExecCGI',
-                '<IfModule mod_php.c>',
-                '  php_flag engine off',
-                '</IfModule>',
-                '<FilesMatch "\.(?i:php|phtml|phar|cgi|pl|py|sh|exe|html|htm|svg)$">',
-                '  Require all denied',
-                '</FilesMatch>',
-                '',
-            ]);
-            @file_put_contents($hta, $rules);
-        }
+        self::ensureBrandingHtaccess($dir);
 
         // Remove older site-logo.* variants so only one logo file exists
         foreach (['png', 'jpg', 'webp'] as $oldExt) {
@@ -631,7 +635,7 @@ final class SettingsRepo
     }
 
     /**
-     * Uploads and validates a site favicon (ICO/PNG/WEBP/SVG <= 512 KB).
+     * Uploads and validates a site favicon (ICO/PNG/WEBP <= 512 KB).
      *
      * @param array<string, mixed> $file
      * @return array{ok: true, faviconUrl: string}
@@ -653,17 +657,15 @@ final class SettingsRepo
         if ($ext === '' && $origExt === 'ico' && $mime === 'application/octet-stream') {
             $ext = 'ico';
         }
-        if ($ext === '' && $origExt === 'svg' && ($mime === 'text/plain' || $mime === 'text/xml')) {
-            $ext = 'svg';
-        }
         if ($ext === '') {
-            Http::json(400, ['ok' => false, 'error' => 'Only ICO, PNG, WEBP, and SVG favicons are supported.']);
+            Http::json(400, ['ok' => false, 'error' => 'Only ICO, PNG, and WEBP favicons are supported.']);
         }
 
         $dir = CuratedMedia::webRoot() . DIRECTORY_SEPARATOR . 'assets' . DIRECTORY_SEPARATOR . 'branding';
         if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
             Http::json(500, ['ok' => false, 'error' => 'Could not create assets/branding directory.']);
         }
+        self::ensureBrandingHtaccess($dir);
 
         // Remove older favicon.* variants so only one favicon file exists
         foreach (['ico', 'png', 'webp', 'svg'] as $oldExt) {

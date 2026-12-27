@@ -50,13 +50,17 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         ensureCoilConfigured(applicationContext)
 
-        val store = TokenStore(applicationContext)
-        val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            runCatching { store.saveLastCrash(throwable.stackTraceToString()) }
-            prevHandler?.uncaughtException(thread, throwable)
+        val initialCrash = if (BuildConfig.DEBUG) {
+            val store = TokenStore(applicationContext)
+            val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
+            Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+                runCatching { store.saveLastCrash(throwable.stackTraceToString()) }
+                prevHandler?.uncaughtException(thread, throwable)
+            }
+            store.consumeLastCrash()
+        } else {
+            null
         }
-        val initialCrash = store.consumeLastCrash()
 
         if (savedInstanceState == null) {
             val (matched, libId) = extractCallerDeepLinkLibraryId(intent)
@@ -70,25 +74,27 @@ class MainActivity : AppCompatActivity() {
                 val ui by vm.ui.collectAsState()
                 val cast by vm.castState.collectAsState()
                 val ctx = LocalContext.current
-                var crashTrace by remember { mutableStateOf(initialCrash) }
+                if (BuildConfig.DEBUG) {
+                    var crashTrace by remember { mutableStateOf(initialCrash) }
 
-                crashTrace?.let { trace ->
-                    AlertDialog(
-                        onDismissRequest = { crashTrace = null },
-                        title = { Text("Previous Crash Log") },
-                        text = { Text(trace.take(900), fontSize = 11.sp) },
-                        confirmButton = {
-                            TextButton(onClick = {
-                                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                cm?.setPrimaryClip(ClipData.newPlainText("Bingo Crash Log", trace))
-                                Toast.makeText(ctx, "Copied crash log!", Toast.LENGTH_SHORT).show()
-                                crashTrace = null
-                            }) { Text("Copy") }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { crashTrace = null }) { Text("Dismiss") }
-                        }
-                    )
+                    crashTrace?.let { trace ->
+                        AlertDialog(
+                            onDismissRequest = { crashTrace = null },
+                            title = { Text("Previous Crash Log") },
+                            text = { Text(trace.take(900), fontSize = 11.sp) },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    cm?.setPrimaryClip(ClipData.newPlainText("Bingo Crash Log", trace))
+                                    Toast.makeText(ctx, "Copied crash log!", Toast.LENGTH_SHORT).show()
+                                    crashTrace = null
+                                }) { Text("Copy") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { crashTrace = null }) { Text("Dismiss") }
+                            }
+                        )
+                    }
                 }
 
                 // Keep screen awake automatically while on the Live Caller screen
@@ -144,11 +150,7 @@ class MainActivity : AppCompatActivity() {
                         onSignOut = vm::signOut,
                         onOpenStudio = {
                             vm.openStudioInBrowser(libraryId = null) { url ->
-                                runCatching {
-                                    ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                                }.onFailure {
-                                    Toast.makeText(ctx, "No browser app found to open Studio.", Toast.LENGTH_SHORT).show()
-                                }
+                                openTrustedStudioUrl(ctx, url)
                             }
                         }
                     )
@@ -204,11 +206,7 @@ class MainActivity : AppCompatActivity() {
                         onStartNewSessionEndingOther = vm::startNewSessionEndingOther,
                         onOpenStudio = {
                             vm.openStudioInBrowser(libraryId = ui.selectedLibrary?.id) { url ->
-                                runCatching {
-                                    ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                                }.onFailure {
-                                    Toast.makeText(ctx, "No browser app found to open Studio.", Toast.LENGTH_SHORT).show()
-                                }
+                                openTrustedStudioUrl(ctx, url)
                             }
                         }
                     )
@@ -226,9 +224,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun openTrustedStudioUrl(ctx: Context, rawUrl: String) {
+        val parsed = runCatching { Uri.parse(rawUrl) }.getOrNull()
+        val safeUri = if (parsed != null &&
+            parsed.scheme.equals("https", ignoreCase = true) &&
+            parsed.host.equals("ultimatebingo.party", ignoreCase = true)
+        ) {
+            parsed
+        } else {
+            Uri.parse("https://ultimatebingo.party/studio/")
+        }
+        runCatching {
+            ctx.startActivity(Intent(Intent.ACTION_VIEW, safeUri))
+        }.onFailure {
+            Toast.makeText(ctx, "No browser app found to open Studio.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun extractCallerDeepLinkLibraryId(intent: Intent?): Pair<Boolean, Int?> {
         if (intent?.action != Intent.ACTION_VIEW) return false to null
         val uri = intent.data ?: return false to null
+        if (!uri.scheme.equals("https", ignoreCase = true)) return false to null
         if (!uri.host.equals("ultimatebingo.party", ignoreCase = true)) return false to null
         val path = uri.path ?: return false to null
         val isCallerPath = path == "/caller" || path.startsWith("/caller/")

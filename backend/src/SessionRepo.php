@@ -123,7 +123,13 @@ final class SessionRepo
         $hta = $dir . DIRECTORY_SEPARATOR . '.htaccess';
         if (is_dir($dir) && !is_file($hta)) {
             $rules = implode("\n", [
-                'Options -Indexes',
+                'Options -Indexes -ExecCGI',
+                '<IfModule mod_php.c>',
+                '  php_flag engine off',
+                '</IfModule>',
+                '<FilesMatch "\.(php|phtml|phar|html|htm|svg|js)$">',
+                '  Require all denied',
+                '</FilesMatch>',
                 '<IfModule mod_headers.c>',
                 '  Header set Cache-Control "no-store, no-cache, must-revalidate"',
                 '  Header set Access-Control-Allow-Origin "*"',

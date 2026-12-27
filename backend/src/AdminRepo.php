@@ -397,6 +397,9 @@ final class AdminRepo
         }
 
         if (isset($body['resetPassword']) && is_string($body['resetPassword']) && $body['resetPassword'] !== '') {
+            if ((string)$target['role'] === 'owner' && (string)($actor['role'] ?? '') !== 'owner') {
+                Http::json(403, ['ok' => false, 'error' => 'Only an owner can reset an owner account password.']);
+            }
             $newPw = $body['resetPassword'];
             if (strlen($newPw) < 8 || strlen($newPw) > 128) {
                 Http::json(400, ['ok' => false, 'error' => 'Temporary password must be at least 8 characters.']);

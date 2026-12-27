@@ -1,6 +1,7 @@
 package party.ultimatebingo.caller.ui.screens
 
 import android.content.Context
+import android.content.res.Configuration
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -63,6 +65,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -79,6 +82,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
@@ -90,6 +94,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -2349,14 +2354,15 @@ private fun PlayAlongPlayerView(
 
     var showCastDisconnectConfirm by remember { mutableStateOf(false) }
     var showEndRoundConfirm by remember { mutableStateOf(false) }
-    var showExitSeatConfirm by remember { mutableStateOf(false) }
     val webViewHolder = remember {
         object {
             var view: android.webkit.WebView? = null
         }
     }
+    val latestUi by rememberUpdatedState(ui)
     val latestGamePaused by rememberUpdatedState(ui.gamePaused)
     val latestHostWonSeeds by rememberUpdatedState(ui.hostWonSeeds)
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     LaunchedEffect(ui.gamePaused) {
         webViewHolder.view?.evaluateJavascript(
@@ -2384,318 +2390,545 @@ private fun PlayAlongPlayerView(
         }
     }
 
-    // Intercept system Back button so host cannot accidentally leave mid-round
+    // Intercept system Back button to return cleanly to Host Controls without losing cards
     BackHandler(enabled = true) {
-        if (ui.postBingoWinner == null && cast.connected) {
-            showCastDisconnectConfirm = true
+        if (ui.postBingoWinner == null) {
+            onExitPlayAlongToPanel()
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(pBg)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-    ) {
-        // ==================== MINIMAL TOP HEADER (ONLY CAST BUTTON) ====================
+    // Movable WebView content so rotating between portrait and landscape keeps the live card state
+    val webViewContent = remember {
+        movableContentOf {
+            val curUi = latestUi
+            val activeCode = curUi.activeSession?.code
+            val activeToken = curUi.hostPlayerToken
+            if (activeCode == null || activeToken == null || curUi.hostSeeds.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(pBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(24.dp)
+                    ) {
+                        CircularProgressIndicator(color = Color(0xFF60A5FA))
+                        Text(
+                            "Dealing your bingo card…",
+                            color = Color(0xFF94A3B8),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            } else {
+                val playBase = party.ultimatebingo.caller.BuildConfig.PLAY_BASE_URL.trimEnd('/')
+                val allowedPlayHost = remember(playBase) { android.net.Uri.parse(playBase).host.orEmpty() }
+                val encodedCode = android.net.Uri.encode(activeCode)
+                val encodedToken = android.net.Uri.encode(activeToken)
+                val encodedName = android.net.Uri.encode(curUi.hostPlayerName.trim().ifBlank { "Host" })
+                val encodedSeeds = android.net.Uri.encode(curUi.hostSeeds.joinToString(","))
+                val embeddedUrl = "$playBase/?code=$encodedCode&embedded=1&hostName=$encodedName&hostSeeds=$encodedSeeds#hostToken=$encodedToken"
+
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        android.webkit.WebView(ctx).apply {
+                            layoutParams = android.view.ViewGroup.LayoutParams(
+                                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                            isFocusable = true
+                            isFocusableInTouchMode = true
+                            setBackgroundColor(0xFF0B1020.toInt())
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.useWideViewPort = true
+                            settings.loadWithOverviewMode = true
+                            settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
+                            settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                            settings.allowFileAccess = false
+                            settings.allowContentAccess = false
+                            settings.safeBrowsingEnabled = true
+                            @Suppress("DEPRECATION")
+                            settings.allowFileAccessFromFileURLs = false
+                            @Suppress("DEPRECATION")
+                            settings.allowUniversalAccessFromFileURLs = false
+                            webViewClient = object : android.webkit.WebViewClient() {
+                                override fun shouldOverrideUrlLoading(
+                                    view: android.webkit.WebView?,
+                                    request: android.webkit.WebResourceRequest?
+                                ): Boolean {
+                                    val reqUrl = request?.url ?: return true
+                                    return !(reqUrl.scheme.equals("https", ignoreCase = true) &&
+                                        reqUrl.host.equals(allowedPlayHost, ignoreCase = true))
+                                }
+
+                                override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
+                                    super.onPageFinished(view, url)
+                                    val loaded = url?.let { android.net.Uri.parse(it) }
+                                    if (loaded != null &&
+                                        loaded.scheme.equals("https", ignoreCase = true) &&
+                                        loaded.host.equals(allowedPlayHost, ignoreCase = true)
+                                    ) {
+                                        view?.evaluateJavascript(
+                                            "window.__setHostPaused && window.__setHostPaused($latestGamePaused);",
+                                            null
+                                        )
+                                        if (latestHostWonSeeds.isNotEmpty()) {
+                                            val csv = latestHostWonSeeds.joinToString(",")
+                                            view?.evaluateJavascript(
+                                                "window.__syncHostWonSeeds && window.__syncHostWonSeeds([$csv]);",
+                                                null
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            webChromeClient = android.webkit.WebChromeClient()
+                            webViewHolder.view = this
+                        }
+                    },
+                    update = { wv ->
+                        webViewHolder.view = wv
+                        if ((wv.tag as? String) != embeddedUrl) {
+                            wv.tag = embeddedUrl
+                            wv.loadUrl(embeddedUrl)
+                        }
+                    },
+                    onRelease = { wv ->
+                        if (webViewHolder.view === wv) {
+                            webViewHolder.view = null
+                        }
+                        wv.stopLoading()
+                        wv.destroy()
+                    }
+                )
+            }
+        }
+    }
+
+    if (isLandscape) {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .background(pSurface)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .fillMaxSize()
+                .background(pBg)
+                .statusBarsPadding()
+                .navigationBarsPadding()
         ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            // ==================== LANDSCAPE LEFT-HAND ICON RAIL ====================
+            Column(
+                modifier = Modifier
+                    .width(60.dp)
+                    .fillMaxHeight()
+                    .background(pSurface)
+                    .padding(vertical = 8.dp, horizontal = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                // 1. Compact Room Code pill
                 ui.activeSession?.code?.let { code ->
                     Box(
                         modifier = Modifier
+                            .fillMaxWidth()
                             .clip(RoundedCornerShape(999.dp))
                             .background(Color(0x333B82F6))
                             .border(1.dp, Color(0x8C60A5FA), RoundedCornerShape(999.dp))
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .padding(horizontal = 3.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = code,
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp,
+                            fontSize = 10.5.sp,
                             fontWeight = FontWeight.Black,
-                            letterSpacing = 1.sp,
-                            color = Color(0xFF93C5FD)
+                            color = Color(0xFF93C5FD),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-                Text(
-                    text = libName,
-                    color = Color(0xFFF8FAFC),
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
 
-            // Right action: Intercepted Cast Button (only shown when casting to Chromecast)
-            if (cast.connected) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(Color(0x283B82F6))
-                        .border(
-                            width = 1.dp,
-                            color = Color(0x7060A5FA),
-                            shape = CircleShape
-                        )
-                        .clickable { showCastDisconnectConfirm = true },
-                    contentAlignment = Alignment.Center
-                ) {
-                    CastConnectedIcon(connected = true)
+                // 2. Persistent Cast button
+                if (cast.connected) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x283B82F6))
+                            .border(
+                                width = 1.dp,
+                                color = Color(0x7060A5FA),
+                                shape = CircleShape
+                            )
+                            .clickable { showCastDisconnectConfirm = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CastConnectedIcon(connected = true)
+                    }
+                } else {
+                    NativeCastButton(modifier = Modifier.size(42.dp))
                 }
-            }
-        }
-        HorizontalDivider(color = pBorder, thickness = 1.dp)
 
-        // ==================== COMPACT HOST CONTROLS BAR ====================
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color(0xFF0F172A))
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+                Spacer(Modifier.weight(1f))
+
+                // 4. Play / Pause icon button
                 Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(999.dp))
+                        .size(44.dp)
+                        .clip(CircleShape)
                         .background(if (ui.gamePaused) Color(0xFF065F46) else Color(0x33F59E0B))
                         .border(
                             1.dp,
                             if (ui.gamePaused) Color(0xFF34D399) else Color(0x99F59E0B),
-                            RoundedCornerShape(999.dp)
+                            CircleShape
                         )
-                        .clickable { onToggleHostPause() }
-                        .padding(vertical = 8.dp),
+                        .clickable { onToggleHostPause() },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = if (ui.gamePaused) "▶ Resume" else "⏸ Pause",
-                        color = if (ui.gamePaused) Color(0xFFA7F3D0) else Color(0xFFFDE68A),
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
+                    val iconTint = if (ui.gamePaused) Color(0xFFA7F3D0) else Color(0xFFFDE68A)
+                    Canvas(modifier = Modifier.size(20.dp)) {
+                        if (ui.gamePaused) {
+                            val playPath = Path().apply {
+                                moveTo(size.width * 0.26f, size.height * 0.16f)
+                                lineTo(size.width * 0.84f, size.height * 0.50f)
+                                lineTo(size.width * 0.26f, size.height * 0.84f)
+                                close()
+                            }
+                            drawPath(path = playPath, color = iconTint)
+                        } else {
+                            val barW = size.width * 0.22f
+                            val barH = size.height * 0.66f
+                            val top = (size.height - barH) / 2f
+                            val r = CornerRadius(barW * 0.45f, barW * 0.45f)
+                            drawRoundRect(
+                                color = iconTint,
+                                topLeft = Offset(size.width * 0.20f, top),
+                                size = Size(barW, barH),
+                                cornerRadius = r
+                            )
+                            drawRoundRect(
+                                color = iconTint,
+                                topLeft = Offset(size.width * 0.58f, top),
+                                size = Size(barW, barH),
+                                cornerRadius = r
+                            )
+                        }
+                    }
                 }
+
+                // 5. Dismiss Pause Overlay icon button (Eye)
+                if (ui.gamePaused && ui.pauseOverlayVisible) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x26F59E0B))
+                            .border(1.dp, Color(0x99FBBF24), CircleShape)
+                            .clickable { onDismissPauseOverlay() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val eyeTint = Color(0xFFFDE68A)
+                        Canvas(modifier = Modifier.size(22.dp)) {
+                            val eyePath = Path().apply {
+                                moveTo(size.width * 0.08f, size.height * 0.50f)
+                                cubicTo(
+                                    size.width * 0.28f, size.height * 0.16f,
+                                    size.width * 0.72f, size.height * 0.16f,
+                                    size.width * 0.92f, size.height * 0.50f
+                                )
+                                cubicTo(
+                                    size.width * 0.72f, size.height * 0.84f,
+                                    size.width * 0.28f, size.height * 0.84f,
+                                    size.width * 0.08f, size.height * 0.50f
+                                )
+                                close()
+                            }
+                            drawPath(
+                                path = eyePath,
+                                color = eyeTint,
+                                style = Stroke(width = size.width * 0.09f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            )
+                            drawCircle(
+                                color = eyeTint,
+                                radius = size.width * 0.14f,
+                                center = Offset(size.width * 0.50f, size.height * 0.50f)
+                            )
+                        }
+                    }
+                }
+
+                // 6. End Round icon button (red stop square)
                 Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Color(0x26D97706))
-                        .border(1.dp, Color(0x99F59E0B), RoundedCornerShape(999.dp))
-                        .clickable { showEndRoundConfirm = true }
-                        .padding(vertical = 8.dp),
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x33EF4444))
+                        .border(1.dp, Color(0xCCEF4444), CircleShape)
+                        .clickable { showEndRoundConfirm = true },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "End Round",
-                        color = Color(0xFFFDE68A),
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
+                    Canvas(modifier = Modifier.size(18.dp)) {
+                        val sq = size.width * 0.68f
+                        val off = (size.width - sq) / 2f
+                        drawRoundRect(
+                            color = Color(0xFFF87171),
+                            topLeft = Offset(off, off),
+                            size = Size(sq, sq),
+                            cornerRadius = CornerRadius(size.width * 0.14f, size.width * 0.14f)
+                        )
+                    }
                 }
+
+                // 7. Exit icon button (open doorway)
                 Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(999.dp))
+                        .size(44.dp)
+                        .clip(CircleShape)
                         .background(Color(0x2694A3B8))
-                        .border(1.dp, Color(0x6694A3B8), RoundedCornerShape(999.dp))
-                        .clickable { showExitSeatConfirm = true }
-                        .padding(vertical = 8.dp),
+                        .border(1.dp, Color(0x6694A3B8), CircleShape)
+                        .clickable { onExitPlayAlongToPanel() },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "Exit",
-                        color = Color(0xFFE2E8F0),
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
+                    val doorTint = Color(0xFFE2E8F0)
+                    Canvas(modifier = Modifier.size(20.dp)) {
+                        val strokeW = size.width * 0.095f
+                        // Door frame (top, left, bottom)
+                        val frameLeft = size.width * 0.16f
+                        val frameRight = size.width * 0.68f
+                        val frameTop = size.height * 0.12f
+                        val frameBottom = size.height * 0.88f
+                        drawLine(doorTint, Offset(frameLeft, frameBottom), Offset(frameLeft, frameTop), strokeW, StrokeCap.Round)
+                        drawLine(doorTint, Offset(frameLeft, frameTop), Offset(frameRight, frameTop), strokeW, StrokeCap.Round)
+                        drawLine(doorTint, Offset(frameLeft, frameBottom), Offset(frameRight, frameBottom), strokeW, StrokeCap.Round)
+                        // Open angled door panel
+                        val doorPath = Path().apply {
+                            moveTo(frameLeft, frameTop)
+                            lineTo(size.width * 0.50f, size.height * 0.22f)
+                            lineTo(size.width * 0.50f, size.height * 0.78f)
+                            lineTo(frameLeft, frameBottom)
+                            close()
+                        }
+                        drawPath(doorPath, doorTint.copy(alpha = 0.28f))
+                        drawPath(doorPath, doorTint, style = Stroke(width = strokeW * 0.85f, join = StrokeJoin.Round))
+                        // Exit arrow pointing right out of doorway
+                        val arrowY = size.height * 0.50f
+                        drawLine(doorTint, Offset(size.width * 0.54f, arrowY), Offset(size.width * 0.90f, arrowY), strokeW, StrokeCap.Round)
+                        drawLine(doorTint, Offset(size.width * 0.74f, size.height * 0.34f), Offset(size.width * 0.90f, arrowY), strokeW, StrokeCap.Round)
+                        drawLine(doorTint, Offset(size.width * 0.74f, size.height * 0.66f), Offset(size.width * 0.90f, arrowY), strokeW, StrokeCap.Round)
+                    }
                 }
             }
 
-            if (ui.gamePaused && ui.pauseOverlayVisible) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0x26F59E0B))
-                        .border(1.dp, Color(0x99FBBF24), RoundedCornerShape(10.dp))
-                        .clickable { onDismissPauseOverlay() }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "👁 Dismiss Pause Overlay (Show Board)",
-                        color = Color(0xFFFDE68A),
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            } else if (ui.gamePaused) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Color(0x1F94A3B8))
-                        .padding(horizontal = 12.dp, vertical = 5.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Paused · Board visible to players",
-                        color = Color(0xFFCBD5E1),
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(pBorder)
+            )
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+            ) {
+                webViewContent()
             }
         }
-        HorizontalDivider(color = pBorder, thickness = 1.dp)
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(pBg)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+            // ==================== MINIMAL TOP HEADER (WITH PERSISTENT CAST BUTTON) ====================
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(pSurface)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ui.activeSession?.code?.let { code ->
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0x333B82F6))
+                                .border(1.dp, Color(0x8C60A5FA), RoundedCornerShape(999.dp))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = code,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = 1.sp,
+                                color = Color(0xFF93C5FD)
+                            )
+                        }
+                    }
+                    Text(
+                        text = libName,
+                        color = Color(0xFFF8FAFC),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
 
-        // ==================== CENTER EMBEDDED PLAYER WEBVIEW STAGE ====================
-        val activeCode = ui.activeSession?.code
-        val activeToken = ui.hostPlayerToken
-        if (activeCode == null || activeToken == null || ui.hostSeeds.isEmpty()) {
+                // Right action: Persistent Cast Button (disconnect confirm when connected, picker when disconnected)
+                if (cast.connected) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x283B82F6))
+                            .border(
+                                width = 1.dp,
+                                color = Color(0x7060A5FA),
+                                shape = CircleShape
+                            )
+                            .clickable { showCastDisconnectConfirm = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CastConnectedIcon(connected = true)
+                    }
+                } else {
+                    NativeCastButton()
+                }
+            }
+            HorizontalDivider(color = pBorder, thickness = 1.dp)
+
+            // ==================== COMPACT HOST CONTROLS BAR ====================
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF0F172A))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (ui.gamePaused) Color(0xFF065F46) else Color(0x33F59E0B))
+                            .border(
+                                1.dp,
+                                if (ui.gamePaused) Color(0xFF34D399) else Color(0x99F59E0B),
+                                RoundedCornerShape(999.dp)
+                            )
+                            .clickable { onToggleHostPause() }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (ui.gamePaused) "▶ Resume" else "⏸ Pause",
+                            color = if (ui.gamePaused) Color(0xFFA7F3D0) else Color(0xFFFDE68A),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0x26D97706))
+                            .border(1.dp, Color(0x99F59E0B), RoundedCornerShape(999.dp))
+                            .clickable { showEndRoundConfirm = true }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (ui.roundWinners.isNotEmpty()) "\uD83C\uDFC6 End Round" else "End Round",
+                            color = Color(0xFFFDE68A),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0x2694A3B8))
+                            .border(1.dp, Color(0x6694A3B8), RoundedCornerShape(999.dp))
+                            .clickable { onExitPlayAlongToPanel() }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Exit",
+                            color = Color(0xFFE2E8F0),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+
+                if (ui.gamePaused && ui.pauseOverlayVisible) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0x26F59E0B))
+                            .border(1.dp, Color(0x99FBBF24), RoundedCornerShape(10.dp))
+                            .clickable { onDismissPauseOverlay() }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "👁 Dismiss Pause Overlay (Show Board)",
+                            color = Color(0xFFFDE68A),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                } else if (ui.gamePaused) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0x1F94A3B8))
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Paused · Board visible to players",
+                            color = Color(0xFFCBD5E1),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(color = pBorder, thickness = 1.dp)
+
+            // ==================== CENTER EMBEDDED PLAYER WEBVIEW STAGE ====================
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .background(pBg),
-                contentAlignment = Alignment.Center
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.padding(24.dp)
-                ) {
-                    CircularProgressIndicator(color = Color(0xFF60A5FA))
-                    Text(
-                        "Dealing your bingo card…",
-                        color = Color(0xFF94A3B8),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+                webViewContent()
             }
-        } else {
-            val playBase = party.ultimatebingo.caller.BuildConfig.PLAY_BASE_URL.trimEnd('/')
-            val encodedCode = android.net.Uri.encode(activeCode)
-            val encodedToken = android.net.Uri.encode(activeToken)
-            val encodedName = android.net.Uri.encode(ui.hostPlayerName.trim().ifBlank { "Host" })
-            val encodedSeeds = android.net.Uri.encode(ui.hostSeeds.joinToString(","))
-            val embeddedUrl = "$playBase/?code=$encodedCode&embedded=1&hostToken=$encodedToken&hostName=$encodedName&hostSeeds=$encodedSeeds"
-
-            AndroidView(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                factory = { ctx ->
-                    android.webkit.WebView(ctx).apply {
-                        layoutParams = android.view.ViewGroup.LayoutParams(
-                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                            android.view.ViewGroup.LayoutParams.MATCH_PARENT
-                        )
-                        isFocusable = true
-                        isFocusableInTouchMode = true
-                        setBackgroundColor(0xFF0B1020.toInt())
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.useWideViewPort = true
-                        settings.loadWithOverviewMode = true
-                        settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
-                        settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                        webViewClient = object : android.webkit.WebViewClient() {
-                            override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
-                                super.onPageFinished(view, url)
-                                view?.evaluateJavascript(
-                                    "window.__setHostPaused && window.__setHostPaused($latestGamePaused);",
-                                    null
-                                )
-                                if (latestHostWonSeeds.isNotEmpty()) {
-                                    val csv = latestHostWonSeeds.joinToString(",")
-                                    view?.evaluateJavascript(
-                                        "window.__syncHostWonSeeds && window.__syncHostWonSeeds([$csv]);",
-                                        null
-                                    )
-                                }
-                            }
-                        }
-                        webChromeClient = android.webkit.WebChromeClient()
-                        webViewHolder.view = this
-                    }
-                },
-                update = { wv ->
-                    webViewHolder.view = wv
-                    if ((wv.tag as? String) != embeddedUrl) {
-                        wv.tag = embeddedUrl
-                        wv.loadUrl(embeddedUrl)
-                    }
-                },
-                onRelease = { wv ->
-                    if (webViewHolder.view === wv) {
-                        webViewHolder.view = null
-                    }
-                    wv.stopLoading()
-                    wv.destroy()
-                }
-            )
         }
-    }
-
-    // ==================== EXIT PLAY-ALONG SEAT CONFIRMATION DIALOG ====================
-    if (showExitSeatConfirm) {
-        AlertDialog(
-            onDismissRequest = { showExitSeatConfirm = false },
-            containerColor = Color(0xFF131C33),
-            title = {
-                Text(
-                    "Exit Play-Along?",
-                    color = Color(0xFFF8FAFC),
-                    fontWeight = FontWeight.ExtraBold
-                )
-            },
-            text = {
-                Text(
-                    "You'll return to Host Controls and your name will leave the active player list. Timed draws will keep running, and any wins you already earned will still count on the Champion Trophy board.",
-                    color = Color(0xFFCBD5E1),
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showExitSeatConfirm = false
-                        onExitPlayAlongSeat()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
-                ) {
-                    Text("Exit to Controls", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showExitSeatConfirm = false }) {
-                    Text("Keep Playing", color = Color(0xFF93C5FD), fontWeight = FontWeight.SemiBold)
-                }
-            }
-        )
     }
 
     // ==================== END ROUND CONFIRMATION DIALOG (KEEPS CAST CONNECTED) ====================
@@ -2774,55 +3007,6 @@ private fun PlayAlongPlayerView(
                 }
             }
         )
-    }
-
-    // ==================== UNEXPECTED CAST DISCONNECT BLOCKING DIALOG ====================
-    if (ui.castDisconnectBanner != null && !cast.connected && ui.postBingoWinner == null) {
-        Dialog(
-            onDismissRequest = {},
-            properties = DialogProperties(
-                dismissOnBackPress = false,
-                dismissOnClickOutside = false
-            )
-        ) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF131C33)),
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.5.dp, BingoColors.Warn, RoundedCornerShape(18.dp))
-            ) {
-                Column(
-                    modifier = Modifier.padding(22.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Text(
-                        "Audience Screen Disconnected",
-                        color = Color(0xFFFDE68A),
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Black,
-                        textAlign = TextAlign.Center
-                    )
-                    Text(
-                        "Cast lost connection, so auto-draw is paused. Reconnect to your TV to keep playing, or return to the Control Panel.",
-                        color = Color(0xFFCBD5E1),
-                        fontSize = 13.5.sp,
-                        textAlign = TextAlign.Center,
-                        lineHeight = 19.sp
-                    )
-                    NativeCastButton()
-                    Button(
-                        onClick = onExitPlayAlongToPanel,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
-                    ) {
-                        Text("Return to Control Panel", fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
     }
 
     // ==================== BLOCKING POST-BINGO MODAL OVERLAY ====================

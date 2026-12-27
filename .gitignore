@@ -7,6 +7,8 @@ config.local.php
 .env.*
 env.json
 bingo-secrets/
+*recovery-codes*.txt
+*-2fa-recovery-codes*.txt
 backend/plugins/
 web/plugins/
 

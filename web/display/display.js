@@ -116,6 +116,13 @@
     }
   }
 
+  function safeCssImageUrl(rawUrl) {
+    const url = String(rawUrl || '').trim();
+    if (!url || /["'\\()\r\n]/.test(url)) return '';
+    if (!/^(https:\/\/|(\.\.\/)?assets\/curated\/|(\.\.\/)?assets\/branding\/)/i.test(url)) return '';
+    return url;
+  }
+
   // Read optional ?code=XXXX directly from the display URL (works even across devices/browsers)
   const urlGameCode = (function () {
     try {
@@ -1136,7 +1143,8 @@
         dom.stageLabel.style.color = '';
         dom.stageLabel.style.textShadow = '';
         dom.stageBackdrop.style.display = 'block';
-        dom.stageBackdrop.style.backgroundImage = 'url("' + current.imageDataUrl + '")';
+        const safeBg = safeCssImageUrl(current.imageDataUrl);
+        dom.stageBackdrop.style.backgroundImage = safeBg ? ('url("' + safeBg + '")') : 'none';
         dom.stageImageWrap.style.display = 'flex';
         dom.stageImage.onerror = function () {
           applyTextOnlyGradientStage();

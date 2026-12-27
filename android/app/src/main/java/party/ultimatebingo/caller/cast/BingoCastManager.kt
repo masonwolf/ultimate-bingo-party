@@ -198,7 +198,7 @@ class BingoCastManager(
         val fullNames = BingoPrng.resolveColumnFullNames(library.columns.fullNames)
         val colors = BingoPrng.resolveColumnColors(library.columns.colors)
         val playBase = BuildConfig.PLAY_BASE_URL.trimEnd('/')
-        val joinUrl = gameCode?.let { "$playBase/?code=$it" }
+        val joinUrl = gameCode?.let { "$playBase/?code=${android.net.Uri.encode(it)}" }
         val joinUrlShort = playBase.removePrefix("https://").removePrefix("http://")
 
         val payload = buildJsonObject {
@@ -310,7 +310,7 @@ class BingoCastManager(
             put("currentImageUrl", currentItem?.imageRef?.let { resolveAssetUrl(it) }.orEmpty())
             if (gameCode != null) {
                 put("gameCode", gameCode)
-                put("joinUrl", "$playBase/?code=$gameCode")
+                put("joinUrl", "$playBase/?code=${android.net.Uri.encode(gameCode)}")
                 put("joinUrlShort", playBase.removePrefix("https://").removePrefix("http://"))
             }
             if (showQrLobby != null) put("showQrLobby", showQrLobby)

@@ -217,6 +217,12 @@ final class Auth
         if (Crypto::hasEncryptionKey()) {
             return Crypto::encrypt($plain);
         }
+        if ((string)Config::get('app_env', 'production') === 'production') {
+            Http::json(500, [
+                'ok' => false,
+                'error' => 'Server encryption key (app_encryption_key) must be configured before enabling 2FA.',
+            ]);
+        }
         return $plain;
     }
 
@@ -367,6 +373,13 @@ final class Auth
         $user = self::requireUser($pdo, $requireCsrf);
         if (($user['role'] ?? 'user') !== 'owner') {
             Http::json(403, ['ok' => false, 'error' => 'Owner administrator access required.']);
+        }
+        if (empty($user['totpEnabled'])) {
+            Http::json(403, [
+                'ok' => false,
+                'requires2faSetup' => true,
+                'error' => 'Two-factor authentication setup is required for admin accounts.',
+            ]);
         }
         return $user;
     }

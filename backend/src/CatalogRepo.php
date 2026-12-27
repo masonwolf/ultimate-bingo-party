@@ -984,9 +984,10 @@ final class CatalogRepo
     }
 
     /**
-     * Safely extracts a zip into $destDir enforcing Zip-Slip and extension allowlists.
+     * Safely extracts a zip into $destDir enforcing Zip-Slip, extension allowlists,
+     * and actual cumulative bytes written across the entire extraction.
      */
-    private static function extractZipSafely(string $zipPath, string $destDir, bool $allowNestedZip = true): void
+    private static function extractZipSafely(string $zipPath, string $destDir, bool $allowNestedZip, int &$totalBytes): void
     {
         $zip = new ZipArchive();
         if ($zip->open($zipPath) !== true) {
@@ -996,7 +997,6 @@ final class CatalogRepo
             if ($zip->numFiles > self::MAX_ZIP_ENTRIES) {
                 Http::json(400, ['ok' => false, 'error' => 'Archive contains too many entries (max ' . self::MAX_ZIP_ENTRIES . ').']);
             }
-            $totalUncompressed = 0;
             $allowed = $allowNestedZip ? array_merge(self::ZIP_ALLOWED_EXT, ['zip']) : self::ZIP_ALLOWED_EXT;
 
             for ($i = 0; $i < $zip->numFiles; $i++) {
@@ -1019,10 +1019,6 @@ final class CatalogRepo
                 if (!in_array($ext, $allowed, true)) {
                     continue;
                 }
-                $totalUncompressed += (int)($stat['size'] ?? 0);
-                if ($totalUncompressed > self::MAX_ZIP_UNCOMPRESSED_BYTES) {
-                    Http::json(400, ['ok' => false, 'error' => 'Archive exceeds maximum uncompressed size limit.']);
-                }
 
                 $target = $destDir . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $name);
                 $parent = dirname($target);
@@ -1035,7 +1031,24 @@ final class CatalogRepo
                 }
                 $out = @fopen($target, 'wb');
                 if ($out !== false) {
-                    stream_copy_to_stream($stream, $out);
+                    while (!feof($stream)) {
+                        $chunk = fread($stream, 65536);
+                        if ($chunk === false) {
+                            break;
+                        }
+                        $len = strlen($chunk);
+                        if ($len === 0) {
+                            continue;
+                        }
+                        $totalBytes += $len;
+                        if ($totalBytes > self::MAX_ZIP_UNCOMPRESSED_BYTES) {
+                            fclose($out);
+                            fclose($stream);
+                            @unlink($target);
+                            Http::json(400, ['ok' => false, 'error' => 'Archive exceeds maximum uncompressed size limit.']);
+                        }
+                        fwrite($out, $chunk);
+                    }
                     fclose($out);
                 }
                 fclose($stream);
@@ -1114,17 +1127,14 @@ final class CatalogRepo
         }
 
         $mode = in_array($conflictMode, ['ask', 'overwrite', 'copy', 'skip'], true) ? $conflictMode : 'ask';
-        $base = CuratedMedia::curatedBaseDir();
-        if (!is_dir($base)) {
-            @mkdir($base, 0755, true);
-        }
-        $stagingDir = $base . DIRECTORY_SEPARATOR . '.tmp_' . bin2hex(random_bytes(8));
-        if (!@mkdir($stagingDir, 0755, true)) {
+        $stagingDir = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'bingo_pack_import_' . bin2hex(random_bytes(8));
+        if (!@mkdir($stagingDir, 0700, true)) {
             Http::json(500, ['ok' => false, 'error' => 'Could not create staging directory.']);
         }
 
         try {
-            self::extractZipSafely($tmpName, $stagingDir, true);
+            $totalBytes = 0;
+            self::extractZipSafely($tmpName, $stagingDir, true, $totalBytes);
 
             // Expand any nested .zip archives into their own subdirectories
             $it = new \RecursiveIteratorIterator(
@@ -1134,12 +1144,15 @@ final class CatalogRepo
             foreach ($it as $f) {
                 if ($f->isFile() && strtolower($f->getExtension()) === 'zip') {
                     $nestedZips[] = $f->getPathname();
+                    if (count($nestedZips) > 50) {
+                        Http::json(400, ['ok' => false, 'error' => 'Archive contains too many nested .zip files (max 50).']);
+                    }
                 }
             }
             foreach ($nestedZips as $nz) {
                 $sub = $stagingDir . DIRECTORY_SEPARATOR . 'nested_' . bin2hex(random_bytes(4));
-                @mkdir($sub, 0755, true);
-                self::extractZipSafely($nz, $sub, false);
+                @mkdir($sub, 0700, true);
+                self::extractZipSafely($nz, $sub, false, $totalBytes);
                 @unlink($nz);
             }
 
@@ -1251,6 +1264,8 @@ final class CatalogRepo
                 $srcImgDir = $pd . DIRECTORY_SEPARATOR . 'images';
                 $movedFiles = [];
                 if (is_dir($srcImgDir)) {
+                    $finfo = new \finfo(FILEINFO_MIME_TYPE);
+                    $allowedImgMimes = ['image/png', 'image/jpeg', 'image/webp'];
                     foreach (@scandir($srcImgDir) ?: [] as $fn) {
                         if ($fn === '.' || $fn === '..') {
                             continue;
@@ -1261,6 +1276,10 @@ final class CatalogRepo
                         }
                         $srcFile = $srcImgDir . DIRECTORY_SEPARATOR . $fn;
                         if (!is_file($srcFile)) {
+                            continue;
+                        }
+                        $detectedMime = (string)$finfo->file($srcFile);
+                        if (!in_array($detectedMime, $allowedImgMimes, true)) {
                             continue;
                         }
                         $safeFn = preg_replace('/[^a-zA-Z0-9._-]+/', '-', $fn) ?? $fn;
