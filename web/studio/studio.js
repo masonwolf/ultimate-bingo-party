@@ -4144,7 +4144,11 @@
   $('btnDeleteLib').addEventListener('click', async () => {
     const lib = getActiveLib();
     if (!lib) return;
-    if (!window.confirm('Permanently delete "' + lib.name + '" and its registered paper seeds?')) return;
+    const paperCount = Array.isArray(lib.paperSeeds) ? lib.paperSeeds.length : 0;
+    const delMsg = paperCount > 0
+      ? ('Permanently delete "' + lib.name + '" and its ' + paperCount + ' registered paper card' + (paperCount === 1 ? '' : 's') + '?')
+      : ('Permanently delete "' + lib.name + '"?');
+    if (!window.confirm(delMsg)) return;
     try {
       await Api.request('/libraries/delete', { method: 'POST', body: { libraryId: lib.id } });
       state.libraries = state.libraries.filter((l) => l.id !== lib.id);
