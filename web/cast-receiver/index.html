@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ultimate Bingo Party — Cast TV Display</title>
   <link rel="icon" type="image/svg+xml" href="../favicon.svg?v=1" />
-  <link rel="stylesheet" href="receiver.css?v=17" />
-  <script src="../shared/branding.js?v=3"></script>
+  <link rel="stylesheet" href="receiver.css?v=18" />
+  <script src="../shared/branding.js?v=4"></script>
 </head>
 <body class="theme-dark">
   <!-- Shrinking Right-to-Left Auto-Draw Timer Bar -->
@@ -16,7 +16,7 @@
   <!-- Standby Splash (shown on boot before sender connects or on STANDBY message) -->
   <div id="standbyScreen" class="standby-screen">
     <div class="standby-card">
-      <div class="standby-emblem" data-brand-emblem>B</div>
+      <div class="standby-emblem is-brand-pending" data-brand-emblem></div>
       <h1 id="standbyTitle" class="standby-title">Ultimate Bingo Party</h1>
       <p id="standbySub" class="standby-sub">Connected to TV · Waiting for the caller to start a game…</p>
       <div id="standbyStatusPill" class="standby-pill">Ready for Next Game</div>
@@ -42,7 +42,7 @@
       <section id="stageBox" class="stage-box" aria-label="Current Drawn Item">
         <div id="stageWaiting" class="stage-waiting">
           <div id="stageWaitingDefault" class="stage-waiting-default">
-            <div class="waiting-emblem" data-brand-emblem>B</div>
+            <div class="waiting-emblem is-brand-pending" data-brand-emblem></div>
             <h2>Ready to Play</h2>
             <p>Waiting for the caller to draw the first item…</p>
           </div>

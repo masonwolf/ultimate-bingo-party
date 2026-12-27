@@ -1210,6 +1210,7 @@ fun LiveCallerScreen(
                     colors = CardDefaults.cardColors(containerColor = BingoColors.Card),
                     shape = RoundedCornerShape(14.dp)
                 ) {
+                    var showJoinedPlayers by remember { mutableStateOf(true) }
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1219,47 +1220,57 @@ fun LiveCallerScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                "Joined Players (${ui.lobbyPlayers.size})",
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 15.5.sp
-                            )
-                            Text(
-                                "Round ${ui.roundNumber}",
-                                fontSize = 12.sp,
-                                color = BingoColors.Muted,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        if (ui.lobbyPlayers.isEmpty()) {
-                            Text(
-                                "No players joined yet. Share the QR code or game code ${ui.activeSession.code}.",
-                                fontSize = 12.5.sp,
-                                color = BingoColors.Muted
-                            )
-                        } else {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            Column {
+                                Text(
+                                    "Joined Players (${ui.lobbyPlayers.size})",
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 15.5.sp
+                                )
+                                Text(
+                                    "Round ${ui.roundNumber}",
+                                    fontSize = 12.sp,
+                                    color = BingoColors.Muted,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { showJoinedPlayers = !showJoinedPlayers },
+                                shape = RoundedCornerShape(8.dp)
                             ) {
-                                ui.lobbyPlayers.forEachIndexed { idx, pl ->
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .background(if (pl.isHost) Color(0xFF1E3A8A) else BingoColors.Elevated)
-                                            .border(
-                                                1.dp,
-                                                if (pl.isHost) Color(0xFF60A5FA) else BingoColors.Border,
-                                                RoundedCornerShape(999.dp)
+                                Text(if (showJoinedPlayers) "Hide" else "Show")
+                            }
+                        }
+                        if (showJoinedPlayers) {
+                            if (ui.lobbyPlayers.isEmpty()) {
+                                Text(
+                                    "No players joined yet. Share the QR code or game code ${ui.activeSession.code}.",
+                                    fontSize = 12.5.sp,
+                                    color = BingoColors.Muted
+                                )
+                            } else {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    ui.lobbyPlayers.forEachIndexed { idx, pl ->
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(if (pl.isHost) Color(0xFF1E3A8A) else BingoColors.Elevated)
+                                                .border(
+                                                    1.dp,
+                                                    if (pl.isHost) Color(0xFF60A5FA) else BingoColors.Border,
+                                                    RoundedCornerShape(999.dp)
+                                                )
+                                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                        ) {
+                                            Text(
+                                                "${idx + 1}. ${pl.displayName} (${pl.cardCount})",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = BingoColors.Text
                                             )
-                                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                                    ) {
-                                        Text(
-                                            "${idx + 1}. ${pl.displayName} (${pl.cardCount})",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = BingoColors.Text
-                                        )
+                                        }
                                     }
                                 }
                             }
@@ -1439,11 +1450,10 @@ fun LiveCallerScreen(
             }
 
             // ==================== 5. COLLAPSIBLE FLASHBOARD ====================
-            if (!ui.playAlongEnabled) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = BingoColors.Card),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = BingoColors.Card),
+                shape = RoundedCornerShape(14.dp)
+            ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1528,14 +1538,12 @@ fun LiveCallerScreen(
                         }
                     }
                 }
-            }
 
             // ==================== 6. COLLAPSIBLE DRAWN HISTORY ====================
-            if (!ui.playAlongEnabled) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = BingoColors.Card),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = BingoColors.Card),
+                shape = RoundedCornerShape(14.dp)
+            ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1591,7 +1599,6 @@ fun LiveCallerScreen(
                         }
                     }
                 }
-            }
 
             // ==================== 7. ROOM CODE & PLAYERS ====================
             Card(

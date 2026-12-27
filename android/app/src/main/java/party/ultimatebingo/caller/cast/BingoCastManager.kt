@@ -480,7 +480,7 @@ class BingoCastManager(
 
     fun sendStandby() {
         sendEnvelope("STANDBY", buildJsonObject {
-            put("title", "Ultimate Bingo")
+            put("title", "Ultimate Bingo Party")
             put("subtitle", "Connected to TV · Waiting for the caller to select a game…")
             put("pill", "Ready for Next Game")
         })

@@ -60,7 +60,7 @@
     return typeof val === 'string' && /^#[0-9a-fA-F]{6}$/.test(val.trim());
   }
 
-  function applyBranding(data) {
+  function applyBranding(data, isFinal) {
     const b = Object.assign({}, DEFAULTS, data || {});
     b.colors = Object.assign({}, DEFAULTS.colors, (data && data.colors) || {});
 
@@ -115,15 +115,32 @@
         el.style.overflow = 'hidden';
         const img = document.createElement('img');
         img.className = 'brand-logo-img';
-        img.src = resolvedLogoUrl;
         img.alt = b.siteName || 'Logo';
         img.style.width = '100%';
         img.style.height = '100%';
         img.style.objectFit = 'contain';
         img.style.borderRadius = 'inherit';
         img.style.display = 'block';
+        img.onload = () => { el.classList.remove('is-brand-pending'); };
+        img.onerror = () => {
+          el.classList.remove('is-brand-pending');
+          el.style.background = '';
+          el.style.boxShadow = '';
+          el.textContent = 'B';
+        };
+        img.src = resolvedLogoUrl;
         el.innerHTML = '';
         el.appendChild(img);
+        if (img.complete && img.naturalWidth > 0) {
+          el.classList.remove('is-brand-pending');
+        }
+      });
+    } else if (isFinal) {
+      document.querySelectorAll('[data-brand-emblem].is-brand-pending').forEach((el) => {
+        el.classList.remove('is-brand-pending');
+        if (!el.textContent.trim() && !el.querySelector('img')) {
+          el.textContent = 'B';
+        }
       });
     }
 
@@ -165,15 +182,27 @@
     } catch (e) {}
   }
 
-  let current = applyBranding(readCache() || DEFAULTS);
+  const cached = readCache();
+  let current = applyBranding(cached || DEFAULTS, false);
+  if (cached && cached.logoUrl && document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => {
+      applyBranding(current, false);
+    }, { once: true });
+  }
 
   async function fetchFresh() {
     try {
       const resp = await fetch(detectApiUrl(), { cache: 'no-store' });
-      if (!resp.ok) return current;
+      if (!resp.ok) {
+        applyBranding(current, true);
+        return current;
+      }
       const json = await resp.json().catch(() => null);
-      if (!json || !json.ok) return current;
-      current = applyBranding(json);
+      if (!json || !json.ok) {
+        applyBranding(current, true);
+        return current;
+      }
+      current = applyBranding(json, true);
       writeCache(current);
       api.current = current;
       try {
@@ -181,6 +210,7 @@
       } catch (e) {}
       return current;
     } catch (e) {
+      applyBranding(current, true);
       return current;
     }
   }

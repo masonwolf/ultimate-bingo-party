@@ -140,6 +140,13 @@ body.theme-light .auto-draw-timer-fill.is-paused {
   font-weight: 900;
   color: #ffffff;
   box-shadow: 0 22px 60px rgba(59, 130, 246, 0.45);
+  transition: opacity 0.2s ease;
+}
+.standby-emblem.is-brand-pending,
+.waiting-emblem.is-brand-pending {
+  background: transparent;
+  box-shadow: none;
+  opacity: 0;
 }
 
 .standby-title {
