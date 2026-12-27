@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ultimate Bingo Party</title>
   <link rel="icon" type="image/svg+xml" href="../favicon.svg?v=1" />
-  <link rel="stylesheet" href="studio.css?v=9" />
+  <link rel="stylesheet" href="studio.css?v=10" />
   <script src="../shared/branding.js?v=3"></script>
 </head>
 <body class="auth-locked">
@@ -124,8 +124,17 @@
           <span id="topbarLibName"><strong>No Library</strong></span>
         </div>
         <button id="planPill" class="btn btn-sm plan-pill-free" type="button" title="View plan details">Free Plan</button>
-        <span id="userPill" class="user-pill">user</span>
-        <button id="btnSignOut" class="btn btn-sm btn-ghost" type="button">Sign Out</button>
+        <div class="user-menu-wrap">
+          <button id="userMenuBtn" class="user-pill user-menu-btn" type="button" aria-haspopup="menu" aria-expanded="false" title="Account menu">
+            <span id="userPill">user</span>
+            <span class="user-menu-caret" aria-hidden="true">▾</span>
+          </button>
+          <div id="userMenuDropdown" class="user-menu-dropdown" role="menu">
+            <button id="btnOpenAccountSettings" class="user-menu-item" type="button" role="menuitem">👤 Account Settings</button>
+            <div class="user-menu-sep"></div>
+            <button id="btnSignOut" class="user-menu-item user-menu-item-danger" type="button" role="menuitem">🚪 Sign Out</button>
+          </div>
+        </div>
       </div>
     </header>
 
@@ -919,18 +928,36 @@
 
             <button class="btn btn-primary" type="button" disabled>Connect Stripe Account (Coming in Milestone 7)</button>
           </div>
+        </div>
+      </section>
+
+      <!-- ==================== ACCOUNT SETTINGS (via User Menu) ==================== -->
+      <section id="panel-account" class="tab-panel" role="tabpanel">
+        <div class="stack-form" style="gap:16px; max-width:960px;">
+          <div class="card">
+            <div class="card-header" style="margin-bottom:0; align-items:center;">
+              <div>
+                <h2 class="card-title">👤 Account Settings</h2>
+                <p class="card-desc">Signed in as <strong id="accountUsernameLbl">user</strong></p>
+              </div>
+              <button id="btnBackFromAccount" class="btn btn-sm" type="button">← Back to Studio</button>
+            </div>
+          </div>
 
           <div class="card">
-            <div class="card-header">
-              <div>
-                <h2 class="card-title">📱 Signed-In Android / API Devices</h2>
-                <p class="card-desc">Active Bearer tokens linked to your account. Revoke any lost device immediately.</p>
+            <h2 class="card-title" style="margin-bottom:6px;">✉️ Email Address</h2>
+            <p class="card-desc" style="margin-bottom:12px;">Current email: <strong id="accountCurrentEmail">—</strong></p>
+            <form id="changeEmailForm" class="stack-form" style="max-width:420px;">
+              <div class="field">
+                <label for="changeEmailNew">New Email Address</label>
+                <input id="changeEmailNew" class="input" type="email" autocomplete="email" placeholder="you@example.com" required />
               </div>
-              <button id="btnRefreshTokens" class="btn btn-sm" type="button">↻ Refresh</button>
-            </div>
-            <div id="apiTokensList" class="stack-form">
-              <div class="card-desc">No active Android API tokens.</div>
-            </div>
+              <div class="field">
+                <label for="changeEmailPw">Current Password</label>
+                <input id="changeEmailPw" class="input" type="password" autocomplete="current-password" required />
+              </div>
+              <button id="btnChangeEmailSubmit" class="btn btn-primary" type="submit" style="align-self:flex-start;">Update Email</button>
+            </form>
           </div>
 
           <div class="card">
@@ -950,6 +977,19 @@
               </div>
               <button class="btn btn-primary" type="submit" style="align-self:flex-start;">Update Password</button>
             </form>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">📱 Signed-In Android / API Devices</h2>
+                <p class="card-desc">Active Bearer tokens linked to your account. Revoke any lost device immediately.</p>
+              </div>
+              <button id="btnRefreshTokens" class="btn btn-sm" type="button">↻ Refresh</button>
+            </div>
+            <div id="apiTokensList" class="stack-form">
+              <div class="card-desc">No active Android API tokens.</div>
+            </div>
           </div>
         </div>
       </section>
@@ -1064,6 +1104,6 @@
   <script src="../shared/qr.js?v=1"></script>
   <script src="../shared/sync.js?v=2"></script>
   <script src="../shared/cast-sender.js?v=2"></script>
-  <script src="studio.js?v=72"></script>
+  <script src="studio.js?v=73"></script>
 </body>
 </html>

@@ -63,6 +63,7 @@
     catalogSaveTimer: null,
     pendingCatRowUploadIdx: null,
     activeTab: 'library',
+    lastStudioTab: 'library',
     displayConfig: {
       theme: 'dark',
       imageFit: 'cover',
@@ -1262,6 +1263,9 @@
     if (tab === 'catalog' && !isOwnerUser()) {
       tab = 'library';
     }
+    if (tab !== 'account') {
+      state.lastStudioTab = tab;
+    }
     state.activeTab = tab;
     saveLocalStudioState();
     document.querySelectorAll('.nav-tab').forEach((b) => {
@@ -1278,7 +1282,15 @@
       refreshHostSessions(false);
       if (state.activeSession) refreshActiveSessionLedger();
     }
-    if (tab === 'settings') loadApiTokens();
+    if (tab === 'account') {
+      const uLbl = $('accountUsernameLbl');
+      if (uLbl) uLbl.textContent = (state.user && state.user.username) ? state.user.username : 'user';
+      const eLbl = $('accountCurrentEmail');
+      if (eLbl) eLbl.textContent = (state.user && state.user.email) ? state.user.email : '—';
+      const pwIn = $('changeEmailPw');
+      if (pwIn) pwIn.value = '';
+      loadApiTokens();
+    }
     if (tab === 'catalog' && isOwnerUser()) {
       if (!state.activeCatalogPack && state.catalogPacks.length > 0) {
         loadActiveCatalogPack(state.activeCatalogPackId || state.catalogPacks[0].id);
@@ -4002,7 +4014,49 @@
     }
   });
 
+  function closeUserMenu() {
+    const menu = $('userMenuDropdown');
+    const btn = $('userMenuBtn');
+    if (menu) menu.classList.remove('open');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+  const _userMenuBtn = $('userMenuBtn');
+  const _userMenuDropdown = $('userMenuDropdown');
+  if (_userMenuBtn && _userMenuDropdown) {
+    _userMenuBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = !_userMenuDropdown.classList.contains('open');
+      _userMenuDropdown.classList.toggle('open', willOpen);
+      _userMenuBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    });
+    document.addEventListener('click', (e) => {
+      if (!_userMenuDropdown.classList.contains('open')) return;
+      if (!_userMenuDropdown.contains(e.target) && !_userMenuBtn.contains(e.target)) {
+        closeUserMenu();
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && _userMenuDropdown.classList.contains('open')) {
+        closeUserMenu();
+      }
+    });
+  }
+  const _btnOpenAccountSettings = $('btnOpenAccountSettings');
+  if (_btnOpenAccountSettings) {
+    _btnOpenAccountSettings.addEventListener('click', () => {
+      closeUserMenu();
+      switchTab('account');
+    });
+  }
+  const _btnBackFromAccount = $('btnBackFromAccount');
+  if (_btnBackFromAccount) {
+    _btnBackFromAccount.addEventListener('click', () => {
+      switchTab(state.lastStudioTab || 'library');
+    });
+  }
+
   $('btnSignOut').addEventListener('click', async () => {
+    closeUserMenu();
     try { await Api.request('/auth/logout', { method: 'POST' }); } catch (e) {}
     state.user = null;
     state.libraries = [];
@@ -5450,6 +5504,34 @@
   });
 
   $('btnRefreshTokens').addEventListener('click', loadApiTokens);
+  const _changeEmailForm = $('changeEmailForm');
+  if (_changeEmailForm) {
+    _changeEmailForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const newEmail = ($('changeEmailNew').value || '').trim().toLowerCase();
+      const currentPassword = $('changeEmailPw').value || '';
+      if (!newEmail) return toast('Please enter a valid email address.', 'err');
+      const btn = $('btnChangeEmailSubmit');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await Api.request('/auth/change-email', {
+          method: 'POST',
+          body: { newEmail, currentPassword }
+        });
+        const updatedEmail = (res && res.email) ? res.email : newEmail;
+        if (state.user) state.user.email = updatedEmail;
+        const eLbl = $('accountCurrentEmail');
+        if (eLbl) eLbl.textContent = updatedEmail;
+        $('changeEmailNew').value = '';
+        $('changeEmailPw').value = '';
+        toast('Email address updated!', 'ok');
+      } catch (err) {
+        toast(err.message, 'err');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+  }
   $('changePwForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     if ($('newPw').value !== $('newPw2').value) return toast('New passwords do not match.', 'err');

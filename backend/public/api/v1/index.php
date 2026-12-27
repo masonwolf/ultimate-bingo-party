@@ -381,6 +381,30 @@ try {
         Http::json(200, ['ok' => true]);
     }
 
+    if ($route === '/auth/change-email' && $method === 'POST') {
+        $user = Auth::requireUser($pdo, true);
+        $body = Http::readJsonBody();
+        $newEmail = strtolower(trim((string)($body['newEmail'] ?? '')));
+        $curPw = (string)($body['currentPassword'] ?? '');
+        if ($newEmail === '' || strlen($newEmail) > 190 || !filter_var($newEmail, FILTER_VALIDATE_EMAIL)) {
+            Http::json(400, ['ok' => false, 'error' => 'Please enter a valid email address.']);
+        }
+        $sel = $pdo->prepare('SELECT password_hash FROM users WHERE id = :id LIMIT 1');
+        $sel->execute([':id' => (int)$user['id']]);
+        $row = $sel->fetch();
+        if (!is_array($row) || !password_verify($curPw, (string)$row['password_hash'])) {
+            Http::json(403, ['ok' => false, 'error' => 'Current password is incorrect.']);
+        }
+        $dup = $pdo->prepare('SELECT id FROM users WHERE LOWER(email) = :email AND id <> :id LIMIT 1');
+        $dup->execute([':email' => $newEmail, ':id' => (int)$user['id']]);
+        if ($dup->fetch()) {
+            Http::json(409, ['ok' => false, 'error' => 'That email address is already registered to another account.']);
+        }
+        $upd = $pdo->prepare('UPDATE users SET email = :email WHERE id = :id');
+        $upd->execute([':email' => $newEmail, ':id' => (int)$user['id']]);
+        Http::json(200, ['ok' => true, 'email' => $newEmail]);
+    }
+
     // ==================== GLOBAL USER DISPLAY SETTINGS ====================
     if ($route === '/settings/display' && $method === 'GET') {
         $user = Auth::requireUser($pdo, false);
