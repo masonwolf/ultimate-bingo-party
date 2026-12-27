@@ -538,6 +538,10 @@ input[type="color"] {
 @media (max-width: 900px) {
   .caller-desktop-only, .mobile-hide-desc { display: none !important; }
   .mobile-only-toggle { display: inline-flex; }
+  .caller-order-5 { order: 2; }
+  .caller-order-2 { order: 3; }
+  .caller-order-3 { order: 4; }
+  .caller-order-4 { order: 5; }
   #callerHistoryCard.history-collapsed #callerHistoryList { display: none; }
   #callerHistoryCard.history-collapsed .card-header { margin-bottom: 0; }
   .verify-input-row { flex-wrap: wrap; }
@@ -824,7 +828,7 @@ input[type="color"] {
 .lifecycle-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 8px;
   margin-top: 12px;
   padding-top: 12px;
@@ -930,6 +934,19 @@ input[type="color"] {
   margin-top: 10px;
   padding-top: 10px;
   border-top: 1px solid var(--border);
+}
+
+/* Persistent BINGO Winners Pill */
+.caller-winners-bar {
+  margin-top: 12px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fde68a;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.35;
 }
 
 /* Inline Round Summary Action Bar */

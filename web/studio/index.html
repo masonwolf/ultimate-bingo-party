@@ -241,11 +241,11 @@
                   </label>
                   <label class="checkbox-row" style="margin:0;">
                     <input id="libShowCallLabel" type="checkbox" checked />
-                    <span>Show label</span>
+                    <span>Show item name</span>
                   </label>
                   <label class="checkbox-row" style="margin:0;" title="With Timed Draws active, reveals the label and flashboard tile in the last 3 seconds. For manual draws, reveals after 3 seconds.">
                     <input id="libWaitShowCallLabel" type="checkbox" />
-                    <span>Delay label reveal (3s)</span>
+                    <span>Delay name reveal (3s)</span>
                   </label>
                   <label class="checkbox-row" style="margin:0;">
                     <input id="libShowCallNumber" type="checkbox" />
@@ -544,11 +544,12 @@
 
       <!-- ==================== TAB 3: LIVE CALLER ==================== -->
       <section id="panel-caller" class="tab-panel" role="tabpanel">
-        <!-- 2-Screen Display Banner (Desktop Only) -->
-        <div class="screen-banner caller-desktop-only" style="margin-bottom:18px;">
+        <!-- 2-Screen Display Banner -->
+        <div class="screen-banner" style="margin-bottom:18px;">
           <div>
             <strong style="font-size:15.5px;">2-Screen Audience Display &amp; Chromecast</strong>
             <div class="card-desc">Open on a second monitor/projector or cast straight to a Chromecast / Google TV on your network.</div>
+            <span id="callerScreenHint" class="card-desc" style="margin:0; font-size:12px; display:none;">Start a game session below to launch the display or cast to TV.</span>
           </div>
           <div class="toolbar-group">
             <label id="callerShowQrWrap" class="checkbox-row" style="display:none; margin:0 8px 0 0; white-space:nowrap;">
@@ -557,7 +558,7 @@
             </label>
             <button id="btnCastToTv" class="btn btn-warn" type="button" title="Cast Audience Display to a Chromecast or Google TV">📺 Cast to TV</button>
             <button id="btnCallerDisplaySettings" class="btn btn-sm" type="button" title="Open Audience Display Settings">🖥️ Display Settings</button>
-            <button id="btnLaunchDisplay" class="btn btn-primary" type="button">🖥️ Launch Audience Display</button>
+            <button id="btnLaunchDisplay" class="btn btn-primary caller-desktop-only" type="button">🖥️ Launch Audience Display</button>
           </div>
         </div>
 
@@ -598,7 +599,7 @@
             <div id="callerControlsCard" class="card caller-order-1">
               <div class="card-header">
                 <h2 class="card-title">Game Controls</h2>
-                <span id="callerFreeBadge" class="user-pill">FREE Space On</span>
+                <span id="callerFreeBadge" class="user-pill" title="Change FREE space in the Library tab before players join">FREE Space On</span>
               </div>
 
               <button id="btnStartNewRound" class="btn btn-draw-next" type="button" style="display:none; background:linear-gradient(135deg,#059669,#10b981);">▶ Start Game Session</button>
@@ -610,7 +611,7 @@
               <div id="callerTimerActions" style="display:none; margin-top:8px;">
                 <button id="btnPauseResume" class="btn btn-sm btn-warn btn-full" type="button">⏸ Pause</button>
                 <div id="callerTimerStatus" class="caller-timer-status" style="display:none;"></div>
-                <button id="btnDismissPauseOverlay" class="btn btn-sm btn-full" type="button" style="display:none; margin-top:6px; color:#fde68a; border-color:rgba(245,158,11,0.5);">👁 Dismiss Pause Overlay (Show Board)</button>
+                <button id="btnDismissPauseOverlay" class="btn btn-sm btn-full" type="button" style="display:none; margin-top:6px; color:#fde68a; border-color:rgba(245,158,11,0.5);">👁 Show Board While Paused</button>
               </div>
 
               <div class="caller-stats">
@@ -621,7 +622,7 @@
 
               <div id="callerPreviewBox" class="caller-current-preview">
                 <div id="callerPreviewEmpty" class="card-desc" style="text-align:center; padding:24px;">
-                  No label drawn yet.<br />Press <strong>Draw Next</strong> to begin!
+                  Nothing drawn yet.<br />Press <strong>Draw Next</strong> to begin!
                 </div>
                 <img id="callerPreviewImg" alt="" style="display:none;" />
                 <div id="callerPreviewOverlay" class="caller-current-overlay" style="display:none;">
@@ -635,8 +636,10 @@
 
               <div class="toolbar-group" style="margin-top:12px;">
                 <button id="btnUndoDraw" class="btn btn-sm" type="button" disabled>↩ Undo</button>
-                <button id="btnDismissOverlay" class="btn btn-sm" type="button" style="display:none;">✕ Dismiss Display Banner</button>
+                <button id="btnDismissOverlay" class="btn btn-sm" type="button" style="display:none;">✕ Clear BINGO Banner on Display</button>
               </div>
+
+              <div id="callerWinnersBar" class="caller-winners-bar" style="display:none;"></div>
 
               <div id="callerRoundSummaryBar" class="round-summary-bar" style="display:none;">
                 <div id="callerRoundSummaryText" class="round-summary-text">Round summary is showing on Audience Display.</div>
@@ -663,11 +666,11 @@
                     </label>
                     <label class="checkbox-row" style="margin:0;">
                       <input id="chkShowCallLabel" type="checkbox" checked />
-                      <span>Show label</span>
+                      <span>Show item name</span>
                     </label>
                     <label class="checkbox-row" style="margin:0;" title="With Timed Draws active, reveals the label and flashboard tile in the last 3 seconds. For manual draws, reveals after 3 seconds.">
                       <input id="chkWaitShowCallLabel" type="checkbox" />
-                      <span>Delay label reveal (3s)</span>
+                      <span>Delay name reveal (3s)</span>
                     </label>
                     <label class="checkbox-row" style="margin:0;">
                       <input id="dispShowNum" type="checkbox" />
@@ -698,25 +701,10 @@
                       <input id="chkTimedDraws" type="checkbox" />
                       <span style="font-weight:700;">Enable timed draws</span>
                     </label>
-                    <span id="timedDrawsIntervalLabel" class="card-desc" style="margin:0; font-size:12px; font-weight:700; display:none;">15s</span>
                   </div>
                   <div id="timedDrawsConfig" style="display:none; margin-top:8px;">
                     <div class="timed-draws-slider-row">
                       <input id="rngTimedDrawsSeconds" type="range" min="5" max="60" step="5" value="15" aria-label="Auto-Draw interval in seconds" />
-                      <select id="selTimedDrawsSeconds" class="input" style="width:82px; padding:4px 6px; font-size:12.5px;" aria-label="Auto-Draw interval preset">
-                        <option value="5">5s</option>
-                        <option value="10">10s</option>
-                        <option value="15" selected>15s</option>
-                        <option value="20">20s</option>
-                        <option value="25">25s</option>
-                        <option value="30">30s</option>
-                        <option value="35">35s</option>
-                        <option value="40">40s</option>
-                        <option value="45">45s</option>
-                        <option value="50">50s</option>
-                        <option value="55">55s</option>
-                        <option value="60">60s</option>
-                      </select>
                     </div>
                     <div class="timed-draws-presets" id="timedDrawsPresets">
                       <button type="button" class="btn btn-sm timed-preset-chip" data-seconds="5">5s</button>
@@ -730,14 +718,13 @@
 
               <!-- Consolidated Lifecycle Bar -->
               <div id="callerLifecycleBar" class="lifecycle-bar" style="display:none;">
-                <button id="btnEndRoundCaller" class="btn btn-success btn-sm" type="button">End Round</button>
                 <div class="lifecycle-bar-right">
                   <button id="btnEndSessionCaller" class="btn btn-sm btn-danger" type="button">End Session</button>
                   <div class="overflow-wrap">
                     <button id="btnCallerMoreMenu" class="btn btn-sm" type="button" aria-haspopup="menu" aria-expanded="false" title="More round &amp; session actions">⋯</button>
                     <div id="callerMoreMenu" class="overflow-menu" role="menu">
                       <button id="menuResetKeepCards" class="overflow-item" type="button" role="menuitem">
-                        Reset Board (Keep Cards)
+                        Play Again (Keep Cards)
                         <small>Clear draws &amp; phone daubs, keep same cards</small>
                       </button>
                       <button id="menuNewRoundNewCards" class="overflow-item" type="button" role="menuitem">
@@ -804,14 +791,14 @@
                 </div>
 
                 <div class="toolbar-group" style="margin-bottom:12px;">
-                  <button id="btnPublishGameCode" class="btn btn-primary" type="button">Start Game Session</button>
+                  <button id="btnPublishGameCode" class="btn btn-primary" type="button">Start Session &amp; Show QR</button>
                   <button id="btnEndGameCode" class="btn btn-danger" type="button" style="display:none;">✕ End Code</button>
                 </div>
 
                 <div id="gameCodeActiveBox" class="game-code-active-box" style="display:none;">
                   <div class="game-code-top-row">
                     <div>
-                      <div class="card-desc" style="margin:0 0 2px;">ACTIVE GAME CODE</div>
+                      <div class="card-desc" style="margin:0 0 2px;">ROOM CODE</div>
                       <div id="activeGameCodeText" class="game-code-big">---</div>
                     </div>
                     <div class="toolbar-group">
@@ -861,7 +848,7 @@
                 </div>
               </div>
               <div id="callerHistoryList" class="caller-history-chips">
-                <span class="card-desc">No labels drawn yet.</span>
+                <span class="card-desc">Nothing drawn yet.</span>
               </div>
             </div>
           </div>

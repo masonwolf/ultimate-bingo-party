@@ -1139,10 +1139,8 @@
   function syncTimedDrawsUi() {
     const chk = $('chkTimedDraws');
     const cfg = $('timedDrawsConfig');
-    const lbl = $('timedDrawsIntervalLabel');
     const badge = $('timedDrawsSummaryBadge');
     const rng = $('rngTimedDrawsSeconds');
-    const sel = $('selTimedDrawsSeconds');
     const presetsWrap = $('timedDrawsPresets');
     const actionsWrap = $('callerTimerActions');
     const btnPause = $('btnPauseResume');
@@ -1151,12 +1149,13 @@
     const btnDraw = $('btnDrawNext');
     const btnStartRound = $('btnStartNewRound');
     const btnLifecycleBar = $('callerLifecycleBar');
-    const btnEndRound = $('btnEndRoundCaller');
     const btnEndRoundTop = $('btnEndRoundTop');
     const btnEndCaller = $('btnEndSessionCaller');
     const btnUndo = $('btnUndoDraw');
+    const winnersBar = $('callerWinnersBar');
     const summaryBar = $('callerRoundSummaryBar');
     const summaryText = $('callerRoundSummaryText');
+    const screenHint = $('callerScreenHint');
 
     const attached = isAttachedToActiveLibrary();
     const intervalSec = getAutoDrawIntervalSec();
@@ -1168,17 +1167,23 @@
     const hasRoundWinners = Array.isArray(state.roundWinners) && state.roundWinners.length > 0;
     const endRoundLabel = hasRoundWinners ? '🏆 End Round' : 'End Round';
 
+    if (screenHint) screenHint.style.display = attached ? 'none' : 'inline';
     if (btnStartRound) btnStartRound.style.display = attached ? 'none' : 'inline-flex';
     if (btnLifecycleBar) btnLifecycleBar.style.display = attached ? 'flex' : 'none';
     if (btnEndCaller) btnEndCaller.style.display = attached ? 'inline-flex' : 'none';
-    if (btnEndRound) {
-      btnEndRound.disabled = !attached;
-      btnEndRound.textContent = endRoundLabel;
-    }
     if (btnEndRoundTop) {
-      btnEndRoundTop.style.display = (attached && drawnCount > 0) ? 'inline-flex' : 'none';
+      btnEndRoundTop.style.display = (attached && drawnCount > 0 && !state.roundSummary) ? 'inline-flex' : 'none';
       btnEndRoundTop.disabled = !attached;
       btnEndRoundTop.textContent = endRoundLabel;
+    }
+
+    if (winnersBar) {
+      const showWinners = attached && hasRoundWinners && !state.roundSummary;
+      winnersBar.style.display = showWinners ? 'block' : 'none';
+      if (showWinners) {
+        const names = state.roundWinners.map((w) => (w && (w.playerName || w.displayName)) || 'Player');
+        winnersBar.textContent = '🏆 Winners this round: ' + names.join(', ');
+      }
     }
 
     if (summaryBar) {
@@ -1198,15 +1203,10 @@
       chk.disabled = !attached;
     }
     if (cfg) cfg.style.display = (enabled && attached) ? 'block' : 'none';
-    if (lbl) {
-      lbl.style.display = enabled ? 'inline' : 'none';
-      lbl.textContent = intervalSec + 's';
-    }
     if (badge) {
       badge.textContent = enabled ? (intervalSec + 's') : 'Off';
     }
     if (rng && document.activeElement !== rng) rng.value = String(intervalSec);
-    if (sel && document.activeElement !== sel) sel.value = String(intervalSec);
     if (presetsWrap) {
       presetsWrap.querySelectorAll('.timed-preset-chip').forEach((chip) => {
         chip.classList.toggle('active', parseInt(chip.dataset.seconds, 10) === intervalSec);
@@ -1231,14 +1231,14 @@
         btnDraw.textContent = 'Game Paused';
       } else if (remaining === 0 && total > 0) {
         btnDraw.disabled = true;
-        btnDraw.textContent = 'All Labels Drawn';
+        btnDraw.textContent = 'All Items Drawn';
       } else {
         btnDraw.disabled = false;
         btnDraw.textContent = 'Draw Next';
       }
     }
 
-    const showActions = attached;
+    const showActions = attached && (drawnCount > 0 || enabled || Boolean(state.isPaused));
     if (actionsWrap) actionsWrap.style.display = showActions ? 'block' : 'none';
     if (btnPause) {
       const showResume = Boolean(state.isPaused);
@@ -1261,7 +1261,7 @@
           const leftSec = Math.max(0, Math.ceil(getCurrentTimerRemainingMs() / 1000));
           statusEl.textContent = '⏱ Next draw in ' + leftSec + 's';
         } else if (remaining === 0) {
-          statusEl.textContent = 'All labels drawn';
+          statusEl.textContent = 'All items drawn';
         } else {
           statusEl.textContent = '⏸ Timer paused';
         }
@@ -2259,7 +2259,7 @@
     const hasWinners = Array.isArray(state.roundWinners) && state.roundWinners.length > 0;
     if (hasWinners && !state.roundSummary) {
       await triggerEndRoundSummary();
-      toast('Showing round winners on display — click Play Again (Keep Cards) when ready to clear the board.', 'info');
+      toast('Showing round winners on display — use Play Again or New Round when ready to start the next round.', 'info');
       return;
     }
     await handleResetGame(false, { keepCards: Boolean(keepCards) });
@@ -2288,22 +2288,6 @@
 
     const effectiveFree = getEffectiveSessionFreeSpace(lib);
     $('callerFreeBadge').textContent = effectiveFree ? 'FREE Space On' : 'No FREE Space';
-    const chkCallerFree = $('chkCallerFreeSpace');
-    const noteCallerFree = $('callerFreeSpaceNote');
-    const activePlayerCount = Array.isArray(state.lobbyPlayers) ? state.lobbyPlayers.length : 0;
-    if (chkCallerFree) {
-      chkCallerFree.checked = effectiveFree;
-      if (total < 25) {
-        chkCallerFree.disabled = true;
-        if (noteCallerFree) noteCallerFree.textContent = 'Add at least 25 items to play without a FREE space.';
-      } else if (drawnCount > 0 || activePlayerCount > 0) {
-        chkCallerFree.disabled = true;
-        if (noteCallerFree) noteCallerFree.textContent = 'Locked once players join or the round starts.';
-      } else {
-        chkCallerFree.disabled = false;
-        if (noteCallerFree) noteCallerFree.textContent = '';
-      }
-    }
     syncLabelRevealControls();
     $('statDrawn').textContent = String(drawnCount);
     $('statRemaining').textContent = String(remaining);
@@ -2333,6 +2317,9 @@
     if (!current) {
       previewBox.classList.remove('text-only-draw');
       previewBox.style.background = '';
+      previewEmpty.innerHTML = isAttachedToActiveLibrary()
+        ? 'Ready to play!<br />Press <strong>Draw Next</strong> to call the first item.'
+        : 'No active session yet.<br />Press <strong>Start Game Session</strong> above to get your Room Code.';
       previewEmpty.style.display = 'block';
       previewImg.style.display = 'none';
       previewOverlay.style.display = 'none';
@@ -2402,7 +2389,7 @@
     $('callerHistoryCount').textContent = drawnCount + ' item' + (drawnCount === 1 ? '' : 's');
     const hist = $('callerHistoryList');
     if (drawnCount === 0) {
-      hist.innerHTML = '<span class="card-desc">No labels drawn yet.</span>';
+      hist.innerHTML = '<span class="card-desc">Nothing drawn yet.</span>';
     } else {
       hist.innerHTML = '';
       for (let i = drawnCount - 1; i >= 0; i--) {
@@ -2522,7 +2509,8 @@
     if (!s) {
       lockBadge.style.display = 'none';
       activeBox.style.display = 'none';
-      btnPub.textContent = 'Start Game Session';
+      btnPub.style.display = 'inline-flex';
+      btnPub.textContent = 'Start Session & Show QR';
       btnEnd.style.display = 'none';
       return;
     }
@@ -2534,8 +2522,8 @@
     lockBadge.style.borderColor = isStarted ? 'rgba(245, 158, 11, 0.5)' : 'rgba(16, 185, 129, 0.4)';
     lockBadge.style.color = isStarted ? '#fde68a' : '#a7f3d0';
 
-    btnPub.textContent = '📷 Show / Refresh Code';
-    btnEnd.style.display = 'inline-flex';
+    btnPub.style.display = 'none';
+    btnEnd.style.display = 'none';
     activeBox.style.display = 'block';
 
     const joinUrl = buildJoinUrlFull(s.code);
@@ -3154,7 +3142,7 @@
 
   async function endSessionByCode(code, skipConfirm) {
     if (!code) return;
-    if (!skipConfirm && !window.confirm('End live Game Code "' + code + '"? Phone cards issued for this code will no longer verify.')) {
+    if (!skipConfirm && !window.confirm('End this game session (Room Code ' + code + ')? All joined players will be disconnected and the room code will close.')) {
       return;
     }
     try {
@@ -3252,7 +3240,7 @@
           state.autoDrawCooldownUntilMs = Date.now() + 1000;
         }
         if (res.reason === 'deck_empty' && !o.fromTimer) {
-          toast('All labels have been drawn!', 'ok');
+          toast('All items have been drawn!', 'ok');
         }
       }
     } catch (err) {
@@ -3272,6 +3260,16 @@
   async function handleUndoDraw() {
     if (!isAttachedToActiveLibrary() || state.drawInFlight || state.drawnKeys.length === 0) return;
     const code = state.activeSession.code;
+    const lastKey = state.drawnKeys[state.drawnKeys.length - 1];
+    const lib = getActiveLib();
+    const items = lib ? (lib.items || []) : [];
+    const part = Core.partitionLibraryIntoColumns(items);
+    const colLabels = getResolvedColLabels(lib);
+    const lastItem = items.find((it) => Core.getItemKey(it) === lastKey) || null;
+    const lastColNum = lastItem ? (part.columnByKey.get(lastKey) || 1) : 1;
+    const lastColLabel = lastItem ? (colLabels[lastColNum - 1] || '') : '';
+    const lastItemLabel = lastItem ? String(lastItem.label || '') : '';
+
     state.drawInFlight = true;
     syncTimedDrawsUi();
     try {
@@ -3285,6 +3283,7 @@
       if (res && res.sessionState) {
         await applyAuthoritativeSessionState(res.sessionState);
       }
+      toast(lastItem ? ('Undid last call: ' + lastColLabel + ' — ' + lastItemLabel) : 'Undid last call.', 'ok');
     } catch (err) {
       if (err && err.status === 409 && err.data && err.data.sessionState) {
         await applyAuthoritativeSessionState(err.data.sessionState);
@@ -3308,7 +3307,7 @@
     if (!skipConfirm && state.drawnKeys.length > 0) {
       const msg = o.keepCards
         ? 'Reset the board and clear phone daubs? Players keep their exact same cards.'
-        : 'Start a new round and clear all drawn labels? Players will receive fresh cards.';
+        : 'Start a new round and clear all drawn items? Players will receive fresh cards.';
       if (!window.confirm(msg)) return;
     }
     stopAutoDrawTimer({ clearPause: true, resetRemaining: true });
@@ -3367,7 +3366,7 @@
     const items = lib ? (lib.items || []) : [];
     const seed = Core.parseSeedInput(rawSeed);
     if (!seed) {
-      if (!silent) toast('Enter a valid numeric card seed.', 'err');
+      if (!silent) toast('Enter a valid Card # (numbers only).', 'err');
       return { ok: false, error: 'Invalid seed.' };
     }
     state.activeVerifiedSeed = seed;
@@ -3403,7 +3402,7 @@
     const srcTag = seedSource ? (' (' + seedSource + ')') : '';
     if (!isRegistered) {
       $('verdictTitle').textContent = '⚠️ Unregistered Card #' + seed;
-      $('verdictDetail').textContent = 'This seed is not in this library\'s registered paper or phone card ledger.';
+      $('verdictDetail').textContent = 'Card #' + seed + " wasn't found in this game's printed or phone cards.";
     } else if (check.hasBingo) {
       $('verdictTitle').textContent = '🎉 BINGO! Card #' + seed + srcTag;
       $('verdictDetail').textContent = 'Winning line(s): ' + check.winningLines.map((l) => l.name).join(', ');
@@ -5619,26 +5618,6 @@
     renderDesignerPreview();
   });
   $('btnGeneratePdf').addEventListener('click', handleGeneratePdf);
-  if ($('chkCallerFreeSpace')) {
-    $('chkCallerFreeSpace').addEventListener('change', async () => {
-      const lib = getActiveLib();
-      if (!lib) return;
-      const itemCount = (lib.items || []).length;
-      const activePlayerCount = Array.isArray(state.lobbyPlayers) ? state.lobbyPlayers.length : 0;
-      if (itemCount < 25 || state.drawnKeys.length > 0 || activePlayerCount > 0) {
-        renderCallerTab();
-        return;
-      }
-      const next = Boolean($('chkCallerFreeSpace').checked);
-      state.sessionHasFreeSpace = next;
-      if (isAttachedToActiveLibrary()) {
-        await postCallerState({ hasFreeSpace: next });
-        return;
-      }
-      renderCallerTab();
-      broadcastDisplayState();
-    });
-  }
   $('btnDownloadSeeds').addEventListener('click', () => {
     const lib = getActiveLib();
     const seeds = state.lastGeneratedSeeds.length ? state.lastGeneratedSeeds : ((lib && lib.paperSeeds) || []);
@@ -5967,7 +5946,6 @@
   }
   const chkTimedDraws = $('chkTimedDraws');
   const rngTimedDrawsSeconds = $('rngTimedDrawsSeconds');
-  const selTimedDrawsSeconds = $('selTimedDrawsSeconds');
   const timedDrawsPresets = $('timedDrawsPresets');
   const btnPauseResume = $('btnPauseResume');
   const btnDismissPauseOverlay = $('btnDismissPauseOverlay');
@@ -5986,17 +5964,11 @@
   if (rngTimedDrawsSeconds) {
     rngTimedDrawsSeconds.addEventListener('input', () => {
       const v = Math.max(5, Math.min(60, parseInt(rngTimedDrawsSeconds.value, 10) || 15));
-      if (selTimedDrawsSeconds) selTimedDrawsSeconds.value = String(v);
-      const lbl = $('timedDrawsIntervalLabel');
-      if (lbl) lbl.textContent = v + 's';
       const badge = $('timedDrawsSummaryBadge');
       if (badge) badge.textContent = state.timedDrawsEnabled ? (v + 's') : 'Off';
       applyAutoDrawSeconds(v, { debounce: true });
     });
     rngTimedDrawsSeconds.addEventListener('change', () => applyAutoDrawSeconds(rngTimedDrawsSeconds.value, { debounce: false }));
-  }
-  if (selTimedDrawsSeconds) {
-    selTimedDrawsSeconds.addEventListener('change', () => applyAutoDrawSeconds(selTimedDrawsSeconds.value, { debounce: false }));
   }
   if (timedDrawsPresets) {
     timedDrawsPresets.addEventListener('click', (e) => {
@@ -6164,8 +6136,6 @@
   }
 
   // Consolidated Lifecycle Bar + Trophy Summary + Overflow Menu
-  const btnEndRoundCaller = $('btnEndRoundCaller');
-  if (btnEndRoundCaller) btnEndRoundCaller.addEventListener('click', () => triggerEndRoundSummary());
   const btnEndRoundTop = $('btnEndRoundTop');
   if (btnEndRoundTop) btnEndRoundTop.addEventListener('click', () => triggerEndRoundSummary());
   const btnPlayAgainKeepCards = $('btnPlayAgainKeepCards');
