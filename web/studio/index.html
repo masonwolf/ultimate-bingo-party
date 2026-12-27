@@ -841,10 +841,10 @@
           <div id="settingsPricingCard" class="card">
             <div class="card-header">
               <div>
-                <h2 class="card-title">💳 Digital Card Pricing &amp; Payments</h2>
+                <h2 id="settingsPricingCardTitle" class="card-title">💳 Digital Card Pricing &amp; Payments</h2>
                 <p id="settingsPricingPolicyDesc" class="card-desc">Free games are always free. Authorized card sellers can charge for digital phone cards in $0.25 increments via the site's Stripe gateway (standard Stripe processing applies).</p>
               </div>
-              <span class="user-pill">Stripe: Not Connected</span>
+              <span id="settingsStripeStatusPill" class="user-pill">Stripe: Not Connected</span>
             </div>
 
             <div id="pricingProGateBanner" class="status-banner info" style="display:none; margin-bottom:12px;">
@@ -855,7 +855,7 @@
             </div>
 
             <div class="form-grid-2" style="margin-bottom:10px;">
-              <div class="field">
+              <div id="gameCardPriceField" class="field">
                 <label for="gameCardPrice">Price per Card ($ USD · $0.00 Free or $1.00 min)</label>
                 <div style="display:flex; gap:6px; align-items:center;">
                   <input id="gameCardPrice" class="input" type="number" min="0" max="500" step="0.25" value="0.00" />
@@ -1019,6 +1019,6 @@
   <script src="../shared/qr.js?v=1"></script>
   <script src="../shared/sync.js?v=2"></script>
   <script src="../shared/cast-sender.js?v=2"></script>
-  <script src="studio.js?v=61"></script>
+  <script src="studio.js?v=62"></script>
 </body>
 </html>

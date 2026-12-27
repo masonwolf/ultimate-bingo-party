@@ -203,7 +203,7 @@
 
   function canSellCards() {
     if (!state.user) return false;
-    return Boolean(state.user.canSellCards || state.user.role === 'owner' || state.user.role === 'admin');
+    return Boolean(state.user.canSellCards);
   }
 
   function openProUpgradeModal() {
@@ -294,7 +294,14 @@
     $('settingsUpgradeRow').style.display = (tiersOn && !pro) ? 'flex' : 'none';
 
     const canSell = canSellCards();
-    $('pricingProGateBanner').style.display = canSell ? 'none' : 'flex';
+    if ($('pricingProGateBanner')) $('pricingProGateBanner').style.display = 'none';
+    if ($('gameCardPriceField')) $('gameCardPriceField').style.display = canSell ? '' : 'none';
+    if ($('settingsStripeStatusPill')) $('settingsStripeStatusPill').style.display = canSell ? '' : 'none';
+    if ($('settingsPricingCardTitle')) {
+      $('settingsPricingCardTitle').textContent = canSell
+        ? '💳 Digital Card Pricing & Payments'
+        : '📱 Digital Phone Cards';
+    }
     $('gameCardPrice').disabled = !canSell;
     $('btnSetCardFree').disabled = !canSell;
     if (!canSell) {
@@ -1924,15 +1931,17 @@
     const callerSummaryEl = $('callerPricingSummaryText');
 
     if (policyEl) {
-      policyEl.textContent = "Free games are always free. Authorized card sellers can charge for digital phone cards in $0.25 increments via the site's Stripe gateway (standard Stripe processing applies).";
+      policyEl.textContent = canSellCards()
+        ? "Free games are always free. Authorized card sellers can charge for digital phone cards in $0.25 increments via the site's Stripe gateway (standard Stripe processing applies)."
+        : 'Choose how many free digital cards each player receives when joining on their phone.';
     }
 
     if (el) {
       if (!canSellCards()) {
         el.className = 'status-banner ok';
         el.textContent = p.maxCardsPerPlayer === 1
-          ? 'Free ($0.00) — each phone receives 1 free digital card. Only authorized card sellers can charge for digital cards.'
-          : ('Free ($0.00) — each phone receives ' + p.maxCardsPerPlayer + ' free digital cards. Only authorized card sellers can charge for digital cards.');
+          ? 'Each phone receives 1 free digital card.'
+          : ('Each phone receives ' + p.maxCardsPerPlayer + ' free digital cards.');
       } else if (p.belowMin) {
         el.className = 'status-banner warn';
         el.textContent = 'Minimum paid card price is $1.00 — this will be adjusted to $1.00 (or click Free for $0.00).';
