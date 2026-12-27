@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ultimate Bingo Party</title>
   <link rel="icon" type="image/svg+xml" href="../favicon.svg?v=1" />
-  <link rel="stylesheet" href="studio.css?v=7" />
+  <link rel="stylesheet" href="studio.css?v=8" />
   <script src="../shared/branding.js?v=3"></script>
 </head>
 <body class="auth-locked">
@@ -159,7 +159,11 @@
               <input id="libFreeSpaceToggle" type="checkbox" checked />
               <span><strong>FREE Center Space</strong> (24 labels + FREE; uncheck for all 25 labels)</span>
             </label>
-            <span id="libReadOnlyBadge" class="lib-readonly-pill" style="display:none;">🔒 Official Catalog Pack (Read-Only Items)</span>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span id="libReadOnlyBadge" class="lib-readonly-pill" style="display:none;">🔒 Official Catalog Pack (Read-Only Items)</span>
+              <button id="btnLibPrintCards" class="btn btn-sm" type="button">🖨 Print Paper Cards →</button>
+              <button id="btnLibRunLiveGame" class="btn btn-sm btn-primary" type="button">▶ Run Live Game →</button>
+            </div>
           </div>
 
           <div id="libraryResumeBanner" class="active-session-banner" style="display:none; margin-top:10px;">
@@ -474,7 +478,23 @@
               <span>Show QR code</span>
             </label>
             <button id="btnCastToTv" class="btn btn-warn" type="button" title="Cast Audience Display to a Chromecast or Google TV">📺 Cast to TV</button>
+            <button id="btnCallerDisplaySettings" class="btn btn-sm" type="button" title="Open Audience Display Settings">🖥️ Display Settings</button>
             <button id="btnLaunchDisplay" class="btn btn-primary" type="button">🖥️ Launch Audience Display</button>
+          </div>
+        </div>
+
+        <!-- Compact Room Summary Strip (shown when attached to an active session) -->
+        <div id="callerRoomStrip" class="room-strip" style="display:none;">
+          <div class="room-strip-left">
+            <span id="callerRoomCodeBadge" class="room-code-badge">---</span>
+            <span class="room-meta-chip"><span class="live-dot-inline"></span><span id="callerRoomPlayersText">0 players joined</span></span>
+            <span id="callerRoomRoundChip" class="room-meta-chip">Round 1</span>
+            <span id="callerRoomCardsChip" class="room-meta-chip">1 card / phone</span>
+            <span id="callerRoomFreeChip" class="room-meta-chip">FREE: On</span>
+          </div>
+          <div class="room-strip-actions">
+            <button id="btnStripShowQr" class="btn btn-sm" type="button">📱 Show QR Code</button>
+            <button id="btnToggleRoomSetup" class="btn btn-sm" type="button" aria-expanded="true">⚙ Room &amp; Setup ▾</button>
           </div>
         </div>
 
@@ -504,7 +524,7 @@
                 <span id="callerFreeBadge" class="user-pill">FREE Space On</span>
               </div>
 
-              <button id="btnStartNewRound" class="btn btn-draw-next" type="button" style="display:none; background:linear-gradient(135deg,#059669,#10b981);">▶ Start New Round</button>
+              <button id="btnStartNewRound" class="btn btn-draw-next" type="button" style="display:none; background:linear-gradient(135deg,#059669,#10b981);">▶ Start Game Session</button>
               <button id="btnDrawNext" class="btn btn-draw-next" type="button">Draw Next</button>
 
               <div id="callerTimerActions" style="display:none; margin-top:8px;">
@@ -535,40 +555,45 @@
 
               <div class="toolbar-group" style="margin-top:12px;">
                 <button id="btnUndoDraw" class="btn btn-sm" type="button" disabled>↩ Undo</button>
-                <button id="btnResetGame" class="btn btn-sm btn-danger" type="button">↻ New Game / Reset</button>
-                <button id="btnEndSessionCaller" class="btn btn-sm btn-danger" type="button" style="display:none;">⏹ End Session</button>
                 <button id="btnDismissOverlay" class="btn btn-sm" type="button" style="display:none;">✕ Dismiss Display Banner</button>
               </div>
 
-              <hr style="border:0; border-top:1px solid rgba(255,255,255,0.1); margin:14px 0 12px;" />
-
-              <div style="display:flex; align-items:center; flex-wrap:wrap; gap:14px; margin-bottom:10px;">
-                <label class="checkbox-row" style="margin:0;">
-                  <input id="chkShowCallColumn" type="checkbox" checked />
-                  <span>Show column</span>
-                </label>
-                <label class="checkbox-row" style="margin:0;" title="With Timed Draws active, reveals the column badge in the last 3 seconds. For manual draws, reveals after 3 seconds.">
-                  <input id="chkWaitShowCallColumn" type="checkbox" />
-                  <span>Wait to show column</span>
-                </label>
-                <label class="checkbox-row" style="margin:0;">
-                  <input id="chkShowCallLabel" type="checkbox" checked />
-                  <span>Show label</span>
-                </label>
-                <label class="checkbox-row" style="margin:0;" title="With Timed Draws active, reveals the label and flashboard tile in the last 3 seconds. For manual draws, reveals after 3 seconds.">
-                  <input id="chkWaitShowCallLabel" type="checkbox" />
-                  <span>Wait to show label</span>
-                </label>
+              <div id="callerRoundSummaryBar" class="round-summary-bar" style="display:none;">
+                <div id="callerRoundSummaryText" class="round-summary-text">Round summary is showing on Audience Display.</div>
+                <div class="round-summary-actions">
+                  <button id="btnPlayAgainKeepCards" class="btn btn-sm btn-primary" type="button">↻ Play Again (Keep Cards)</button>
+                  <button id="btnNewRoundNewCards" class="btn btn-sm btn-success" type="button">🃏 New Round (New Cards)</button>
+                </div>
               </div>
-              <div style="display:flex; align-items:center; flex-wrap:wrap; gap:14px; margin-bottom:10px;">
-                <label class="checkbox-row" style="margin:0;">
-                  <input id="dispShowNum" type="checkbox" checked />
-                  <span>Show #number badge on overlay</span>
-                </label>
-                <label id="lblDispIncludeCurrent" class="checkbox-row" style="margin:0;">
-                  <input id="dispIncludeCurrent" type="checkbox" checked />
-                  <span>Include current draw in recent calls bar</span>
-                </label>
+
+              <div class="reveal-group" style="margin-top:12px;">
+                <div class="reveal-group-title">AUDIENCE CALL REVEAL</div>
+                <div class="reveal-grid">
+                  <label class="checkbox-row" style="margin:0;">
+                    <input id="chkShowCallColumn" type="checkbox" checked />
+                    <span>Show column</span>
+                  </label>
+                  <label class="checkbox-row" style="margin:0;" title="With Timed Draws active, reveals the column badge in the last 3 seconds. For manual draws, reveals after 3 seconds.">
+                    <input id="chkWaitShowCallColumn" type="checkbox" />
+                    <span>Wait to show column</span>
+                  </label>
+                  <label class="checkbox-row" style="margin:0;">
+                    <input id="chkShowCallLabel" type="checkbox" checked />
+                    <span>Show label</span>
+                  </label>
+                  <label class="checkbox-row" style="margin:0;" title="With Timed Draws active, reveals the label and flashboard tile in the last 3 seconds. For manual draws, reveals after 3 seconds.">
+                    <input id="chkWaitShowCallLabel" type="checkbox" />
+                    <span>Wait to show label</span>
+                  </label>
+                  <label class="checkbox-row" style="margin:0;">
+                    <input id="dispShowNum" type="checkbox" checked />
+                    <span>Show #number badge on overlay</span>
+                  </label>
+                  <label id="lblDispIncludeCurrent" class="checkbox-row" style="margin:0;">
+                    <input id="dispIncludeCurrent" type="checkbox" checked />
+                    <span>Include current draw in recent calls bar</span>
+                  </label>
+                </div>
               </div>
               <div id="callerTextOnlyWarning" style="display:none; font-size:12px; color:#fcd34d; background:rgba(251,191,36,0.12); border:1px solid rgba(251,191,36,0.35); border-radius:8px; padding:6px 10px; margin-bottom:10px; line-height:1.35;"></div>
 
@@ -607,83 +632,113 @@
                   </div>
                 </div>
               </div>
-            </div>
 
-            <!-- 2. Card Bingo Verifier (Zero mobile clutter!) -->
-            <div id="callerVerifierCard" class="card caller-order-2">
-              <div class="card-header">
-                <div>
-                  <h2 class="card-title">Card Bingo Verifier</h2>
-                  <p class="card-desc mobile-hide-desc">Enter the card seed printed at the bottom of a player's card to verify bingo automatically.</p>
+              <!-- Consolidated Lifecycle Bar -->
+              <div id="callerLifecycleBar" class="lifecycle-bar" style="display:none;">
+                <button id="btnEndRoundCaller" class="btn btn-success btn-sm" type="button">End Round</button>
+                <div class="lifecycle-bar-right">
+                  <button id="btnEndSessionCaller" class="btn btn-sm btn-danger" type="button">End Session</button>
+                  <div class="overflow-wrap">
+                    <button id="btnCallerMoreMenu" class="btn btn-sm" type="button" aria-haspopup="menu" aria-expanded="false" title="More round &amp; session actions">⋯</button>
+                    <div id="callerMoreMenu" class="overflow-menu" role="menu">
+                      <button id="menuResetKeepCards" class="overflow-item" type="button" role="menuitem">
+                        Reset Board (Keep Cards)
+                        <small>Clear draws &amp; phone daubs, keep same cards</small>
+                      </button>
+                      <button id="menuNewRoundNewCards" class="overflow-item" type="button" role="menuitem">
+                        New Round (New Cards)
+                        <small>Deal fresh phone cards, keep Room Code</small>
+                      </button>
+                      <button id="menuGenerateNewCode" class="overflow-item" type="button" role="menuitem">
+                        Generate New Room Code
+                        <small>Closes current code &amp; issues a fresh 3-letter code</small>
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
-              <div class="verify-input-row">
-                <input id="verifySeedInput" class="input" type="text" inputmode="numeric" placeholder="Card Seed (e.g. 482917)" />
-                <button id="btnVerifyCard" class="btn btn-success" type="button">Verify Card</button>
-                <button id="btnClearVerify" class="btn" type="button">Clear</button>
+            </div>
+
+            <!-- 2. Paper Card Verifier (Collapsible, collapsed by default when 0 paper seeds) -->
+            <div id="callerVerifierCard" class="card caller-order-2">
+              <div id="callerVerifierToggle" class="collapsible-hdr" role="button" tabindex="0" aria-expanded="false">
+                <div>
+                  <h2 class="card-title">📄 Verify Paper Card #</h2>
+                  <p class="card-desc mobile-hide-desc">Enter the card number printed at the bottom of a paper card to verify bingo automatically.</p>
+                </div>
+                <span id="callerVerifierCaret" class="collapsible-caret" aria-hidden="true">▸</span>
               </div>
-              <div id="verifyVerdict" class="verify-verdict" style="display:none;">
-                <div id="verdictTitle" style="font-weight:800; font-size:15px;"></div>
-                <div id="verdictDetail" style="font-size:12.5px; margin-top:3px;"></div>
-              </div>
-              <div id="verifyGridWrap" style="display:none; margin-top:12px;">
-                <div id="verifyColHeaders" class="verify-col-headers"></div>
-                <div id="verifyGrid" class="verify-grid"></div>
+              <div id="callerVerifierBody" class="collapsible-body is-collapsed">
+                <div class="verify-input-row">
+                  <input id="verifySeedInput" class="input" type="text" inputmode="numeric" placeholder="Paper Card # (e.g. 482917)" />
+                  <button id="btnVerifyCard" class="btn btn-success" type="button">Verify Card</button>
+                  <button id="btnClearVerify" class="btn" type="button">Clear</button>
+                </div>
+                <div id="verifyVerdict" class="verify-verdict" style="display:none;">
+                  <div id="verdictTitle" style="font-weight:800; font-size:15px;"></div>
+                  <div id="verdictDetail" style="font-size:12.5px; margin-top:3px;"></div>
+                </div>
+                <div id="verifyGridWrap" style="display:none; margin-top:12px;">
+                  <div id="verifyColHeaders" class="verify-col-headers"></div>
+                  <div id="verifyGrid" class="verify-grid"></div>
+                </div>
               </div>
             </div>
 
-            <!-- 5. Phone Digital Cards (Bottom below Drawn History on mobile!) -->
+            <!-- 5. Room Code & Players (auto-collapses in-game when drawnKeys.length > 0) -->
             <div id="callerPhoneCardsCard" class="card caller-order-5">
-              <div class="card-header">
+              <div class="card-header" style="margin-bottom:0;">
                 <div>
-                  <h2 class="card-title">📱 Phone Digital Cards (Game Code)</h2>
+                  <h2 class="card-title">📱 Room Code &amp; Players</h2>
                   <p class="card-desc">Publish a 3-letter room code so players can scan a QR code and play on their phones.</p>
                 </div>
                 <span id="activeGameLockBadge" class="user-pill" style="display:none;">Open for Joins</span>
               </div>
 
-              <div class="toolbar" style="margin-bottom:12px; padding:9px 12px; border-radius:10px; background:var(--bg); border:1px solid var(--border); flex-wrap:wrap; gap:10px; justify-content:space-between;">
-                <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
-                  <div style="display:flex; align-items:center; gap:8px;">
-                    <label for="gameMaxCardsPerPlayer" class="card-desc" style="margin:0; font-weight:600; color:var(--text); white-space:nowrap;">Cards per Phone</label>
-                    <input id="gameMaxCardsPerPlayer" class="input" type="number" min="1" max="20" step="1" value="1" style="width:70px; padding:5px 8px;" />
+              <div id="callerPhoneCardsBody" class="collapsible-body">
+                <div class="toolbar" style="margin-bottom:12px; padding:9px 12px; border-radius:10px; background:var(--bg); border:1px solid var(--border); flex-wrap:wrap; gap:10px; justify-content:space-between;">
+                  <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+                    <div style="display:flex; align-items:center; gap:8px;">
+                      <label for="gameMaxCardsPerPlayer" class="card-desc" style="margin:0; font-weight:600; color:var(--text); white-space:nowrap;">Cards per Phone</label>
+                      <input id="gameMaxCardsPerPlayer" class="input" type="number" min="1" max="20" step="1" value="1" style="width:70px; padding:5px 8px;" />
+                    </div>
+                    <div id="callerPricingSummaryText" class="card-desc" style="margin:0; font-weight:600; color:var(--text);">
+                      Free — 1 card per phone
+                    </div>
                   </div>
-                  <div id="callerPricingSummaryText" class="card-desc" style="margin:0; font-weight:600; color:var(--text);">
-                    Free — 1 card per phone
-                  </div>
+                  <button id="btnOpenPricingSettings" class="btn btn-sm btn-ghost" type="button" style="display:none;">⚙️ Edit Price in Settings</button>
                 </div>
-                <button id="btnOpenPricingSettings" class="btn btn-sm btn-ghost" type="button" style="display:none;">⚙️ Edit Price in Settings</button>
-              </div>
 
-              <div class="toolbar-group" style="margin-bottom:12px;">
-                <button id="btnPublishGameCode" class="btn btn-primary" type="button">📱 Publish Game Code</button>
-                <button id="btnNewGameCode" class="btn btn-warn" type="button" style="display:none;" title="End current session, invalidate old phone seeds, reset round & generate a new 3-letter code">🎲 New Code</button>
-                <button id="btnEndGameCode" class="btn btn-danger" type="button" style="display:none;">✕ End Code</button>
-              </div>
-
-              <div id="gameCodeActiveBox" class="game-code-active-box" style="display:none;">
-                <div class="game-code-top-row">
-                  <div>
-                    <div class="card-desc" style="margin:0 0 2px;">ACTIVE GAME CODE</div>
-                    <div id="activeGameCodeText" class="game-code-big">---</div>
-                  </div>
-                  <div class="toolbar-group">
-                    <button id="btnShowQrPopup" class="btn btn-sm btn-primary" type="button">📷 Show QR</button>
-                    <button id="btnCopyJoinLink" class="btn btn-sm" type="button">📋 Copy Link</button>
-                    <a id="linkOpenPlayerPreview" class="btn btn-sm" href="../" target="_blank" rel="noopener" style="text-decoration:none;">📱 Player View</a>
-                  </div>
+                <div class="toolbar-group" style="margin-bottom:12px;">
+                  <button id="btnPublishGameCode" class="btn btn-primary" type="button">Start Game Session</button>
+                  <button id="btnNewGameCode" class="btn btn-warn" type="button" style="display:none;" title="End current session, invalidate old phone seeds, reset round & generate a new 3-letter code">🎲 New Code</button>
+                  <button id="btnEndGameCode" class="btn btn-danger" type="button" style="display:none;">✕ End Code</button>
                 </div>
-                <div id="activeGameCodeUrl" class="game-code-url"></div>
-                <div id="gameCodeLedgerInfo" class="card-desc" style="margin-top:6px;">0 mobile cards · 0 paper cards</div>
+
+                <div id="gameCodeActiveBox" class="game-code-active-box" style="display:none;">
+                  <div class="game-code-top-row">
+                    <div>
+                      <div class="card-desc" style="margin:0 0 2px;">ACTIVE GAME CODE</div>
+                      <div id="activeGameCodeText" class="game-code-big">---</div>
+                    </div>
+                    <div class="toolbar-group">
+                      <button id="btnShowQrPopup" class="btn btn-sm btn-primary" type="button">📷 Show QR</button>
+                      <button id="btnCopyJoinLink" class="btn btn-sm" type="button">📋 Copy Link</button>
+                      <a id="linkOpenPlayerPreview" class="btn btn-sm" href="../" target="_blank" rel="noopener" style="text-decoration:none;">📱 Player View</a>
+                    </div>
+                  </div>
+                  <div id="activeGameCodeUrl" class="game-code-url"></div>
+                  <div id="gameCodeLedgerInfo" class="card-desc" style="margin-top:6px;">0 mobile cards · 0 paper cards</div>
+                </div>
               </div>
             </div>
           </div>
 
           <div class="caller-stack">
-            <!-- 3. All Labels Board -->
+            <!-- 3. Flashboard -->
             <div id="callerFlashboardCard" class="card caller-order-3">
               <div class="card-header">
-                <h2 class="card-title">All Labels Board</h2>
+                <h2 class="card-title">Flashboard</h2>
               </div>
               <div id="callerBoardColumns" class="caller-board-columns">
                 <div class="caller-board-empty">Select a library to populate the 5-column board.</div>
@@ -1018,6 +1073,6 @@
   <script src="../shared/qr.js?v=1"></script>
   <script src="../shared/sync.js?v=2"></script>
   <script src="../shared/cast-sender.js?v=2"></script>
-  <script src="studio.js?v=67"></script>
+  <script src="studio.js?v=68"></script>
 </body>
 </html>

@@ -382,7 +382,8 @@ class BingoApiClient(private val tokenStore: TokenStore) {
         playAlongEnabled: Boolean,
         autoDrawSeconds: Int?,
         libraryId: Int? = null,
-        hasFreeSpace: Boolean? = null
+        hasFreeSpace: Boolean? = null,
+        keepCards: Boolean = false
     ): GameSession {
         val body = buildJsonObject {
             put("showQrLobby", showQrLobby)
@@ -390,6 +391,7 @@ class BingoApiClient(private val tokenStore: TokenStore) {
             if (autoDrawSeconds != null) put("autoDrawSeconds", autoDrawSeconds)
             if (libraryId != null) put("libraryId", libraryId)
             if (hasFreeSpace != null) put("hasFreeSpace", hasFreeSpace)
+            if (keepCards) put("keepCards", true)
         }.toString()
         val text = rawRequest("POST", "/sessions/$code/new-round", body)
         return json.decodeFromString<SingleSessionEnvelope>(text).session

@@ -605,3 +605,196 @@ input[type="color"] {
   border-color: rgba(245, 158, 11, 0.45);
   background: rgba(245, 158, 11, 0.1);
 }
+
+/* ==================== Studio UX Redesign: Room Strip, Reveal Group, Collapsibles, Lifecycle Bar ==================== */
+.room-strip {
+  background: linear-gradient(90deg, rgba(99, 102, 241, 0.16), rgba(16, 185, 129, 0.10));
+  border: 1px solid rgba(99, 102, 241, 0.38);
+  border-radius: 12px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.room-strip-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.room-strip-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.room-code-badge {
+  background: #1e1b4b;
+  border: 1px solid #818cf8;
+  color: #e0e7ff;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  padding: 3px 10px;
+  border-radius: 8px;
+}
+.room-meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid var(--border);
+  padding: 4px 9px;
+  border-radius: 999px;
+}
+.live-dot-inline {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success);
+  box-shadow: 0 0 6px var(--success);
+}
+
+/* Bordered 2-Column Audience Call Reveal Group */
+.reveal-group {
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+.reveal-group-title {
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.reveal-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+@media (max-width: 520px) {
+  .reveal-grid { grid-template-columns: 1fr; }
+}
+
+/* Collapsible Headers & Bodies */
+.collapsible-hdr {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+.collapsible-hdr:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+.collapsible-caret {
+  color: var(--muted);
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.2;
+  padding: 2px 4px;
+  flex-shrink: 0;
+}
+.collapsible-body {
+  margin-top: 12px;
+}
+.collapsible-body.is-collapsed {
+  display: none;
+}
+
+/* Consolidated Lifecycle Bar + Overflow Menu */
+.lifecycle-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  position: relative;
+  flex-wrap: wrap;
+}
+.lifecycle-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.overflow-wrap {
+  position: relative;
+}
+.overflow-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  background: #1a2442;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 6px;
+  min-width: 240px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+  display: none;
+  z-index: 30;
+}
+.overflow-menu.open {
+  display: block;
+}
+.overflow-item {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  padding: 8px 10px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  display: block;
+}
+.overflow-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.overflow-item small {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 11px;
+  margin-top: 2px;
+}
+
+/* Inline Round Summary Action Bar */
+.round-summary-bar {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(59, 130, 246, 0.14));
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.round-summary-text {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #d1fae5;
+}
+.round-summary-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}

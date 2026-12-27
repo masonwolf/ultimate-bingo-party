@@ -174,6 +174,7 @@ final class SessionRepo
             'overlayState' => null,
             'overlayExpiresAtMs' => null,
             'roundSummary' => null,
+            'boardResetSeq' => 0,
         ];
     }
 
@@ -261,6 +262,9 @@ final class SessionRepo
         }
         if (array_key_exists('roundSummary', $raw)) {
             $out['roundSummary'] = is_array($raw['roundSummary']) ? $raw['roundSummary'] : null;
+        }
+        if (array_key_exists('boardResetSeq', $raw) && is_numeric($raw['boardResetSeq'])) {
+            $out['boardResetSeq'] = max(0, (int)$raw['boardResetSeq']);
         }
         return $out;
     }
@@ -404,7 +408,8 @@ final class SessionRepo
         int $roundNumber,
         int $cardPriceCents,
         string $status = 'active',
-        bool $isPaused = false
+        bool $isPaused = false,
+        int $boardResetSeq = 0
     ): void {
         $clean = self::sanitizeCode($code);
         if ($clean === null) {
@@ -420,6 +425,7 @@ final class SessionRepo
             'r' => max(1, $roundNumber),
             'p' => max(0, $cardPriceCents),
             'ps' => $isPaused,
+            'br' => max(0, $boardResetSeq),
             'st' => $status,
             'status' => $status,
             'ended' => ($status === 'ended'),
@@ -1416,7 +1422,8 @@ final class SessionRepo
             (int)$summary['roundNumber'],
             (int)$summary['cardPriceCents'],
             'active',
-            !empty($pubCaller['timerPaused']) || !empty($pubCaller['pauseOverlayVisible'])
+            !empty($pubCaller['timerPaused']) || !empty($pubCaller['pauseOverlayVisible']),
+            (int)($pubCaller['boardResetSeq'] ?? 0)
         );
         self::writeDisplaySnapshot($pdo, $sessionId, 'STATE_SYNC');
         return $summary;
@@ -1637,7 +1644,8 @@ final class SessionRepo
                 (int)$sessionState['roundNumber'],
                 (int)$sessionState['cardPriceCents'],
                 'active',
-                !empty($callerState['timerPaused']) || !empty($callerState['pauseOverlayVisible'])
+                !empty($callerState['timerPaused']) || !empty($callerState['pauseOverlayVisible']),
+                (int)($callerState['boardResetSeq'] ?? 0)
             );
             self::writeDisplaySnapshot($pdo, $sessionId, $didDraw ? 'DRAW_UPDATE' : 'STATE_SYNC');
         }
@@ -1801,7 +1809,8 @@ final class SessionRepo
                 (int)$sessionState['roundNumber'],
                 (int)$sessionState['cardPriceCents'],
                 'active',
-                !empty($callerState['timerPaused']) || !empty($callerState['pauseOverlayVisible'])
+                !empty($callerState['timerPaused']) || !empty($callerState['pauseOverlayVisible']),
+                (int)($callerState['boardResetSeq'] ?? 0)
             );
             self::writeDisplaySnapshot($pdo, $sessionId, $didUndo ? 'DRAW_UPDATE' : 'STATE_SYNC');
         }
@@ -2112,7 +2121,8 @@ final class SessionRepo
                 (int)$sessionState['roundNumber'],
                 (int)$sessionState['cardPriceCents'],
                 'active',
-                !empty($callerState['timerPaused']) || !empty($callerState['pauseOverlayVisible'])
+                !empty($callerState['timerPaused']) || !empty($callerState['pauseOverlayVisible']),
+                (int)($callerState['boardResetSeq'] ?? 0)
             );
             self::writeDisplaySnapshot($pdo, $sessionId, $eventType);
         }
@@ -2154,7 +2164,7 @@ final class SessionRepo
             ':uid' => $hostUserId,
         ]);
         $selMeta = $pdo->prepare(
-            "SELECT gs.round_number, gs.card_price_cents, gs.has_free_space AS session_has_free_space, l.has_free_space AS library_has_free_space
+            "SELECT gs.round_number, gs.card_price_cents, gs.caller_state_json, gs.auto_draw_seconds, gs.show_qr_lobby, gs.has_free_space AS session_has_free_space, l.has_free_space AS library_has_free_space
              FROM game_sessions gs
              INNER JOIN libraries l ON l.id = gs.library_id
              WHERE gs.code = :c AND gs.host_user_id = :uid AND gs.status = 'active'
@@ -2168,7 +2178,17 @@ final class SessionRepo
         $roundNumber = max(1, (int)($meta['round_number'] ?? 1));
         $minDraws = self::minDrawsForFreeSpace(self::resolveHasFreeSpace($meta));
         $priceCents = max(0, (int)($meta['card_price_cents'] ?? 0));
-        self::writeLiveHeartbeat($code, count($cleanKeys), $minDraws, $roundNumber, $priceCents, 'active');
+        $metaCallerState = self::callerStateFromRow($meta);
+        self::writeLiveHeartbeat(
+            $code,
+            count($cleanKeys),
+            $minDraws,
+            $roundNumber,
+            $priceCents,
+            'active',
+            false,
+            (int)($metaCallerState['boardResetSeq'] ?? 0)
+        );
         return [
             'code' => $code,
             'started' => $started,
@@ -2286,6 +2306,7 @@ final class SessionRepo
         }
         $stmt = $pdo->prepare(
             "SELECT gs.id, gs.host_user_id, gs.code, gs.status, gs.started, gs.drawn_keys_json, gs.round_number, gs.card_price_cents, gs.max_cards_per_player,
+                    gs.caller_state_json, gs.auto_draw_seconds, gs.show_qr_lobby,
                     (gs.expires_at <= UTC_TIMESTAMP()) AS is_expired,
                     gs.has_free_space AS session_has_free_space, l.name AS library_name, l.has_free_space AS library_has_free_space
              FROM game_sessions gs
@@ -2333,6 +2354,7 @@ final class SessionRepo
         $drawnCount = self::countDrawnKeys(is_string($row['drawn_keys_json'] ?? null) ? $row['drawn_keys_json'] : null);
         $effectiveFreeSpace = self::resolveHasFreeSpace($row);
         $minDraws = self::minDrawsForFreeSpace($effectiveFreeSpace);
+        $callerState = self::callerStateFromRow($row);
         return [
             'code' => (string)$row['code'],
             'libraryName' => (string)$row['library_name'],
@@ -2340,6 +2362,7 @@ final class SessionRepo
             'hasFreeSpace' => $effectiveFreeSpace,
             'started' => !empty($row['started']) || $drawnCount > 0,
             'roundNumber' => max(1, (int)($row['round_number'] ?? 1)),
+            'boardResetSeq' => (int)($callerState['boardResetSeq'] ?? 0),
             'drawnCount' => $drawnCount,
             'minDrawsForBingo' => $minDraws,
             'cardPriceCents' => (int)$row['card_price_cents'],
@@ -2642,6 +2665,9 @@ final class SessionRepo
             $wonStmt->execute([':sid' => $sessionId, ':rnd' => $roundNumber, ':pid' => $playerId]);
             $wonSeeds = array_map(static fn (array $wr): int => (int)$wr['seed'], $wonStmt->fetchAll());
 
+            $callerState = self::callerStateFromRow($row);
+            $boardResetSeq = (int)($callerState['boardResetSeq'] ?? 0);
+
             $pdo->commit();
 
             self::writeDisplaySnapshot($pdo, $sessionId, 'STATE_SYNC');
@@ -2656,6 +2682,7 @@ final class SessionRepo
                 'playerId' => $playerId,
                 'displayName' => $effectiveName,
                 'roundNumber' => $roundNumber,
+                'boardResetSeq' => $boardResetSeq,
                 'drawnCount' => $drawnCount,
                 'minDrawsForBingo' => $minDraws,
                 'game' => [
@@ -2665,6 +2692,7 @@ final class SessionRepo
                     'hasFreeSpace' => $effectiveFreeSpace,
                     'started' => $started,
                     'roundNumber' => $roundNumber,
+                    'boardResetSeq' => $boardResetSeq,
                     'drawnCount' => $drawnCount,
                     'minDrawsForBingo' => $minDraws,
                     'cardPriceCents' => $priceCents,
@@ -3278,7 +3306,8 @@ final class SessionRepo
                 $roundNumber,
                 (int)($sess['card_price_cents'] ?? 0),
                 'active',
-                !empty($callerState['timerPaused']) || !empty($callerState['pauseOverlayVisible'])
+                !empty($callerState['timerPaused']) || !empty($callerState['pauseOverlayVisible']),
+                (int)($callerState['boardResetSeq'] ?? 0)
             );
             self::writeDisplaySnapshot($pdo, $sid, 'CLEAR_OVERLAY');
         }
@@ -3836,7 +3865,8 @@ final class SessionRepo
                 (int)$sessionState['roundNumber'],
                 (int)$sessionState['cardPriceCents'],
                 'active',
-                !empty($callerState['timerPaused']) || !empty($callerState['pauseOverlayVisible'])
+                !empty($callerState['timerPaused']) || !empty($callerState['pauseOverlayVisible']),
+                (int)($callerState['boardResetSeq'] ?? 0)
             );
             self::writeDisplaySnapshot($pdo, $sid, $eventType);
         }
@@ -3931,7 +3961,10 @@ final class SessionRepo
                 $effectiveFreeSpace = !empty($body['hasFreeSpace']);
             }
 
-            $newRound = max(1, (int)($sess['round_number'] ?? 1)) + 1;
+            $keepCards = !empty($body['keepCards']) && !$switchingLibrary;
+            $newRound = $keepCards
+                ? max(1, (int)($sess['round_number'] ?? 1))
+                : max(1, (int)($sess['round_number'] ?? 1)) + 1;
             $showQrLobby = array_key_exists('showQrLobby', $body)
                 ? (!empty($body['showQrLobby']) ? 1 : 0)
                 : (array_key_exists('show_qr_lobby', $sess) ? (int)$sess['show_qr_lobby'] : 1);
@@ -3943,6 +3976,9 @@ final class SessionRepo
                 : (isset($sess['auto_draw_seconds']) && $sess['auto_draw_seconds'] !== null ? (int)$sess['auto_draw_seconds'] : null);
 
             $callerState = self::callerStateFromRow($sess);
+            if ($keepCards) {
+                $callerState['boardResetSeq'] = max(0, (int)($callerState['boardResetSeq'] ?? 0)) + 1;
+            }
             $callerState['showQrLobby'] = (bool)$showQrLobby;
             if ($autoDraw !== null) {
                 $callerState['autoDrawSeconds'] = $autoDraw;
@@ -4005,12 +4041,28 @@ final class SessionRepo
                 }
             }
 
-            $sup = $pdo->prepare(
-                "UPDATE session_bingo_claims
-                 SET status = 'superseded', resolved_at = UTC_TIMESTAMP()
-                 WHERE session_id = :sid AND status IN ('pending', 'verifying')"
-            );
-            $sup->execute([':sid' => $sid]);
+            if ($keepCards) {
+                $sup = $pdo->prepare(
+                    "UPDATE session_bingo_claims
+                     SET status = 'superseded', resolved_at = COALESCE(resolved_at, UTC_TIMESTAMP())
+                     WHERE session_id = :sid AND round_number = :rnd AND status IN ('pending', 'verifying', 'valid', 'bingo')"
+                );
+                $sup->execute([':sid' => $sid, ':rnd' => $newRound]);
+
+                $clrWon = $pdo->prepare(
+                    'UPDATE session_issued_seeds
+                     SET won_at = NULL, winning_detail = NULL
+                     WHERE session_id = :sid AND round_number = :rnd AND won_at IS NOT NULL'
+                );
+                $clrWon->execute([':sid' => $sid, ':rnd' => $newRound]);
+            } else {
+                $sup = $pdo->prepare(
+                    "UPDATE session_bingo_claims
+                     SET status = 'superseded', resolved_at = UTC_TIMESTAMP()
+                     WHERE session_id = :sid AND status IN ('pending', 'verifying')"
+                );
+                $sup->execute([':sid' => $sid]);
+            }
 
             if ((int)($sess['card_price_cents'] ?? 0) === 0) {
                 $prune = $pdo->prepare(
@@ -4042,7 +4094,8 @@ final class SessionRepo
             (int)$summary['roundNumber'],
             (int)$summary['cardPriceCents'],
             'active',
-            false
+            false,
+            (int)($callerState['boardResetSeq'] ?? 0)
         );
         self::writeDisplaySnapshot($pdo, $sid, 'STATE_SYNC');
         return $summary;

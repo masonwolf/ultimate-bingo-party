@@ -133,6 +133,12 @@
     autoDrawWasRunningBeforeOverlay: false,
     lobbyPlayers: [],
     lastLobbyPlayersSig: '',
+    roundSummary: null,
+    roundWinners: [],
+    roomSetupManualOverride: null,
+    roomSetupOverridePhase: '',
+    verifierManualOverride: null,
+    verifierOverrideLibId: null,
     pricingRepublishTimer: null,
     saveTimer: null,
     saveRevision: 0,
@@ -924,6 +930,9 @@
     if (Array.isArray(ss.drawnKeys)) {
       state.drawnKeys = ss.drawnKeys.slice();
     }
+    if ('roundSummary' in ss) {
+      state.roundSummary = (ss.roundSummary && typeof ss.roundSummary === 'object') ? ss.roundSummary : null;
+    }
 
     const cs = ss.callerState;
     if (cs && typeof cs === 'object') {
@@ -972,6 +981,9 @@
       state.isPaused = Boolean(cs.timerPaused || cs.pauseOverlayVisible);
       state.pauseOverlayVisible = Boolean(cs.pauseOverlayVisible);
       state.autoDrawWasRunningBeforeOverlay = Boolean(cs.wasRunningBeforeOverlay);
+      if ('roundSummary' in cs) {
+        state.roundSummary = (cs.roundSummary && typeof cs.roundSummary === 'object') ? cs.roundSummary : null;
+      }
 
       const serverTimerRunning = Boolean(cs.timerActive && !cs.timerPaused && !state.overlayState && cs.timerNextAtMs);
       if (serverTimerRunning) {
@@ -1031,9 +1043,12 @@
     const btnDismissPause = $('btnDismissPauseOverlay');
     const btnDraw = $('btnDrawNext');
     const btnStartRound = $('btnStartNewRound');
+    const btnLifecycleBar = $('callerLifecycleBar');
+    const btnEndRound = $('btnEndRoundCaller');
     const btnEndCaller = $('btnEndSessionCaller');
     const btnUndo = $('btnUndoDraw');
-    const btnReset = $('btnResetGame');
+    const summaryBar = $('callerRoundSummaryBar');
+    const summaryText = $('callerRoundSummaryText');
 
     const attached = isAttachedToActiveLibrary();
     const intervalSec = getAutoDrawIntervalSec();
@@ -1044,7 +1059,21 @@
     const isVerifying = Boolean(state.overlayState && state.overlayState.type === 'verifying');
 
     if (btnStartRound) btnStartRound.style.display = attached ? 'none' : 'inline-flex';
+    if (btnLifecycleBar) btnLifecycleBar.style.display = attached ? 'flex' : 'none';
     if (btnEndCaller) btnEndCaller.style.display = attached ? 'inline-flex' : 'none';
+    if (btnEndRound) btnEndRound.disabled = !attached;
+
+    if (summaryBar) {
+      const showSummary = attached && Boolean(state.roundSummary);
+      summaryBar.style.display = showSummary ? 'flex' : 'none';
+      if (showSummary && summaryText) {
+        const rNum = (state.roundSummary && state.roundSummary.roundNumber) || (state.activeSession && state.activeSession.roundNumber) || 1;
+        const wList = (state.roundSummary && Array.isArray(state.roundSummary.winners)) ? state.roundSummary.winners : [];
+        summaryText.textContent = wList.length > 0
+          ? ('Round ' + rNum + ' summary showing on display (' + wList.length + ' winner' + (wList.length === 1 ? '' : 's') + ').')
+          : ('Round ' + rNum + ' summary showing on display (no winners recorded).');
+      }
+    }
 
     if (chk) {
       chk.checked = enabled;
@@ -1064,7 +1093,6 @@
     }
 
     if (btnUndo) btnUndo.disabled = !attached || drawnCount === 0 || state.drawInFlight;
-    if (btnReset) btnReset.disabled = !attached;
 
     if (btnDraw) {
       btnDraw.style.display = attached ? 'inline-flex' : 'none';
@@ -1755,11 +1783,136 @@
   }
 
   // ==================== TAB 3: LIVE CALLER ====================
+  function getCurrentRoomPhaseKey() {
+    if (!isAttachedToActiveLibrary() || !state.activeSession) return '';
+    const rNum = Number(state.activeSession.roundNumber || 1);
+    const phase = state.drawnKeys.length > 0 ? 'in' : 'pre';
+    return String(state.activeSession.code) + ':' + rNum + ':' + phase;
+  }
+
+  function renderRoomStripAndCollapse(lib) {
+    const strip = $('callerRoomStrip');
+    const body = $('callerPhoneCardsBody');
+    const toggleBtn = $('btnToggleRoomSetup');
+    const attached = isAttachedToActiveLibrary();
+
+    if (!attached) {
+      if (strip) strip.style.display = 'none';
+      if (body) body.classList.remove('is-collapsed');
+      if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'true');
+      return;
+    }
+
+    const s = state.activeSession;
+    const playerCount = Array.isArray(state.lobbyPlayers) ? state.lobbyPlayers.length : 0;
+    const roundNum = Math.max(1, Number(s.roundNumber || 1));
+    const maxCards = Math.max(1, Number(s.maxCardsPerPlayer || 1));
+    const effectiveFree = getEffectiveSessionFreeSpace(lib);
+
+    if (strip) strip.style.display = 'flex';
+    const codeBadge = $('callerRoomCodeBadge');
+    const playersText = $('callerRoomPlayersText');
+    const roundChip = $('callerRoomRoundChip');
+    const cardsChip = $('callerRoomCardsChip');
+    const freeChip = $('callerRoomFreeChip');
+    if (codeBadge) codeBadge.textContent = s.code || '---';
+    if (playersText) playersText.textContent = playerCount + ' player' + (playerCount === 1 ? '' : 's') + ' joined';
+    if (roundChip) roundChip.textContent = 'Round ' + roundNum;
+    if (cardsChip) cardsChip.textContent = maxCards + ' card' + (maxCards === 1 ? '' : 's') + ' / phone';
+    if (freeChip) freeChip.textContent = 'FREE: ' + (effectiveFree ? 'On' : 'Off');
+
+    const phaseKey = getCurrentRoomPhaseKey();
+    if (state.roomSetupOverridePhase !== phaseKey) {
+      state.roomSetupOverridePhase = phaseKey;
+      state.roomSetupManualOverride = null;
+    }
+    const defaultExpanded = state.drawnKeys.length === 0;
+    const isExpanded = state.roomSetupManualOverride === 'expanded'
+      ? true
+      : (state.roomSetupManualOverride === 'collapsed' ? false : defaultExpanded);
+
+    if (body) body.classList.toggle('is-collapsed', !isExpanded);
+    if (toggleBtn) {
+      toggleBtn.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
+      toggleBtn.textContent = isExpanded ? '⚙ Room & Setup ▾' : '⚙ Room & Setup ▸';
+    }
+  }
+
+  function renderVerifierCollapseState(lib) {
+    const body = $('callerVerifierBody');
+    const toggle = $('callerVerifierToggle');
+    const caret = $('callerVerifierCaret');
+    const libId = lib ? Number(lib.id) : null;
+    if (state.verifierOverrideLibId !== libId) {
+      state.verifierOverrideLibId = libId;
+      state.verifierManualOverride = null;
+    }
+    const hasPaperSeeds = Boolean(lib && Array.isArray(lib.paperSeeds) && lib.paperSeeds.length > 0);
+    const isExpanded = state.verifierManualOverride === 'expanded'
+      ? true
+      : (state.verifierManualOverride === 'collapsed' ? false : hasPaperSeeds);
+
+    if (body) body.classList.toggle('is-collapsed', !isExpanded);
+    if (toggle) toggle.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
+    if (caret) caret.textContent = isExpanded ? '▾' : '▸';
+  }
+
+  function closeCallerMoreMenu() {
+    const menu = $('callerMoreMenu');
+    const btn = $('btnCallerMoreMenu');
+    if (menu) menu.classList.remove('open');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+
+  async function triggerEndRoundSummary() {
+    if (!isAttachedToActiveLibrary()) {
+      toast('Start a game session first.', 'warn');
+      return null;
+    }
+    const roundNumber = Math.max(1, Number((state.activeSession && state.activeSession.roundNumber) || 1));
+    const winners = Array.isArray(state.roundWinners) ? state.roundWinners.slice() : [];
+    const payload = { roundNumber: roundNumber, winners: winners };
+    const res = await postCallerState({
+      action: 'end_round_summary',
+      roundSummary: payload
+    });
+    if (res) {
+      state.roundSummary = payload;
+      syncTimedDrawsUi();
+      broadcastDisplayState();
+      if (Cast && Cast.isConnected()) {
+        Cast.sendMessage('ROUND_SUMMARY', { roundNumber: roundNumber, winners: winners, sessionEnded: false });
+      }
+      toast(
+        winners.length > 0
+          ? ('Showing Round ' + roundNumber + ' winners on display!')
+          : ('Showing Round ' + roundNumber + ' summary on display.'),
+        'ok'
+      );
+    }
+    return res;
+  }
+
+  async function handleResetWithTrophyGuard(keepCards) {
+    if (!isAttachedToActiveLibrary()) {
+      toast('Start a game session first.', 'warn');
+      return;
+    }
+    const hasWinners = Array.isArray(state.roundWinners) && state.roundWinners.length > 0;
+    if (hasWinners && !state.roundSummary) {
+      await triggerEndRoundSummary();
+      toast('Showing round winners on display — click Play Again (Keep Cards) when ready to clear the board.', 'info');
+      return;
+    }
+    await handleResetGame(false, { keepCards: Boolean(keepCards) });
+  }
+
   function renderCallerTab() {
     if (!isAttachedToActiveLibrary()) {
       state.drawnKeys = [];
       state.overlayState = null;
       state.roundSummary = null;
+      state.roundWinners = [];
     }
     updateTopbar();
     const lib = getActiveLib();
@@ -1899,6 +2052,8 @@
     if (state.activeVerifiedSeed !== null) {
       runCardVerification(state.activeVerifiedSeed, true, { triggerOverlay: false });
     }
+    renderRoomStripAndCollapse(lib);
+    renderVerifierCollapseState(lib);
     renderPhoneCardsPanel();
     renderSessionBanners();
   }
@@ -1997,7 +2152,7 @@
     if (!s) {
       lockBadge.style.display = 'none';
       activeBox.style.display = 'none';
-      btnPub.textContent = '📱 Publish Game Code';
+      btnPub.textContent = 'Start Game Session';
       btnNew.style.display = 'none';
       btnEnd.style.display = 'none';
       return;
@@ -2113,6 +2268,7 @@
     try {
       const poll = await Api.request('/sessions/' + encodeURIComponent(sessionObj.code) + '/poll');
       if (poll && poll.ok) {
+        state.roundWinners = Array.isArray(poll.roundWinners) ? poll.roundWinners : [];
         await applyAuthoritativeSessionState(poll, { skipCastSync: true });
         if (Array.isArray(poll.players)) {
           state.lobbyPlayers = poll.players;
@@ -2399,6 +2555,9 @@
       }
 
       const activeLib = getActiveLib();
+      if (Array.isArray(res && res.roundWinners)) {
+        state.roundWinners = res.roundWinners;
+      }
       const serverVer = typeof res.stateVersion === 'number' ? res.stateVersion : 0;
       const libChanged = Boolean(res.libraryId && (!activeLib || Number(res.libraryId) !== Number(activeLib.id)));
       if (serverVer > (state.stateVersion || 0) || libChanged) {
@@ -2763,14 +2922,18 @@
     }
   }
 
-  async function handleResetGame(skipConfirm) {
+  async function handleResetGame(skipConfirm, opts) {
+    const o = Object.assign({ keepCards: false }, opts || {});
     if (!isAttachedToActiveLibrary()) {
-      if (!skipConfirm) toast('Start a new round or join an active session first.', 'warn');
+      if (!skipConfirm) toast('Start a game session or join an active session first.', 'warn');
       return;
     }
     if (skipConfirm && state.isPaused) return;
-    if (!skipConfirm && state.drawnKeys.length > 0 && !window.confirm('Start a new game and clear all drawn labels?')) {
-      return;
+    if (!skipConfirm && state.drawnKeys.length > 0) {
+      const msg = o.keepCards
+        ? 'Reset the board and clear phone daubs? Players keep their exact same cards.'
+        : 'Start a new round and clear all drawn labels? Players will receive fresh cards.';
+      if (!window.confirm(msg)) return;
     }
     stopAutoDrawTimer({ clearPause: true, resetRemaining: true });
     clearAutoDismissOverlayTimer();
@@ -2778,10 +2941,13 @@
     const activeSess = state.activeSession;
 
     try {
+      const body = o.keepCards ? { keepCards: true } : {};
       const res = await Api.request('/sessions/' + encodeURIComponent(activeSess.code) + '/new-round', {
         method: 'POST',
-        body: {}
+        body: body
       });
+      state.roundSummary = null;
+      state.roundWinners = [];
       if (res && res.session) {
         state.activeSession = Object.assign({}, state.activeSession, res.session);
         const idx = state.hostSessions.findIndex((s) => s.code === activeSess.code);
@@ -2799,7 +2965,11 @@
       }
       clearVerification();
       const roundNum = state.activeSession && state.activeSession.roundNumber ? state.activeSession.roundNumber : null;
-      toast(roundNum ? ('Started Round ' + roundNum + ' — player cards cleared.') : 'Started a fresh game.', 'ok');
+      if (o.keepCards) {
+        toast('Board reset — players kept their cards and daubs were cleared.', 'ok');
+      } else {
+        toast(roundNum ? ('Started Round ' + roundNum + ' — fresh player cards dealt.') : 'Started a fresh round.', 'ok');
+      }
     } catch (err) {
       toast('Could not start new round on server: ' + (err.message || err), 'err');
     }
@@ -4966,8 +5136,115 @@
   }
   $('btnDrawNext').addEventListener('click', handleDrawNext);
   $('btnUndoDraw').addEventListener('click', handleUndoDraw);
-  $('btnResetGame').addEventListener('click', () => handleResetGame(false));
   $('btnDismissOverlay').addEventListener('click', dismissOverlayAndResumeTimer);
+
+  // Guided Library next-step CTAs
+  const btnLibPrintCards = $('btnLibPrintCards');
+  if (btnLibPrintCards) btnLibPrintCards.addEventListener('click', () => switchTab('designer'));
+  const btnLibRunLiveGame = $('btnLibRunLiveGame');
+  if (btnLibRunLiveGame) btnLibRunLiveGame.addEventListener('click', () => switchTab('caller'));
+
+  // Quick Display Settings jump from Live Caller header
+  const btnCallerDisplaySettings = $('btnCallerDisplaySettings');
+  if (btnCallerDisplaySettings) {
+    btnCallerDisplaySettings.addEventListener('click', () => {
+      switchTab('settings');
+      const target = $('dispTheme');
+      if (target && target.scrollIntoView) {
+        setTimeout(() => target.scrollIntoView({ behavior: 'smooth', block: 'center' }), 40);
+      }
+    });
+  }
+
+  // Room Summary Strip quick buttons
+  const btnStripShowQr = $('btnStripShowQr');
+  if (btnStripShowQr) {
+    btnStripShowQr.addEventListener('click', () => {
+      if (!state.activeSession) return;
+      const lib = getActiveLib();
+      const w = openQrPopupShell();
+      renderQrIntoPopupOrModal(w, state.activeSession.code, lib ? lib.name : 'Ultimate Bingo Party');
+    });
+  }
+  const btnToggleRoomSetup = $('btnToggleRoomSetup');
+  if (btnToggleRoomSetup) {
+    btnToggleRoomSetup.addEventListener('click', () => {
+      const body = $('callerPhoneCardsBody');
+      const currentlyCollapsed = body ? body.classList.contains('is-collapsed') : false;
+      state.roomSetupOverridePhase = getCurrentRoomPhaseKey();
+      state.roomSetupManualOverride = currentlyCollapsed ? 'expanded' : 'collapsed';
+      renderRoomStripAndCollapse(getActiveLib());
+    });
+  }
+
+  // Collapsible Paper Card Verifier header
+  const callerVerifierToggle = $('callerVerifierToggle');
+  if (callerVerifierToggle) {
+    const toggleVerifier = () => {
+      const body = $('callerVerifierBody');
+      const currentlyCollapsed = body ? body.classList.contains('is-collapsed') : true;
+      const lib = getActiveLib();
+      state.verifierOverrideLibId = lib ? Number(lib.id) : null;
+      state.verifierManualOverride = currentlyCollapsed ? 'expanded' : 'collapsed';
+      renderVerifierCollapseState(lib);
+    };
+    callerVerifierToggle.addEventListener('click', toggleVerifier);
+    callerVerifierToggle.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggleVerifier();
+      }
+    });
+  }
+
+  // Consolidated Lifecycle Bar + Trophy Summary + Overflow Menu
+  const btnEndRoundCaller = $('btnEndRoundCaller');
+  if (btnEndRoundCaller) btnEndRoundCaller.addEventListener('click', () => triggerEndRoundSummary());
+  const btnPlayAgainKeepCards = $('btnPlayAgainKeepCards');
+  if (btnPlayAgainKeepCards) btnPlayAgainKeepCards.addEventListener('click', () => handleResetGame(false, { keepCards: true }));
+  const btnNewRoundNewCards = $('btnNewRoundNewCards');
+  if (btnNewRoundNewCards) btnNewRoundNewCards.addEventListener('click', () => handleResetGame(false, { keepCards: false }));
+
+  const btnCallerMoreMenu = $('btnCallerMoreMenu');
+  const callerMoreMenu = $('callerMoreMenu');
+  if (btnCallerMoreMenu && callerMoreMenu) {
+    btnCallerMoreMenu.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = !callerMoreMenu.classList.contains('open');
+      callerMoreMenu.classList.toggle('open', willOpen);
+      btnCallerMoreMenu.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    });
+    document.addEventListener('click', (e) => {
+      if (!callerMoreMenu.classList.contains('open')) return;
+      if (!callerMoreMenu.contains(e.target) && e.target !== btnCallerMoreMenu) {
+        closeCallerMoreMenu();
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeCallerMoreMenu();
+    });
+  }
+  const menuResetKeepCards = $('menuResetKeepCards');
+  if (menuResetKeepCards) {
+    menuResetKeepCards.addEventListener('click', () => {
+      closeCallerMoreMenu();
+      handleResetWithTrophyGuard(true);
+    });
+  }
+  const menuNewRoundNewCards = $('menuNewRoundNewCards');
+  if (menuNewRoundNewCards) {
+    menuNewRoundNewCards.addEventListener('click', () => {
+      closeCallerMoreMenu();
+      handleResetWithTrophyGuard(false);
+    });
+  }
+  const menuGenerateNewCode = $('menuGenerateNewCode');
+  if (menuGenerateNewCode) {
+    menuGenerateNewCode.addEventListener('click', () => {
+      closeCallerMoreMenu();
+      publishGameCode({ forceNewCode: true, openQrPopup: true });
+    });
+  }
   $('btnVerifyCard').addEventListener('click', () => runCardVerification($('verifySeedInput').value, false, { triggerOverlay: true }));
   $('verifySeedInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') runCardVerification($('verifySeedInput').value, false, { triggerOverlay: true }); });
   $('btnClearVerify').addEventListener('click', clearVerification);

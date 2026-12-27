@@ -1987,12 +1987,24 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun startNewRoundSameLibrary() {
+    fun resetBoardKeepCards() {
         val sess = _ui.value.activeSession ?: return
         val lib = _ui.value.selectedLibrary ?: return
+        if (_ui.value.roundWinners.isNotEmpty() && !_ui.value.roundSummaryMode) {
+            endRoundWithTrophy()
+            showToast("Showing round winners — tap Play Again (Keep Cards) when ready to clear the board.")
+            return
+        }
         val showQr = _ui.value.showQrLobby
         val playAlong = _ui.value.playAlongEnabled && _ui.value.displaySettings.cardPriceCents == 0
         val autoSec = _ui.value.autoDrawSeconds
+
+        claimQueueJob?.cancel()
+        claimQueueJob = null
+        autoDrawJob?.cancel()
+        autoDrawJob = null
+        autoDrawWasRunningBeforeClaim = false
+        lastPushedOverlayKey = null
 
         viewModelScope.launch {
             _ui.update { it.copy(busy = true) }
@@ -2001,7 +2013,78 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                     code = sess.code,
                     showQrLobby = showQr,
                     playAlongEnabled = playAlong,
-                    autoDrawSeconds = autoSec
+                    autoDrawSeconds = autoSec,
+                    keepCards = true
+                )
+            }.onSuccess { updatedSess ->
+                tokenStore.saveLocalDraws(lib.id, emptyList())
+                hostExitedSessionCode = null
+                _ui.update {
+                    it.copy(
+                        busy = false,
+                        activeSession = updatedSess,
+                        roundNumber = updatedSess.roundNumber,
+                        drawnKeys = emptyList(),
+                        roundWinners = emptyList(),
+                        hostWonSeeds = emptySet(),
+                        hostDaubedKeysBySeed = emptyMap(),
+                        hostLastClaimedDraw = -1,
+                        postBingoWinner = null,
+                        activeClaimBanner = null,
+                        roundSummaryMode = false,
+                        gamePaused = false,
+                        pauseOverlayVisible = false,
+                        isPlayAlongPlaying = false,
+                        verifyResult = null,
+                        activeOverlayId = null,
+                        timerActive = false,
+                        timerNextAtMs = null,
+                        timerRemainingMs = null,
+                        finalDrawCompleted = false,
+                        finalDrawCompletedAtMs = null,
+                        stateVersion = updatedSess.stateVersion.takeIf { v -> v > 0 } ?: it.stateVersion,
+                        playAlongEnabled = playAlong,
+                        autoDrawRunning = false,
+                        autoDrawRemainingSec = autoSec
+                    )
+                }
+                pushFullCastSync()
+                showToast("Board reset — Round ${updatedSess.roundNumber} ready (cards kept)!")
+            }.onFailure { e ->
+                _ui.update { it.copy(busy = false) }
+                showToast(e.message ?: "Could not reset board.")
+            }
+        }
+    }
+
+    fun startNewRoundSameLibrary(forceSkipSummary: Boolean = false) {
+        val sess = _ui.value.activeSession ?: return
+        val lib = _ui.value.selectedLibrary ?: return
+        if (!forceSkipSummary && _ui.value.roundWinners.isNotEmpty() && !_ui.value.roundSummaryMode) {
+            endRoundWithTrophy()
+            showToast("Showing round winners — tap New Round (New Cards) when ready to deal fresh cards.")
+            return
+        }
+        val showQr = _ui.value.showQrLobby
+        val playAlong = _ui.value.playAlongEnabled && _ui.value.displaySettings.cardPriceCents == 0
+        val autoSec = _ui.value.autoDrawSeconds
+
+        claimQueueJob?.cancel()
+        claimQueueJob = null
+        autoDrawJob?.cancel()
+        autoDrawJob = null
+        autoDrawWasRunningBeforeClaim = false
+        lastPushedOverlayKey = null
+
+        viewModelScope.launch {
+            _ui.update { it.copy(busy = true) }
+            runCatching {
+                api.startNewRound(
+                    code = sess.code,
+                    showQrLobby = showQr,
+                    playAlongEnabled = playAlong,
+                    autoDrawSeconds = autoSec,
+                    keepCards = false
                 )
             }.onSuccess { updatedSess ->
                 tokenStore.saveLocalDraws(lib.id, emptyList())
@@ -2022,6 +2105,13 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                         pauseOverlayVisible = false,
                         isPlayAlongPlaying = false,
                         verifyResult = null,
+                        activeOverlayId = null,
+                        timerActive = false,
+                        timerNextAtMs = null,
+                        timerRemainingMs = null,
+                        finalDrawCompleted = false,
+                        finalDrawCompletedAtMs = null,
+                        stateVersion = updatedSess.stateVersion.takeIf { v -> v > 0 } ?: it.stateVersion,
                         roundWinners = emptyList(),
                         playAlongEnabled = playAlong,
                         autoDrawRunning = false,

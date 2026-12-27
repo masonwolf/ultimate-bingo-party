@@ -94,6 +94,7 @@
   let currentPlayerToken = '';
   let currentPlayerName = '';
   let currentRound = 1;
+  let currentBoardResetSeq = 0;
   let liveDrawnCount = 0;
   let liveMinDraws = 4;
   let lastClaimedDraw = -1;
@@ -384,6 +385,28 @@
     }, 1000);
   }
 
+  function handleBoardResetKeepCards() {
+    if (!activeGame) return;
+    stopClaimPolling();
+    activeClaimId = null;
+    claimSubmitting = false;
+    lastClaimedDraw = -1;
+    wonSeeds = new Set();
+    setClaimStatusBanner('', '');
+
+    const hasFreeSpace = activeGame.hasFreeSpace !== false;
+    activeCards.forEach(function (entry) {
+      entry.markedSet = new Set();
+      if (hasFreeSpace) {
+        entry.markedSet.add(12);
+      }
+    });
+
+    savePlayerSession();
+    renderPlayerCards();
+    showToast('Board reset — daubs cleared! Keeping your current cards.');
+  }
+
   async function handleNewRoundDetected(newRound, priceCents) {
     if (!activeGame || isRefreshingRound) return;
     isRefreshingRound = true;
@@ -489,10 +512,23 @@
         const newDraw = Number.isFinite(Number(hb.d)) ? Number(hb.d) : liveDrawnCount;
         const newMin = Number.isFinite(Number(hb.min)) && Number(hb.min) > 0 ? Number(hb.min) : liveMinDraws;
         const newRound = Number.isFinite(Number(hb.r)) && Number(hb.r) > 0 ? Number(hb.r) : currentRound;
+        const newBr = (hb.br !== undefined && hb.br !== null && Number.isFinite(Number(hb.br)) && Number(hb.br) >= 0)
+          ? Number(hb.br)
+          : currentBoardResetSeq;
         const priceCents = Number.isFinite(Number(hb.p)) ? Number(hb.p) : (Number(activeGame.cardPriceCents) || 0);
 
         if (newRound > currentRound) {
+          currentBoardResetSeq = newBr;
           handleNewRoundDetected(newRound, priceCents);
+          return;
+        }
+
+        if (newBr > currentBoardResetSeq) {
+          currentBoardResetSeq = newBr;
+          liveDrawnCount = newDraw;
+          liveMinDraws = newMin;
+          isHostPaused = Boolean(hb.ps);
+          handleBoardResetKeepCards();
           return;
         }
 
@@ -1364,6 +1400,11 @@
     const issuedSeeds = Array.isArray(data.seeds) && data.seeds.length > 0 ? data.seeds : [data.seed];
     activeGame = data.game;
     currentRound = Math.max(1, Number(data.roundNumber || (activeGame && activeGame.roundNumber) || 1));
+    currentBoardResetSeq = Math.max(0, Number(
+      data.boardResetSeq !== undefined
+        ? data.boardResetSeq
+        : ((activeGame && activeGame.boardResetSeq !== undefined) ? activeGame.boardResetSeq : 0)
+    ));
     liveDrawnCount = Math.max(0, Number(data.drawnCount !== undefined ? data.drawnCount : (activeGame.drawnCount || 0)));
     liveMinDraws = Math.max(1, Number(data.minDrawsForBingo || activeGame.minDrawsForBingo || (activeGame.hasFreeSpace ? 4 : 5)));
     lastClaimedDraw = -1;

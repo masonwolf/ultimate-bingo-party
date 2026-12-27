@@ -32,7 +32,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -42,6 +42,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -77,6 +79,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -155,6 +159,7 @@ fun LiveCallerScreen(
     onSubmitHostBingo: () -> Unit,
     onKeepPlayingAfterBingo: () -> Unit,
     onEndRoundWithTrophy: () -> Unit,
+    onResetBoardKeepCards: () -> Unit = {},
     onStartNewRound: () -> Unit,
     onSwitchLibrary: () -> Unit,
     onDismissCastDisconnect: () -> Unit,
@@ -221,10 +226,23 @@ fun LiveCallerScreen(
 
     var seedInput by remember { mutableStateOf("") }
     var confirmReset by remember { mutableStateOf(false) }
+    var confirmNewRound by remember { mutableStateOf(false) }
     var confirmEndRoundPanel by remember { mutableStateOf(false) }
     var confirmNewCode by remember { mutableStateOf(false) }
     var confirmEndCode by remember { mutableStateOf(false) }
     var confirmStartNewEndingOther by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+    var revealExpanded by remember { mutableStateOf(ui.drawnKeys.isEmpty()) }
+    var wasEmptyBeforeDraw by remember { mutableStateOf(ui.drawnKeys.isEmpty()) }
+    LaunchedEffect(ui.drawnKeys.isEmpty()) {
+        val isEmpty = ui.drawnKeys.isEmpty()
+        if (wasEmptyBeforeDraw && !isEmpty) {
+            revealExpanded = false
+        } else if (!wasEmptyBeforeDraw && isEmpty) {
+            revealExpanded = true
+        }
+        wasEmptyBeforeDraw = isEmpty
+    }
     var selectedHostCardIdx by remember(ui.hostSeeds) { mutableStateOf(0) }
     val isAttached = ui.activeSession != null && ui.activeSession.libraryId == lib.id
     val otherActiveSession = if (!isAttached) ui.activeSessions.firstOrNull { it.libraryId != lib.id } else null
@@ -257,11 +275,7 @@ fun LiveCallerScreen(
                 },
                 actions = {
                     IconButton(onClick = onOpenStudio) {
-                        Icon(
-                            Icons.Filled.Build,
-                            contentDescription = "Open Studio in Browser",
-                            tint = BingoColors.Text
-                        )
+                        OpenInBrowserIcon(tint = BingoColors.Text)
                     }
                     if (isAttached || cast.connected) {
                         NativeCastButton()
@@ -281,6 +295,32 @@ fun LiveCallerScreen(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // ==================== TOP ROOM CODE / QR PILL ====================
+            if (isAttached && ui.activeSession != null) {
+                val sess = ui.activeSession
+                val playerWord = if (ui.lobbyPlayers.size == 1) "player" else "players"
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xFF131C33))
+                        .border(1.dp, BingoColors.Primary.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                        .clickable { onShowQr(true) }
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = "Room: ${sess.code} · ${ui.lobbyPlayers.size} $playerWord · Show QR",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF93C5FD),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
             // ==================== CAST DISCONNECT GUARD BANNER ====================
             ui.castDisconnectBanner?.let { msg ->
                 Row(
@@ -456,22 +496,33 @@ fun LiveCallerScreen(
                             )
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(
-                                onClick = onStartNewRound,
-                                enabled = !ui.busy && ui.activeSession != null,
-                                modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.buttonColors(containerColor = BingoColors.Success, contentColor = Color(0xFF052E16)),
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Text("🔄 Start New Round", fontWeight = FontWeight.Black, fontSize = 13.sp)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Button(
+                                    onClick = onResetBoardKeepCards,
+                                    enabled = !ui.busy && ui.activeSession != null,
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.buttonColors(containerColor = BingoColors.Success, contentColor = Color(0xFF052E16)),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text("Play Again (Keep Cards)", fontWeight = FontWeight.Black, fontSize = 12.sp, textAlign = TextAlign.Center)
+                                }
+                                Button(
+                                    onClick = onStartNewRound,
+                                    enabled = !ui.busy && ui.activeSession != null,
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB), contentColor = Color.White),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text("New Round (New Cards)", fontWeight = FontWeight.Black, fontSize = 12.sp, textAlign = TextAlign.Center)
+                                }
                             }
                             OutlinedButton(
                                 onClick = onSwitchLibrary,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(10.dp)
                             ) {
-                                Text("📚 Switch Library", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text("Switch Library", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             }
                         }
                     }
@@ -885,187 +936,224 @@ fun LiveCallerScreen(
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clickable { onSetShowCallColumn(!ui.showCallColumn) }
-                                .padding(end = 4.dp)
-                        ) {
-                            Checkbox(
-                                checked = ui.showCallColumn,
-                                onCheckedChange = onSetShowCallColumn
-                            )
-                            Text(
-                                "Show column",
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                                color = BingoColors.Text
-                            )
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .alpha(if (ui.showCallColumn) 1f else 0.5f)
-                                .clickable(enabled = ui.showCallColumn) {
-                                    onSetWaitToShowCallColumn(!ui.waitToShowCallColumn)
-                                }
-                                .padding(end = 4.dp)
-                        ) {
-                            Checkbox(
-                                checked = ui.waitToShowCallColumn,
-                                onCheckedChange = onSetWaitToShowCallColumn,
-                                enabled = ui.showCallColumn
-                            )
-                            Text(
-                                "Wait to show column",
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                                color = BingoColors.Text
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clickable { onSetShowCallLabel(!ui.showCallLabel) }
-                                .padding(end = 4.dp)
-                        ) {
-                            Checkbox(
-                                checked = ui.showCallLabel,
-                                onCheckedChange = onSetShowCallLabel
-                            )
-                            Text(
-                                "Show label",
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                                color = BingoColors.Text
-                            )
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .alpha(if (ui.showCallLabel) 1f else 0.5f)
-                                .clickable(enabled = ui.showCallLabel) {
-                                    onSetWaitToShowCallLabel(!ui.waitToShowCallLabel)
-                                }
-                                .padding(end = 4.dp)
-                        ) {
-                            Checkbox(
-                                checked = ui.waitToShowCallLabel,
-                                onCheckedChange = onSetWaitToShowCallLabel,
-                                enabled = ui.showCallLabel
-                            )
-                            Text(
-                                "Wait to show label",
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                                color = BingoColors.Text
-                            )
-                        }
-                    }
-
                     val isRevealRestricted = !ui.showCallColumn || ui.waitToShowCallColumn || !ui.showCallLabel || ui.waitToShowCallLabel
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                onUpdateDisplaySettings { it.copy(showNumberOnOverlay = !it.showNumberOnOverlay) }
-                            }
-                            .padding(end = 4.dp)
-                    ) {
-                        Checkbox(
-                            checked = ui.displaySettings.showNumberOnOverlay,
-                            onCheckedChange = { checked ->
-                                onUpdateDisplaySettings { it.copy(showNumberOnOverlay = checked) }
-                            }
-                        )
-                        Text(
-                            "Show #number badge on overlay",
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp,
-                            color = BingoColors.Text
-                        )
+                    val revealSummaryParts = buildList {
+                        if (ui.showCallColumn) add(if (ui.waitToShowCallColumn) "Col (wait)" else "Col")
+                        if (ui.showCallLabel) add(if (ui.waitToShowCallLabel) "Label (wait)" else "Label")
+                        if (ui.displaySettings.showNumberOnOverlay) add("#")
+                        if (!isRevealRestricted && ui.displaySettings.includeCurrentInHistory) add("Recent")
                     }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .alpha(if (!isRevealRestricted) 1f else 0.5f)
-                            .clickable(enabled = !isRevealRestricted) {
-                                onUpdateDisplaySettings { it.copy(includeCurrentInHistory = !it.includeCurrentInHistory) }
-                            }
-                            .padding(end = 4.dp)
-                    ) {
-                        Checkbox(
-                            checked = !isRevealRestricted && ui.displaySettings.includeCurrentInHistory,
-                            onCheckedChange = { checked ->
-                                onUpdateDisplaySettings { it.copy(includeCurrentInHistory = checked) }
-                            },
-                            enabled = !isRevealRestricted
-                        )
-                        Text(
-                            "Include current draw in recent calls bar",
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp,
-                            color = BingoColors.Text
-                        )
+                    val revealSummaryText = if (revealSummaryParts.isEmpty()) {
+                        "Audience Call Reveal · Hidden"
+                    } else {
+                        "Audience Call Reveal · ${revealSummaryParts.joinToString(" · ")}"
                     }
 
-                    val textOnlyCount = remember(lib.items) {
-                        lib.items.count { it.imageRef.isBlank() }
-                    }
-                    if ((!ui.showCallLabel || ui.waitToShowCallLabel) && textOnlyCount > 0) {
-                        val noun = if (textOnlyCount == 1) "item in this library is" else "items in this library are"
-                        Text(
-                            text = "⚠️ $textOnlyCount $noun text-only (no image) — their labels will still show immediately.",
-                            fontSize = 11.5.sp,
-                            color = Color(0xFFFCD34D),
-                            lineHeight = 15.sp,
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(BingoColors.Elevated.copy(alpha = 0.55f))
+                            .border(1.dp, BingoColors.Border, RoundedCornerShape(10.dp))
+                    ) {
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0x1FFBBF24))
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
-                    }
+                                .clickable { revealExpanded = !revealExpanded }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (revealExpanded) "Audience Call Reveal" else revealSummaryText,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (revealExpanded) BingoColors.Muted else BingoColors.Text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = if (revealExpanded) "▴" else "▾",
+                                fontSize = 14.sp,
+                                color = BingoColors.Muted,
+                                modifier = Modifier.padding(start = 8.dp)
+                            )
+                        }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = onUndo,
-                            enabled = isAttached && drawnItems.isNotEmpty() && !ui.drawInFlight,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(9.dp)
-                        ) { Text("↩ Undo") }
+                        if (revealExpanded) {
+                            HorizontalDivider(color = BingoColors.Border)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .clickable { onSetShowCallColumn(!ui.showCallColumn) }
+                                            .padding(end = 4.dp)
+                                    ) {
+                                        Checkbox(
+                                            checked = ui.showCallColumn,
+                                            onCheckedChange = onSetShowCallColumn
+                                        )
+                                        Text(
+                                            "Show column",
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.sp,
+                                            color = BingoColors.Text
+                                        )
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .alpha(if (ui.showCallColumn) 1f else 0.5f)
+                                            .clickable(enabled = ui.showCallColumn) {
+                                                onSetWaitToShowCallColumn(!ui.waitToShowCallColumn)
+                                            }
+                                            .padding(end = 4.dp)
+                                    ) {
+                                        Checkbox(
+                                            checked = ui.waitToShowCallColumn,
+                                            onCheckedChange = onSetWaitToShowCallColumn,
+                                            enabled = ui.showCallColumn
+                                        )
+                                        Text(
+                                            "Wait to show column",
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.sp,
+                                            color = BingoColors.Text
+                                        )
+                                    }
+                                }
 
-                        OutlinedButton(
-                            onClick = { if (drawnItems.isNotEmpty()) confirmReset = true else onReset() },
-                            enabled = isAttached,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(9.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFCA5A5))
-                        ) { Text("↻ Reset") }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .clickable { onSetShowCallLabel(!ui.showCallLabel) }
+                                            .padding(end = 4.dp)
+                                    ) {
+                                        Checkbox(
+                                            checked = ui.showCallLabel,
+                                            onCheckedChange = onSetShowCallLabel
+                                        )
+                                        Text(
+                                            "Show label",
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.sp,
+                                            color = BingoColors.Text
+                                        )
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .alpha(if (ui.showCallLabel) 1f else 0.5f)
+                                            .clickable(enabled = ui.showCallLabel) {
+                                                onSetWaitToShowCallLabel(!ui.waitToShowCallLabel)
+                                            }
+                                            .padding(end = 4.dp)
+                                    ) {
+                                        Checkbox(
+                                            checked = ui.waitToShowCallLabel,
+                                            onCheckedChange = onSetWaitToShowCallLabel,
+                                            enabled = ui.showCallLabel
+                                        )
+                                        Text(
+                                            "Wait to show label",
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.sp,
+                                            color = BingoColors.Text
+                                        )
+                                    }
+                                }
 
-                        if (isAttached) {
-                            OutlinedButton(
-                                onClick = { confirmEndCode = true },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(9.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFCA5A5))
-                            ) { Text("End") }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            onUpdateDisplaySettings { it.copy(showNumberOnOverlay = !it.showNumberOnOverlay) }
+                                        }
+                                        .padding(end = 4.dp)
+                                ) {
+                                    Checkbox(
+                                        checked = ui.displaySettings.showNumberOnOverlay,
+                                        onCheckedChange = { checked ->
+                                            onUpdateDisplaySettings { it.copy(showNumberOnOverlay = checked) }
+                                        }
+                                    )
+                                    Text(
+                                        "Show #number badge on overlay",
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp,
+                                        color = BingoColors.Text
+                                    )
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .alpha(if (!isRevealRestricted) 1f else 0.5f)
+                                        .clickable(enabled = !isRevealRestricted) {
+                                            onUpdateDisplaySettings { it.copy(includeCurrentInHistory = !it.includeCurrentInHistory) }
+                                        }
+                                        .padding(end = 4.dp)
+                                ) {
+                                    Checkbox(
+                                        checked = !isRevealRestricted && ui.displaySettings.includeCurrentInHistory,
+                                        onCheckedChange = { checked ->
+                                            onUpdateDisplaySettings { it.copy(includeCurrentInHistory = checked) }
+                                        },
+                                        enabled = !isRevealRestricted
+                                    )
+                                    Text(
+                                        "Include current draw in recent calls bar",
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp,
+                                        color = BingoColors.Text
+                                    )
+                                }
+
+                                val textOnlyCount = remember(lib.items) {
+                                    lib.items.count { it.imageRef.isBlank() }
+                                }
+                                if ((!ui.showCallLabel || ui.waitToShowCallLabel) && textOnlyCount > 0) {
+                                    val noun = if (textOnlyCount == 1) "item in this library is" else "items in this library are"
+                                    Text(
+                                        text = "⚠️ $textOnlyCount $noun text-only (no image) — their labels will still show immediately.",
+                                        fontSize = 11.5.sp,
+                                        color = Color(0xFFFCD34D),
+                                        lineHeight = 15.sp,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color(0x1FFBBF24))
+                                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
                         }
                     }
+
+                    OutlinedButton(
+                        onClick = onUndo,
+                        enabled = isAttached && drawnItems.isNotEmpty() && !ui.drawInFlight,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(9.dp)
+                    ) { Text("↩ Undo Last Draw") }
                 }
             }
 
@@ -1335,7 +1423,7 @@ fun LiveCallerScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("All Labels Board", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                            Text("Flashboard", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
                             OutlinedButton(onClick = onToggleFlashboard, shape = RoundedCornerShape(8.dp)) {
                                 Text(if (ui.showFlashboard) "Hide" else "Show")
                             }
@@ -1460,13 +1548,13 @@ fun LiveCallerScreen(
                 }
             }
 
-            // ==================== 7. PHONE DIGITAL CARDS (GAME CODE) ====================
+            // ==================== 7. ROOM CODE & PLAYERS ====================
             Card(
                 colors = CardDefaults.cardColors(containerColor = BingoColors.Card),
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("📱 Phone Digital Cards (Game Code)", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                    Text("📱 Room Code & Players", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
                     val sess = ui.activeSession
                     if (sess == null) {
                         Button(
@@ -1518,20 +1606,96 @@ fun LiveCallerScreen(
                                     fontSize = 12.sp,
                                     color = BingoColors.Muted
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(
-                                        onClick = { confirmNewCode = true },
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Button(
+                                        onClick = { confirmEndRoundPanel = true },
+                                        enabled = !ui.busy,
                                         modifier = Modifier.weight(1f),
                                         shape = RoundedCornerShape(9.dp),
-                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFCD34D))
-                                    ) { Text("🎲 New Code") }
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = Color(0xFF92400E),
+                                            contentColor = Color(0xFFFDE68A)
+                                        )
+                                    ) {
+                                        Text("End Round", fontWeight = FontWeight.Bold, maxLines = 1)
+                                    }
 
                                     OutlinedButton(
                                         onClick = { confirmEndCode = true },
+                                        enabled = !ui.busy,
                                         modifier = Modifier.weight(1f),
                                         shape = RoundedCornerShape(9.dp),
                                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFCA5A5))
-                                    ) { Text("✕ End Code") }
+                                    ) {
+                                        Text("End Session", fontWeight = FontWeight.Bold, maxLines = 1)
+                                    }
+
+                                    Box {
+                                        IconButton(onClick = { showOverflowMenu = true }) {
+                                            Icon(
+                                                Icons.Filled.MoreVert,
+                                                contentDescription = "More room actions",
+                                                tint = BingoColors.Text
+                                            )
+                                        }
+                                        DropdownMenu(
+                                            expanded = showOverflowMenu,
+                                            onDismissRequest = { showOverflowMenu = false }
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Column {
+                                                        Text("Reset Board (Keep Cards)", fontWeight = FontWeight.SemiBold)
+                                                        Text("Clears draws & phone daubs, keeps same cards", fontSize = 11.sp, color = BingoColors.Muted)
+                                                    }
+                                                },
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    if (ui.roundWinners.isNotEmpty() && !ui.roundSummaryMode) {
+                                                        onResetBoardKeepCards()
+                                                    } else if (drawnItems.isNotEmpty()) {
+                                                        confirmReset = true
+                                                    } else {
+                                                        onResetBoardKeepCards()
+                                                    }
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Column {
+                                                        Text("New Round (New Cards)", fontWeight = FontWeight.SemiBold)
+                                                        Text("Deals fresh phone cards, keeps room code", fontSize = 11.sp, color = BingoColors.Muted)
+                                                    }
+                                                },
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    if (ui.roundWinners.isNotEmpty() && !ui.roundSummaryMode) {
+                                                        onStartNewRound()
+                                                    } else if (drawnItems.isNotEmpty()) {
+                                                        confirmNewRound = true
+                                                    } else {
+                                                        onStartNewRound()
+                                                    }
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Column {
+                                                        Text("Generate New Room Code", fontWeight = FontWeight.SemiBold)
+                                                        Text("Closes current code & issues a new 3-letter code", fontSize = 11.sp, color = BingoColors.Muted)
+                                                    }
+                                                },
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    confirmNewCode = true
+                                                }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1547,14 +1711,28 @@ fun LiveCallerScreen(
     if (confirmReset) {
         AlertDialog(
             onDismissRequest = { confirmReset = false },
-            title = { Text("Start New Game?") },
-            text = { Text("Clear all ${drawnItems.size} drawn labels and reset this round?") },
+            title = { Text("Reset Board (Keep Cards)?") },
+            text = { Text("Clear all ${drawnItems.size} drawn labels and phone daubs? Players keep their current cards and the round number stays the same.") },
             confirmButton = {
-                TextButton(onClick = { confirmReset = false; onReset() }) {
-                    Text("Reset Round", color = BingoColors.Danger, fontWeight = FontWeight.Bold)
+                TextButton(onClick = { confirmReset = false; onResetBoardKeepCards() }) {
+                    Text("Reset Board", color = BingoColors.Warn, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (confirmNewRound) {
+        AlertDialog(
+            onDismissRequest = { confirmNewRound = false },
+            title = { Text("New Round (New Cards)?") },
+            text = { Text("Clear all ${drawnItems.size} drawn labels and deal fresh cards to players? The room code stays the same.") },
+            confirmButton = {
+                TextButton(onClick = { confirmNewRound = false; onStartNewRound() }) {
+                    Text("New Round", color = BingoColors.Primary, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmNewRound = false }) { Text("Cancel") } }
         )
     }
 
@@ -1565,7 +1743,7 @@ fun LiveCallerScreen(
             text = { Text("This stops timed draws and displays the Round Summary on the TV. Your Chromecast stays connected.") },
             confirmButton = {
                 TextButton(onClick = { confirmEndRoundPanel = false; onEndRoundWithTrophy() }) {
-                    Text("🏆 End Round", color = Color(0xFFFBBF24), fontWeight = FontWeight.Bold)
+                    Text("End Round", color = Color(0xFFFBBF24), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = { TextButton(onClick = { confirmEndRoundPanel = false }) { Text("Cancel") } }
@@ -2043,6 +2221,31 @@ private fun StatTile(label: String, value: String, modifier: Modifier = Modifier
     ) {
         Text(value, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Monospace)
         Text(label.uppercase(), fontSize = 10.sp, color = BingoColors.Muted, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun OpenInBrowserIcon(
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(22.dp)) {
+        val strokeW = size.width * 0.095f
+        // Outer rounded box with top-right corner open via lines
+        val left = size.width * 0.14f
+        val top = size.height * 0.22f
+        val right = size.width * 0.78f
+        val bottom = size.height * 0.86f
+        // Bottom + Left + partial Top + partial Right
+        drawLine(color = tint, start = Offset(left, bottom), end = Offset(right, bottom), strokeWidth = strokeW, cap = StrokeCap.Round)
+        drawLine(color = tint, start = Offset(left, bottom), end = Offset(left, top), strokeWidth = strokeW, cap = StrokeCap.Round)
+        drawLine(color = tint, start = Offset(left, top), end = Offset(size.width * 0.48f, top), strokeWidth = strokeW, cap = StrokeCap.Round)
+        drawLine(color = tint, start = Offset(right, bottom), end = Offset(right, size.height * 0.52f), strokeWidth = strokeW, cap = StrokeCap.Round)
+        // Diagonal arrow to top-right
+        val tip = Offset(size.width * 0.88f, size.height * 0.12f)
+        drawLine(color = tint, start = Offset(size.width * 0.45f, size.height * 0.55f), end = tip, strokeWidth = strokeW, cap = StrokeCap.Round)
+        drawLine(color = tint, start = Offset(size.width * 0.62f, size.height * 0.12f), end = tip, strokeWidth = strokeW, cap = StrokeCap.Round)
+        drawLine(color = tint, start = Offset(size.width * 0.88f, size.height * 0.38f), end = tip, strokeWidth = strokeW, cap = StrokeCap.Round)
     }
 }
 
