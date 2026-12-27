@@ -45,6 +45,7 @@ data class UserProfile(
     val plan: String = "free",
     val entitlements: UserEntitlements? = null,
     val status: String = "active",
+    val canSellCards: Boolean = false,
     val displaySettings: DisplaySettings = DisplaySettings()
 ) {
     val isPro: Boolean

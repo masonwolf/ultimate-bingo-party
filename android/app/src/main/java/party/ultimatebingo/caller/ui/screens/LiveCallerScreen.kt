@@ -1618,7 +1618,7 @@ fun LiveCallerScreen(
     // Unified Game, Play-Along & TV Display Settings Sheet
     if (ui.showCastSettingsSheet) {
         val ds = ui.displaySettings
-        val isPro = ui.user?.isPro == true
+        val canSellCards = ui.user?.canSellCards == true || ui.user?.entitlements?.canSellDigitalCards == true
         var priceText by remember(ds.cardPriceCents) {
             mutableStateOf(
                 if (ds.cardPriceCents <= 0) "0.00"
@@ -1670,7 +1670,11 @@ fun LiveCallerScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Max Cards per Player", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                    Text(
+                        if (canSellCards) "Max Cards per Player" else "Cards per Player",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.5.sp
+                    )
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = { onUpdateGamePricing(ds.cardPriceCents, ds.maxCardsPerPlayer - 1) },
@@ -1691,17 +1695,10 @@ fun LiveCallerScreen(
                     }
                 }
 
-                // Price per Card
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Price per Card (USD)", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-                    if (!isPro) {
-                        Text(
-                            "\$0.00 (Free)",
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = BingoColors.Text
-                        )
-                    } else {
+                // Price per Card (only visible for authorized card sellers)
+                if (canSellCards) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Price per Card (USD)", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
