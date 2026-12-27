@@ -277,6 +277,7 @@ data class SessionPollResult(
     val playAlongEnabled: Boolean = false,
     val autoDrawSeconds: Int? = null,
     val callerState: CallerStateDto = CallerStateDto(),
+    val displaySettings: DisplaySettings? = null,
     val hostWonSeeds: List<Long> = emptyList(),
     val players: List<LobbyPlayer> = emptyList(),
     val pendingClaims: List<PendingBingoClaim> = emptyList(),

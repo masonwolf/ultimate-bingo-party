@@ -2395,6 +2395,27 @@
         broadcastDisplayState();
       }
 
+      if (res && res.displaySettings && typeof res.displaySettings === 'object') {
+        const nextDs = Object.assign({}, state.displayConfig, res.displaySettings);
+        const dsChanged = JSON.stringify(nextDs) !== JSON.stringify(state.displayConfig);
+        if (dsChanged) {
+          state.displayConfig = nextDs;
+          if (typeof syncDisplaySettingsUI === 'function') {
+            syncDisplaySettingsUI();
+          }
+          if (typeof Cast !== 'undefined' && Cast && Cast.isConnected()) {
+            const isLabelRevealWait = Boolean(state.waitToShowLabel) && state.drawnKeys.length > 0;
+            Cast.sendMessage('DISPLAY_SETTINGS', Object.assign({}, state.displayConfig, {
+              includeCurrentInHistory: (state.displayConfig.includeCurrentInHistory !== false) && !isLabelRevealWait,
+              showColumn: state.showColumn !== false,
+              waitToShowColumn: Boolean(state.waitToShowColumn),
+              showLabel: state.showLabel !== false,
+              waitToShowLabel: Boolean(state.waitToShowLabel)
+            }));
+          }
+        }
+      }
+
       const pending = Array.isArray(res && res.pendingClaims) ? res.pendingClaims : [];
       if (pending.length > 0 && !(state.overlayState && state.overlayState.type === 'bingo')) {
         const nextClaim = pending.find((c) => c && c.id && c.status === 'pending' && !resolvingClaimIds.has(Number(c.id)));

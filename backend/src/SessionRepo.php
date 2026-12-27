@@ -3216,9 +3216,11 @@ final class SessionRepo
             Http::json(400, ['ok' => false, 'error' => 'Invalid game code.']);
         }
         $stmt = $pdo->prepare(
-            "SELECT gs.*, l.name AS library_name, gs.has_free_space AS session_has_free_space, l.has_free_space AS library_has_free_space
+            "SELECT gs.*, l.name AS library_name, gs.has_free_space AS session_has_free_space, l.has_free_space AS library_has_free_space,
+                    u.display_settings_json
              FROM game_sessions gs
              INNER JOIN libraries l ON l.id = gs.library_id
+             INNER JOIN users u ON u.id = gs.host_user_id
              WHERE gs.code = :c AND gs.host_user_id = :uid AND gs.status = 'active' AND gs.expires_at > UTC_TIMESTAMP()
              LIMIT 1"
         );
@@ -3416,6 +3418,15 @@ final class SessionRepo
             }
         }
 
+        $rawDisp = null;
+        if (!empty($sess['display_settings_json']) && is_string($sess['display_settings_json'])) {
+            $decodedDisp = json_decode($sess['display_settings_json'], true);
+            if (is_array($decodedDisp)) {
+                $rawDisp = $decodedDisp;
+            }
+        }
+        $displaySettings = Auth::normalizeDisplaySettings($rawDisp);
+
         return [
             'ok' => true,
             'serverNowMs' => $nowMs,
@@ -3432,6 +3443,7 @@ final class SessionRepo
             'playAlongEnabled' => !empty($sess['play_along_enabled']),
             'autoDrawSeconds' => isset($sess['auto_draw_seconds']) && $sess['auto_draw_seconds'] !== null ? (int)$sess['auto_draw_seconds'] : null,
             'callerState' => $callerState,
+            'displaySettings' => $displaySettings,
             'hostWonSeeds' => $hostWonSeeds,
             'players' => $players,
             'pendingClaims' => $pendingClaims,

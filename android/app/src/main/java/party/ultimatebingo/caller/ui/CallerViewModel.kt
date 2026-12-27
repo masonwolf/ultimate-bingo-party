@@ -1659,6 +1659,39 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                 } else if (playersChanged && _ui.value.drawnKeys.isEmpty()) {
                     pushFullCastSync()
                 }
+                val remoteDs = poll.displaySettings
+                if (remoteDs != null) {
+                    val curUi = _ui.value
+                    val curDs = curUi.displaySettings
+                    val mergedDs = curDs.copy(
+                        theme = remoteDs.theme,
+                        imageFit = remoteDs.imageFit,
+                        boardFontScale = remoteDs.boardFontScale,
+                        showNumberOnOverlay = remoteDs.showNumberOnOverlay,
+                        includeCurrentInHistory = remoteDs.includeCurrentInHistory,
+                        enableBingoFlash = remoteDs.enableBingoFlash,
+                        bingoMessage = remoteDs.bingoMessage,
+                        bingoColor = remoteDs.bingoColor,
+                        bingoFlashSpeed = remoteDs.bingoFlashSpeed,
+                        noBingoMessage = remoteDs.noBingoMessage,
+                        noBingoColor = remoteDs.noBingoColor,
+                        cardPriceCents = remoteDs.cardPriceCents,
+                        maxCardsPerPlayer = remoteDs.maxCardsPerPlayer,
+                        castAppId = remoteDs.castAppId
+                    )
+                    if (mergedDs != curDs) {
+                        _ui.update { it.copy(displaySettings = mergedDs) }
+                        if (castManager.state.value.connected) {
+                            castManager.sendDisplaySettings(
+                                mergedDs,
+                                showColumn = curUi.showCallColumn,
+                                waitToShowColumn = curUi.waitToShowCallColumn,
+                                showLabel = curUi.showCallLabel,
+                                waitToShowLabel = curUi.waitToShowCallLabel
+                            )
+                        }
+                    }
+                }
                 if (shouldRestoreHostSeat) {
                     joinHostForPlayAlong(code)
                 }
