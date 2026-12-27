@@ -515,9 +515,6 @@
     if (state.activeSession && Number(state.activeSession.libraryId) === Number(lib.id) && typeof state.activeSession.hasFreeSpace === 'boolean') {
       return state.activeSession.hasFreeSpace;
     }
-    if (typeof state.sessionHasFreeSpace === 'boolean') {
-      return state.sessionHasFreeSpace;
-    }
     return Boolean(lib.hasFreeSpace);
   }
 
@@ -3498,6 +3495,9 @@
       saveLocalStudioState();
     }
 
+    const initLib = getActiveLib();
+    state.sessionHasFreeSpace = initLib ? Boolean(initLib.hasFreeSpace) : true;
+
     state.drawnKeys = [];
     state.overlayState = null;
     state.roundSummary = null;
@@ -4594,6 +4594,9 @@
       return;
     }
     lib.hasFreeSpace = Boolean(nextChecked);
+    if (!(state.activeSession && Number(state.activeSession.libraryId) === Number(lib.id))) {
+      state.sessionHasFreeSpace = lib.hasFreeSpace;
+    }
     $('tplFreeSpace').checked = lib.hasFreeSpace;
     $('libFreeSpaceToggle').checked = lib.hasFreeSpace;
     lib.template = Object.assign(getEffectiveTemplate(lib), { freeSpace: lib.hasFreeSpace });

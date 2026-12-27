@@ -125,11 +125,7 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _ui = MutableStateFlow(
         CallerUiState(
-            hostPlayerName = tokenStore.getHostPlayerName(),
-            showCallColumn = tokenStore.getShowCallColumn(),
-            waitToShowCallColumn = tokenStore.getWaitToShowCallColumn(),
-            showCallLabel = tokenStore.getShowCallLabel(),
-            waitToShowCallLabel = tokenStore.getWaitToShowCallLabel()
+            hostPlayerName = tokenStore.getHostPlayerName()
         )
     )
     val ui: StateFlow<CallerUiState> = _ui.asStateFlow()
@@ -424,56 +420,109 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
         val casting = castState.value.connected
         val isFree = _ui.value.displaySettings.cardPriceCents == 0 && (matchingSession?.cardPriceCents ?: 0) == 0
         val resumePlayAlong = (matchingSession?.playAlongEnabled == true) && isFree
-        val resumeAutoSec = (matchingSession?.callerState?.autoDrawSeconds ?: matchingSession?.autoDrawSeconds ?: _ui.value.autoDrawSeconds).coerceIn(5, 60)
         hostExitedSessionCode = null
 
         val matchingForLib = matchingSession?.takeIf { it.libraryId == library.id }
+        val cs = matchingForLib?.callerState
+        val resolvedAutoSec = if (matchingForLib != null) {
+            (cs?.autoDrawSeconds ?: matchingForLib.autoDrawSeconds ?: 15).coerceIn(5, 60)
+        } else {
+            15
+        }
         _ui.update {
-            it.copy(
-                screen = AppScreen.CALLER,
-                selectedLibrary = library,
-                activeSession = matchingForLib,
-                drawnKeys = if (matchingForLib != null) initialDraws else emptyList(),
-                sessionIssuedSeeds = emptyMap(),
-                sessionSeedCounts = matchingForLib?.seedCounts ?: SeedCounts(paper = library.paperSeeds.size),
-                sessionHasFreeSpace = if (library.items.size < 25) true else (matchingForLib?.hasFreeSpace ?: library.hasFreeSpace),
-                verifyResult = null,
-                showFlashboard = !casting,
-                showHistory = false,
-                showQrSheet = false,
-                showPaperVerifier = false,
-                lobbyPlayers = emptyList(),
-                roundNumber = matchingForLib?.roundNumber ?: 1,
-                roundWinners = emptyList(),
-                showQrLobby = matchingForLib?.callerState?.showQrLobby ?: matchingForLib?.showQrLobby ?: true,
-                showCallColumn = matchingForLib?.callerState?.showColumn ?: it.showCallColumn,
-                waitToShowCallColumn = matchingForLib?.callerState?.waitToShowColumn ?: it.waitToShowCallColumn,
-                showCallLabel = matchingForLib?.callerState?.showLabel ?: it.showCallLabel,
-                waitToShowCallLabel = matchingForLib?.callerState?.waitToShowLabel ?: it.waitToShowCallLabel,
-                playAlongEnabled = resumePlayAlong,
-                timedDrawsEnabled = matchingForLib?.callerState?.timedDrawsEnabled ?: resumePlayAlong,
-                gamePaused = (matchingForLib?.callerState?.timerPaused == true) || (matchingForLib?.callerState?.pauseOverlayVisible == true),
-                pauseOverlayVisible = matchingForLib?.callerState?.pauseOverlayVisible ?: false,
-                autoDrawSeconds = resumeAutoSec,
-                autoDrawRunning = (matchingForLib?.callerState?.timerActive == true) && (matchingForLib.callerState.timerPaused == false),
-                autoDrawRemainingSec = resumeAutoSec,
-                stateVersion = 0, // force full hydrate from first poll
-                drawInFlight = false,
-                activeOverlayId = matchingForLib?.callerState?.overlayId,
-                timerActive = matchingForLib?.callerState?.timerActive ?: false,
-                timerNextAtMs = matchingForLib?.callerState?.timerNextAtMs,
-                timerRemainingMs = matchingForLib?.callerState?.timerRemainingMs,
-                hostPlayerToken = null,
-                hostSeeds = emptyList(),
-                hostWonSeeds = emptySet(),
-                hostDaubedKeysBySeed = emptyMap(),
-                hostLastClaimedDraw = -1,
-                isPlayAlongPlaying = false,
-                activeClaimBanner = null,
-                postBingoWinner = null,
-                roundSummaryMode = matchingForLib?.callerState?.roundSummary != null,
-                castDisconnectBanner = null
-            )
+            if (matchingForLib != null) {
+                it.copy(
+                    screen = AppScreen.CALLER,
+                    selectedLibrary = library,
+                    activeSession = matchingForLib,
+                    drawnKeys = initialDraws,
+                    sessionIssuedSeeds = emptyMap(),
+                    sessionSeedCounts = matchingForLib.seedCounts,
+                    sessionHasFreeSpace = if (library.items.size < 25) true else matchingForLib.hasFreeSpace,
+                    verifyResult = null,
+                    showFlashboard = !casting,
+                    showHistory = false,
+                    showQrSheet = false,
+                    showPaperVerifier = false,
+                    lobbyPlayers = emptyList(),
+                    roundNumber = matchingForLib.roundNumber,
+                    roundWinners = emptyList(),
+                    showQrLobby = cs?.showQrLobby ?: matchingForLib.showQrLobby,
+                    showCallColumn = cs?.showColumn ?: true,
+                    waitToShowCallColumn = cs?.waitToShowColumn ?: false,
+                    showCallLabel = cs?.showLabel ?: true,
+                    waitToShowCallLabel = cs?.waitToShowLabel ?: false,
+                    playAlongEnabled = resumePlayAlong,
+                    timedDrawsEnabled = cs?.timedDrawsEnabled ?: resumePlayAlong,
+                    gamePaused = (cs?.timerPaused == true) || (cs?.pauseOverlayVisible == true),
+                    pauseOverlayVisible = cs?.pauseOverlayVisible ?: false,
+                    autoDrawSeconds = resolvedAutoSec,
+                    autoDrawRunning = (cs?.timerActive == true) && (cs.timerPaused == false) && (cs.pauseOverlayVisible == false) && cs.roundSummary == null,
+                    autoDrawRemainingSec = resolvedAutoSec,
+                    stateVersion = 0, // force full hydrate from first poll
+                    drawInFlight = false,
+                    activeOverlayId = cs?.overlayId,
+                    timerActive = cs?.timerActive ?: false,
+                    timerNextAtMs = cs?.timerNextAtMs,
+                    timerRemainingMs = cs?.timerRemainingMs,
+                    hostPlayerToken = null,
+                    hostSeeds = emptyList(),
+                    hostWonSeeds = emptySet(),
+                    hostDaubedKeysBySeed = emptyMap(),
+                    hostLastClaimedDraw = -1,
+                    isPlayAlongPlaying = false,
+                    activeClaimBanner = null,
+                    postBingoWinner = null,
+                    roundSummaryMode = cs?.roundSummary != null,
+                    castDisconnectBanner = null
+                )
+            } else {
+                it.copy(
+                    screen = AppScreen.CALLER,
+                    selectedLibrary = library,
+                    activeSession = null,
+                    drawnKeys = emptyList(),
+                    sessionIssuedSeeds = emptyMap(),
+                    sessionSeedCounts = SeedCounts(paper = library.paperSeeds.size),
+                    sessionHasFreeSpace = if (library.items.size < 25) true else library.hasFreeSpace,
+                    verifyResult = null,
+                    showFlashboard = !casting,
+                    showHistory = false,
+                    showQrSheet = false,
+                    showPaperVerifier = false,
+                    lobbyPlayers = emptyList(),
+                    roundNumber = 1,
+                    roundWinners = emptyList(),
+                    showQrLobby = true,
+                    showCallColumn = true,
+                    waitToShowCallColumn = false,
+                    showCallLabel = true,
+                    waitToShowCallLabel = false,
+                    playAlongEnabled = false,
+                    timedDrawsEnabled = false,
+                    gamePaused = false,
+                    pauseOverlayVisible = false,
+                    autoDrawSeconds = 15,
+                    autoDrawRunning = false,
+                    autoDrawRemainingSec = 15,
+                    stateVersion = 0,
+                    drawInFlight = false,
+                    activeOverlayId = null,
+                    timerActive = false,
+                    timerNextAtMs = null,
+                    timerRemainingMs = null,
+                    hostPlayerToken = null,
+                    hostSeeds = emptyList(),
+                    hostWonSeeds = emptySet(),
+                    hostDaubedKeysBySeed = emptyMap(),
+                    hostLastClaimedDraw = -1,
+                    isPlayAlongPlaying = false,
+                    activeClaimBanner = null,
+                    postBingoWinner = null,
+                    roundSummaryMode = false,
+                    castDisconnectBanner = null
+                )
+            }
         }
 
         pushFullCastSync()
@@ -642,7 +691,7 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                 selectedLibrary = nextLib,
                 drawnKeys = drawnKeys,
                 roundNumber = roundNumber,
-                sessionHasFreeSpace = hasFreeSpace,
+                sessionHasFreeSpace = if ((nextLib?.items?.size ?: 25) < 25) true else hasFreeSpace,
                 showCallColumn = cs.showColumn,
                 waitToShowCallColumn = cs.waitToShowColumn,
                 showCallLabel = cs.showLabel,
@@ -1228,7 +1277,6 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setShowCallColumn(show: Boolean) {
-        tokenStore.saveShowCallColumn(show)
         _ui.update { it.copy(showCallColumn = show) }
         val sess = attachedSessionForSelectedLibrary()
         if (sess != null) {
@@ -1248,7 +1296,6 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setWaitToShowCallColumn(wait: Boolean) {
-        tokenStore.saveWaitToShowCallColumn(wait)
         _ui.update { it.copy(waitToShowCallColumn = wait) }
         val sess = attachedSessionForSelectedLibrary()
         if (sess != null) {
@@ -1268,7 +1315,6 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setShowCallLabel(show: Boolean) {
-        tokenStore.saveShowCallLabel(show)
         _ui.update { it.copy(showCallLabel = show) }
         val sess = attachedSessionForSelectedLibrary()
         if (sess != null) {
@@ -1288,7 +1334,6 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setWaitToShowCallLabel(wait: Boolean) {
-        tokenStore.saveWaitToShowCallLabel(wait)
         _ui.update { it.copy(waitToShowCallLabel = wait) }
         val sess = attachedSessionForSelectedLibrary()
         if (sess != null) {
