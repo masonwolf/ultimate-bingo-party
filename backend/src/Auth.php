@@ -877,4 +877,95 @@ final class Auth
             'deviceName' => $cleanDevice,
         ];
     }
+
+    /**
+     * Issues a 60-second, single-use, SHA-256-hashed handoff token for seamless
+     * Android -> Web Studio sign-in. Raw Bearer API tokens are NEVER placed in URLs.
+     */
+    public static function createWebHandoffToken(PDO $pdo, int $userId, ?int $libraryId = null): string
+    {
+        $pdo->exec('DELETE FROM auth_handoff_tokens WHERE expires_at <= UTC_TIMESTAMP() OR used_at IS NOT NULL');
+
+        $raw = 'ho_' . bin2hex(random_bytes(32));
+        $hash = hash('sha256', $raw);
+        $cleanLibId = ($libraryId !== null && $libraryId > 0) ? $libraryId : null;
+
+        $stmt = $pdo->prepare(
+            'INSERT INTO auth_handoff_tokens (token_hash, user_id, library_id, expires_at)
+             VALUES (:hash, :uid, :lib_id, UTC_TIMESTAMP() + INTERVAL 60 SECOND)'
+        );
+        $stmt->execute([
+            ':hash' => $hash,
+            ':uid' => $userId,
+            ':lib_id' => $cleanLibId,
+        ]);
+
+        return $raw;
+    }
+
+    /**
+     * Atomically verifies and consumes a single-use web handoff token, establishing
+     * an HttpOnly web session for the owning user.
+     *
+     * @return array{user: array<string, mixed>, csrfToken: string, libraryId: int|null}
+     */
+    public static function redeemWebHandoffToken(PDO $pdo, string $rawToken): array
+    {
+        $rawToken = trim($rawToken);
+        if ($rawToken === '' || !str_starts_with($rawToken, 'ho_')) {
+            Http::json(401, ['ok' => false, 'error' => 'Sign-in link expired or invalid. Please sign in.']);
+        }
+
+        $hash = hash('sha256', $rawToken);
+        $pdo->beginTransaction();
+        try {
+            $stmt = $pdo->prepare(
+                'SELECT h.token_hash, h.library_id, u.*
+                 FROM auth_handoff_tokens h
+                 INNER JOIN users u ON u.id = h.user_id
+                 WHERE h.token_hash = :hash
+                   AND h.used_at IS NULL
+                   AND h.expires_at > UTC_TIMESTAMP()
+                 LIMIT 1 FOR UPDATE'
+            );
+            $stmt->execute([':hash' => $hash]);
+            $row = $stmt->fetch();
+
+            if (!is_array($row)) {
+                $pdo->rollBack();
+                Http::json(401, ['ok' => false, 'error' => 'Sign-in link expired or already used. Please sign in.']);
+            }
+
+            $mark = $pdo->prepare('UPDATE auth_handoff_tokens SET used_at = UTC_TIMESTAMP() WHERE token_hash = :hash');
+            $mark->execute([':hash' => $hash]);
+
+            if (($row['status'] ?? '') !== 'active') {
+                $pdo->commit();
+                Http::json(403, ['ok' => false, 'error' => 'This account has been suspended. Please contact the administrator.']);
+            }
+
+            $userId = (int)$row['id'];
+            $updLogin = $pdo->prepare('UPDATE users SET last_login_at = UTC_TIMESTAMP() WHERE id = :id');
+            $updLogin->execute([':id' => $userId]);
+            $row['last_login_at'] = gmdate('Y-m-d H:i:s');
+
+            $pdo->commit();
+
+            $csrf = self::establishWebSession($userId);
+            $libraryId = isset($row['library_id']) && $row['library_id'] !== null && (int)$row['library_id'] > 0
+                ? (int)$row['library_id']
+                : null;
+
+            return [
+                'user' => self::publicUser($row),
+                'csrfToken' => $csrf,
+                'libraryId' => $libraryId,
+            ];
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
 }

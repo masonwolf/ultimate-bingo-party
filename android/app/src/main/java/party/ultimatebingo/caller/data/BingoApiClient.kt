@@ -99,6 +99,9 @@ class BingoApiClient(private val tokenStore: TokenStore) {
     private data class DisplaySettingsEnvelope(val ok: Boolean = false, val displaySettings: DisplaySettings? = null)
 
     @Serializable
+    private data class WebHandoffEnvelope(val ok: Boolean = false, val url: String = "")
+
+    @Serializable
     private data class ClaimSubmitEnvelope(val ok: Boolean = false, val claim: ClaimSubmitResult? = null)
 
     data class AuthMeResult(val authenticated: Boolean, val user: UserProfile?, val defaultCastAppId: String)
@@ -440,6 +443,20 @@ class BingoApiClient(private val tokenStore: TokenStore) {
     suspend fun saveDisplaySettings(settings: DisplaySettings): DisplaySettings {
         val text = rawRequest("PUT", "/settings/display", json.encodeToString(settings))
         return json.decodeFromString<DisplaySettingsEnvelope>(text).displaySettings ?: settings
+    }
+
+    suspend fun requestWebHandoffUrl(libraryId: Int? = null): String {
+        val body = buildJsonObject {
+            if (libraryId != null && libraryId > 0) {
+                put("libraryId", libraryId)
+            }
+        }.toString()
+        val text = rawRequest("POST", "/auth/web-handoff", body)
+        val url = json.decodeFromString<WebHandoffEnvelope>(text).url.trim()
+        if (url.isEmpty()) {
+            throw ApiException(500, "Server did not return a Studio handoff link.")
+        }
+        return url
     }
 
     fun resolveAssetUrl(ref: String): String {

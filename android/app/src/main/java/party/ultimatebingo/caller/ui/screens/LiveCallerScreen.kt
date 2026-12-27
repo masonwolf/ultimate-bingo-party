@@ -32,6 +32,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -161,7 +162,8 @@ fun LiveCallerScreen(
     onExitPlayAlongToPanel: () -> Unit,
     onJoinSession: (GameSession) -> Unit = {},
     onSwitchOtherSessionToLibrary: (BingoLibrary, GameSession) -> Unit = { _, _ -> },
-    onStartNewSessionEndingOther: (String) -> Unit = {}
+    onStartNewSessionEndingOther: (String) -> Unit = {},
+    onOpenStudio: () -> Unit = {}
 ) {
     val lib = ui.selectedLibrary ?: return
     val haptic = LocalHapticFeedback.current
@@ -254,6 +256,13 @@ fun LiveCallerScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onOpenStudio) {
+                        Icon(
+                            Icons.Filled.Build,
+                            contentDescription = "Open Studio in Browser",
+                            tint = BingoColors.Text
+                        )
+                    }
                     if (isAttached || cast.connected) {
                         NativeCastButton()
                     }

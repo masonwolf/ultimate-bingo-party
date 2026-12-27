@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
@@ -96,7 +97,8 @@ fun LibraryPickerScreen(
     onOpenCatalog: () -> Unit,
     onCloseCatalog: () -> Unit,
     onImportPack: (CatalogPackSummary, String, Boolean) -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    onOpenStudio: () -> Unit = {}
 ) {
     var pendingEndCode by remember { mutableStateOf<String?>(null) }
     var pendingImportPack by remember { mutableStateOf<CatalogPackSummary?>(null) }
@@ -118,6 +120,13 @@ fun LibraryPickerScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onOpenStudio) {
+                        Icon(
+                            Icons.Filled.Build,
+                            contentDescription = "Open Studio in Browser",
+                            tint = BingoColors.Text
+                        )
+                    }
                     NativeCastButton()
                     IconButton(onClick = onRefresh) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = BingoColors.Text)

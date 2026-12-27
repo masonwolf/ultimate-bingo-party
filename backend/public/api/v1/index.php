@@ -167,6 +167,30 @@ try {
         Http::json(200, ['ok' => true]);
     }
 
+    if ($route === '/auth/web-handoff' && $method === 'POST') {
+        $user = Auth::requireUser($pdo, true);
+        $body = Http::readJsonBody();
+        $rawLibId = isset($body['libraryId']) ? (int)$body['libraryId'] : 0;
+        $libraryId = $rawLibId > 0 ? $rawLibId : null;
+        $rawToken = Auth::createWebHandoffToken($pdo, (int)$user['id'], $libraryId);
+        $branding = SettingsRepo::getPublicBranding($pdo);
+        $domain = preg_replace('/^https?:\/\//i', '', rtrim((string)($branding['primaryDomain'] ?: 'ultimatebingo.party'), '/')) ?? 'ultimatebingo.party';
+        $url = 'https://' . $domain . '/studio/?handoff=' . rawurlencode($rawToken)
+            . ($libraryId !== null ? '&lib=' . $libraryId : '');
+        Http::json(200, ['ok' => true, 'url' => $url]);
+    }
+
+    if ($route === '/auth/redeem-handoff' && $method === 'POST') {
+        $body = Http::readJsonBody();
+        $res = Auth::redeemWebHandoffToken($pdo, (string)($body['token'] ?? ''));
+        Http::json(200, [
+            'ok' => true,
+            'user' => $res['user'],
+            'csrfToken' => $res['csrfToken'],
+            'libraryId' => $res['libraryId'],
+        ]);
+    }
+
     if ($route === '/auth/token-login' && $method === 'POST') {
         $body = Http::readJsonBody();
         $login = (string)($body['login'] ?? ($body['username'] ?? ($body['email'] ?? '')));

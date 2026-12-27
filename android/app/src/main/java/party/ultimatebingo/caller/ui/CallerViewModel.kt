@@ -2231,6 +2231,27 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
     fun buildJoinUrl(code: String): String =
         "${BuildConfig.PLAY_BASE_URL.trimEnd('/')}/?code=$code"
 
+    fun openStudioInBrowser(
+        libraryId: Int? = _ui.value.selectedLibrary?.id,
+        onUrlReady: (String) -> Unit
+    ) {
+        val fallbackUrl = "${BuildConfig.PLAY_BASE_URL.trimEnd('/')}/studio/"
+        viewModelScope.launch {
+            runCatching {
+                api.requestWebHandoffUrl(libraryId)
+            }.onSuccess { url ->
+                onUrlReady(url)
+            }.onFailure { err ->
+                _ui.update {
+                    it.copy(
+                        statusToast = err.message ?: "Could not sign you in automatically — opening Studio."
+                    )
+                }
+                onUrlReady(fallbackUrl)
+            }
+        }
+    }
+
     // ==================== UI TOGGLES & LIVE CAST DISPLAY SETTINGS ====================
     fun toggleFlashboard() = _ui.update { it.copy(showFlashboard = !it.showFlashboard) }
     fun toggleHistory() = _ui.update { it.copy(showHistory = !it.showHistory) }

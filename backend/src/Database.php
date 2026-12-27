@@ -471,6 +471,36 @@ final class Database
     }
 
     /**
+     * Idempotently applies Migration 011 (auth_handoff_tokens)
+     * and ensures schema_version = '11'.
+     */
+    public static function ensureWebHandoffSchema(PDO $pdo): bool
+    {
+        $pdo->exec(
+            "CREATE TABLE IF NOT EXISTS auth_handoff_tokens (
+                token_hash CHAR(64) NOT NULL PRIMARY KEY,
+                user_id BIGINT UNSIGNED NOT NULL,
+                library_id BIGINT UNSIGNED NULL,
+                expires_at DATETIME NOT NULL,
+                used_at DATETIME NULL,
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_handoff_expires (expires_at),
+                CONSTRAINT fk_handoff_user
+                    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
+
+        $stmt = $pdo->prepare(
+            "INSERT INTO site_settings (setting_key, setting_value, is_secret)
+             VALUES ('schema_version', '11', 0)
+             ON DUPLICATE KEY UPDATE setting_value = '11'"
+        );
+        $stmt->execute();
+
+        return true;
+    }
+
+    /**
      * Fast-path idempotent schema bootstrapper.
      * Normal requests do at most 1 tiny PK lookup on site_settings('schema_version').
      */
@@ -482,7 +512,7 @@ final class Database
 
         try {
             $ver = $pdo->query("SELECT setting_value FROM site_settings WHERE setting_key = 'schema_version' LIMIT 1")->fetchColumn();
-            if ($ver === '10') {
+            if ($ver === '11') {
                 self::$schemaEnsured = true;
                 return true;
             }
@@ -499,6 +529,7 @@ final class Database
         self::ensureEmailTokensAndStripeOrdersSchema($pdo);
         self::ensureAuthorizedCardSellersSchema($pdo);
         self::ensureSessionSyncSchema($pdo);
+        self::ensureWebHandoffSchema($pdo);
         self::$schemaEnsured = true;
         return true;
     }

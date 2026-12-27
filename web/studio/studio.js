@@ -22,6 +22,7 @@
   const initialUrlTab = (urlParams.get('tab') || '').toLowerCase();
   const initialUrlLibraryId = parseInt(urlParams.get('libraryId'), 10) || 0;
   const stayInWebCaller = urlParams.get('webCaller') === '1';
+  let pendingHandoffLibId = 0;
 
   function isAndroidMobileBrowser() {
     return /Android/i.test(navigator.userAgent || '');
@@ -3475,15 +3476,22 @@
     const res = await Api.request('/libraries');
     state.libraries = res.libraries || [];
 
-    // Restore last active library (or deep-link ?libraryId=), local draws, and active tab across page refreshes
+    // Restore last active library (or handoff ?lib= / deep-link ?libraryId=), local draws, and active tab across page refreshes
     const savedLocal = readLocalStudioState();
+    const handoffLibExists = pendingHandoffLibId > 0 && state.libraries.some((l) => l.id === pendingHandoffLibId);
     const urlLibExists = initialUrlLibraryId > 0 && state.libraries.some((l) => l.id === initialUrlLibraryId);
     const savedLibExists = savedLocal.activeLibId && state.libraries.some((l) => l.id === Number(savedLocal.activeLibId));
-    state.activeLibId = urlLibExists
-      ? initialUrlLibraryId
-      : (savedLibExists
-        ? Number(savedLocal.activeLibId)
-        : (state.libraries.length > 0 ? state.libraries[0].id : null));
+    state.activeLibId = handoffLibExists
+      ? pendingHandoffLibId
+      : (urlLibExists
+        ? initialUrlLibraryId
+        : (savedLibExists
+          ? Number(savedLocal.activeLibId)
+          : (state.libraries.length > 0 ? state.libraries[0].id : null)));
+    if (handoffLibExists) {
+      pendingHandoffLibId = 0;
+      saveLocalStudioState();
+    }
 
     state.drawnKeys = [];
     state.overlayState = null;
@@ -3520,6 +3528,45 @@
 
   async function boot() {
     try {
+      // Seamless Android -> Web Studio handoff: redeem 60s single-use token BEFORE /auth/me
+      const bootParams = new URLSearchParams(window.location.search || '');
+      const handoffToken = (bootParams.get('handoff') || '').trim();
+      const handoffLibParam = parseInt(bootParams.get('lib'), 10) || 0;
+      if (handoffToken) {
+        try {
+          const cleanUrl = new URL(window.location.href);
+          cleanUrl.searchParams.delete('handoff');
+          cleanUrl.searchParams.delete('lib');
+          window.history.replaceState({}, '', cleanUrl.toString());
+        } catch (e) {}
+
+        try {
+          const redeemed = await Api.request('/auth/redeem-handoff', {
+            method: 'POST',
+            body: { token: handoffToken }
+          });
+          Api.setCsrfToken(redeemed.csrfToken || null);
+          state.user = redeemed.user || null;
+          const resolvedLibId = parseInt(redeemed.libraryId, 10) || handoffLibParam;
+          if (resolvedLibId > 0) {
+            pendingHandoffLibId = resolvedLibId;
+          }
+          // Fetch cast/ad config cleanly without overriding the newly established session
+          try {
+            const me = await Api.request('/auth/me');
+            if (me.csrfToken) Api.setCsrfToken(me.csrfToken);
+            state.defaultCastAppId = me.defaultCastAppId || '';
+            state.studioAdConfig = me.studioAdConfig || { adsenseClient: '', adsenseSlot: '' };
+          } catch (e) {}
+          if (state.user) {
+            await enterStudio();
+            return;
+          }
+        } catch (handoffErr) {
+          toast('Sign-in link expired — please sign in.', 'warn');
+        }
+      }
+
       const me = await Api.request('/auth/me');
       Api.setCsrfToken(me.csrfToken || null);
       state.defaultCastAppId = me.defaultCastAppId || '';

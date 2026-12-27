@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
 import android.widget.Toast
@@ -140,7 +141,16 @@ class MainActivity : AppCompatActivity() {
                         onOpenCatalog = vm::openCatalogSheet,
                         onCloseCatalog = vm::closeCatalogSheet,
                         onImportPack = vm::importCatalogPack,
-                        onSignOut = vm::signOut
+                        onSignOut = vm::signOut,
+                        onOpenStudio = {
+                            vm.openStudioInBrowser(libraryId = null) { url ->
+                                runCatching {
+                                    ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                }.onFailure {
+                                    Toast.makeText(ctx, "No browser app found to open Studio.", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
                     )
 
                     AppScreen.CALLER -> LiveCallerScreen(
@@ -188,7 +198,16 @@ class MainActivity : AppCompatActivity() {
                         onExitPlayAlongToPanel = vm::exitPlayAlongToPanel,
                         onJoinSession = vm::resumeSessionFromBanner,
                         onSwitchOtherSessionToLibrary = vm::switchSessionToLibrary,
-                        onStartNewSessionEndingOther = vm::startNewSessionEndingOther
+                        onStartNewSessionEndingOther = vm::startNewSessionEndingOther,
+                        onOpenStudio = {
+                            vm.openStudioInBrowser(libraryId = ui.selectedLibrary?.id) { url ->
+                                runCatching {
+                                    ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                }.onFailure {
+                                    Toast.makeText(ctx, "No browser app found to open Studio.", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
                     )
                 }
             }
