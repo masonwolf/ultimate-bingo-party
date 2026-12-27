@@ -137,6 +137,10 @@
     roundWinners: [],
     roomSetupManualOverride: null,
     roomSetupOverridePhase: '',
+    callRevealManualOverride: null,
+    callRevealOverridePhase: '',
+    timedDrawsManualOverride: null,
+    timedDrawsOverridePhase: '',
     verifierManualOverride: null,
     verifierOverrideLibId: null,
     pricingRepublishTimer: null,
@@ -1042,6 +1046,7 @@
     const chk = $('chkTimedDraws');
     const cfg = $('timedDrawsConfig');
     const lbl = $('timedDrawsIntervalLabel');
+    const badge = $('timedDrawsSummaryBadge');
     const rng = $('rngTimedDrawsSeconds');
     const sel = $('selTimedDrawsSeconds');
     const presetsWrap = $('timedDrawsPresets');
@@ -1091,6 +1096,9 @@
     if (lbl) {
       lbl.style.display = enabled ? 'inline' : 'none';
       lbl.textContent = intervalSec + 's';
+    }
+    if (badge) {
+      badge.textContent = enabled ? (intervalSec + 's') : 'Off';
     }
     if (rng && document.activeElement !== rng) rng.value = String(intervalSec);
     if (sel && document.activeElement !== sel) sel.value = String(intervalSec);
@@ -1849,13 +1857,15 @@
   function renderRoomStripAndCollapse(lib) {
     const strip = $('callerRoomStrip');
     const body = $('callerPhoneCardsBody');
-    const toggleBtn = $('btnToggleRoomSetup');
+    const toggle = $('callerRoomSetupToggle');
+    const caret = $('callerRoomSetupCaret');
     const attached = isAttachedToActiveLibrary();
 
     if (!attached) {
       if (strip) strip.style.display = 'none';
       if (body) body.classList.remove('is-collapsed');
-      if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'true');
+      if (toggle) toggle.setAttribute('aria-expanded', 'true');
+      if (caret) caret.textContent = '▾';
       return;
     }
 
@@ -1888,10 +1898,8 @@
       : (state.roomSetupManualOverride === 'collapsed' ? false : defaultExpanded);
 
     if (body) body.classList.toggle('is-collapsed', !isExpanded);
-    if (toggleBtn) {
-      toggleBtn.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
-      toggleBtn.textContent = isExpanded ? '⚙ Room & Setup ▾' : '⚙ Room & Setup ▸';
-    }
+    if (toggle) toggle.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
+    if (caret) caret.textContent = isExpanded ? '▾' : '▸';
   }
 
   function renderVerifierCollapseState(lib) {
@@ -1911,6 +1919,39 @@
     if (body) body.classList.toggle('is-collapsed', !isExpanded);
     if (toggle) toggle.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
     if (caret) caret.textContent = isExpanded ? '▾' : '▸';
+  }
+
+  function renderCallerControlCollapseStates() {
+    const phaseKey = getCurrentRoomPhaseKey();
+    if (state.callRevealOverridePhase !== phaseKey) {
+      state.callRevealOverridePhase = phaseKey;
+      state.callRevealManualOverride = null;
+    }
+    if (state.timedDrawsOverridePhase !== phaseKey) {
+      state.timedDrawsOverridePhase = phaseKey;
+      state.timedDrawsManualOverride = null;
+    }
+    const defaultExpanded = state.drawnKeys.length === 0;
+
+    const revealExpanded = state.callRevealManualOverride === 'expanded'
+      ? true
+      : (state.callRevealManualOverride === 'collapsed' ? false : defaultExpanded);
+    const revealBody = $('callerRevealBody');
+    const revealToggle = $('callerRevealToggle');
+    const revealCaret = $('callerRevealCaret');
+    if (revealBody) revealBody.classList.toggle('is-collapsed', !revealExpanded);
+    if (revealToggle) revealToggle.setAttribute('aria-expanded', revealExpanded ? 'true' : 'false');
+    if (revealCaret) revealCaret.textContent = revealExpanded ? '▾' : '▸';
+
+    const timedExpanded = state.timedDrawsManualOverride === 'expanded'
+      ? true
+      : (state.timedDrawsManualOverride === 'collapsed' ? false : defaultExpanded);
+    const timedBody = $('callerTimedDrawsBody');
+    const timedToggle = $('callerTimedDrawsToggle');
+    const timedCaret = $('callerTimedDrawsCaret');
+    if (timedBody) timedBody.classList.toggle('is-collapsed', !timedExpanded);
+    if (timedToggle) timedToggle.setAttribute('aria-expanded', timedExpanded ? 'true' : 'false');
+    if (timedCaret) timedCaret.textContent = timedExpanded ? '▾' : '▸';
   }
 
   function closeCallerMoreMenu() {
@@ -2109,6 +2150,7 @@
     }
     renderRoomStripAndCollapse(lib);
     renderVerifierCollapseState(lib);
+    renderCallerControlCollapseStates();
     renderPhoneCardsPanel();
     renderSessionBanners();
   }
@@ -5154,6 +5196,8 @@
       if (selTimedDrawsSeconds) selTimedDrawsSeconds.value = String(v);
       const lbl = $('timedDrawsIntervalLabel');
       if (lbl) lbl.textContent = v + 's';
+      const badge = $('timedDrawsSummaryBadge');
+      if (badge) badge.textContent = state.timedDrawsEnabled ? (v + 's') : 'Off';
       applyAutoDrawSeconds(v, { debounce: true });
     });
     rngTimedDrawsSeconds.addEventListener('change', () => applyAutoDrawSeconds(rngTimedDrawsSeconds.value, { debounce: false }));
@@ -5252,14 +5296,21 @@
       renderQrIntoPopupOrModal(w, state.activeSession.code, lib ? lib.name : 'Ultimate Bingo Party');
     });
   }
-  const btnToggleRoomSetup = $('btnToggleRoomSetup');
-  if (btnToggleRoomSetup) {
-    btnToggleRoomSetup.addEventListener('click', () => {
+  const callerRoomSetupToggle = $('callerRoomSetupToggle');
+  if (callerRoomSetupToggle) {
+    const toggleRoomSetup = () => {
       const body = $('callerPhoneCardsBody');
       const currentlyCollapsed = body ? body.classList.contains('is-collapsed') : false;
       state.roomSetupOverridePhase = getCurrentRoomPhaseKey();
       state.roomSetupManualOverride = currentlyCollapsed ? 'expanded' : 'collapsed';
       renderRoomStripAndCollapse(getActiveLib());
+    };
+    callerRoomSetupToggle.addEventListener('click', toggleRoomSetup);
+    callerRoomSetupToggle.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggleRoomSetup();
+      }
     });
   }
 
@@ -5279,6 +5330,42 @@
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         toggleVerifier();
+      }
+    });
+  }
+
+  // Collapsible Audience Call Reveal & Timed Draws headers
+  const callerRevealToggle = $('callerRevealToggle');
+  if (callerRevealToggle) {
+    const toggleReveal = () => {
+      const body = $('callerRevealBody');
+      const currentlyCollapsed = body ? body.classList.contains('is-collapsed') : false;
+      state.callRevealOverridePhase = getCurrentRoomPhaseKey();
+      state.callRevealManualOverride = currentlyCollapsed ? 'expanded' : 'collapsed';
+      renderCallerControlCollapseStates();
+    };
+    callerRevealToggle.addEventListener('click', toggleReveal);
+    callerRevealToggle.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggleReveal();
+      }
+    });
+  }
+  const callerTimedDrawsToggle = $('callerTimedDrawsToggle');
+  if (callerTimedDrawsToggle) {
+    const toggleTimedDraws = () => {
+      const body = $('callerTimedDrawsBody');
+      const currentlyCollapsed = body ? body.classList.contains('is-collapsed') : false;
+      state.timedDrawsOverridePhase = getCurrentRoomPhaseKey();
+      state.timedDrawsManualOverride = currentlyCollapsed ? 'expanded' : 'collapsed';
+      renderCallerControlCollapseStates();
+    };
+    callerTimedDrawsToggle.addEventListener('click', toggleTimedDraws);
+    callerTimedDrawsToggle.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggleTimedDraws();
       }
     });
   }

@@ -500,7 +500,6 @@
           </div>
           <div class="room-strip-actions">
             <button id="btnStripShowQr" class="btn btn-sm" type="button">📱 Show QR Code</button>
-            <button id="btnToggleRoomSetup" class="btn btn-sm" type="button" aria-expanded="true">⚙ Room &amp; Setup ▾</button>
           </div>
         </div>
 
@@ -573,68 +572,82 @@
               </div>
 
               <div class="reveal-group" style="margin-top:12px;">
-                <div class="reveal-group-title">AUDIENCE CALL REVEAL</div>
-                <div class="reveal-grid">
-                  <label class="checkbox-row" style="margin:0;">
-                    <input id="chkShowCallColumn" type="checkbox" checked />
-                    <span>Show column</span>
-                  </label>
-                  <label class="checkbox-row" style="margin:0;" title="With Timed Draws active, reveals the column badge in the last 3 seconds. For manual draws, reveals after 3 seconds.">
-                    <input id="chkWaitShowCallColumn" type="checkbox" />
-                    <span>Wait to show column</span>
-                  </label>
-                  <label class="checkbox-row" style="margin:0;">
-                    <input id="chkShowCallLabel" type="checkbox" checked />
-                    <span>Show label</span>
-                  </label>
-                  <label class="checkbox-row" style="margin:0;" title="With Timed Draws active, reveals the label and flashboard tile in the last 3 seconds. For manual draws, reveals after 3 seconds.">
-                    <input id="chkWaitShowCallLabel" type="checkbox" />
-                    <span>Wait to show label</span>
-                  </label>
-                  <label class="checkbox-row" style="margin:0;">
-                    <input id="dispShowNum" type="checkbox" checked />
-                    <span>Show #number badge on overlay</span>
-                  </label>
-                  <label id="lblDispIncludeCurrent" class="checkbox-row" style="margin:0;">
-                    <input id="dispIncludeCurrent" type="checkbox" checked />
-                    <span>Include current draw in recent calls bar</span>
-                  </label>
+                <div id="callerRevealToggle" class="collapsible-hdr reveal-group-hdr" role="button" tabindex="0" aria-expanded="true">
+                  <div class="reveal-group-title" style="margin-bottom:0;">AUDIENCE CALL REVEAL</div>
+                  <span id="callerRevealCaret" class="collapsible-caret" aria-hidden="true">▾</span>
+                </div>
+                <div id="callerRevealBody" class="collapsible-body reveal-group-body">
+                  <div class="reveal-grid">
+                    <label class="checkbox-row" style="margin:0;">
+                      <input id="chkShowCallColumn" type="checkbox" checked />
+                      <span>Show column</span>
+                    </label>
+                    <label class="checkbox-row" style="margin:0;" title="With Timed Draws active, reveals the column badge in the last 3 seconds. For manual draws, reveals after 3 seconds.">
+                      <input id="chkWaitShowCallColumn" type="checkbox" />
+                      <span>Wait to show column</span>
+                    </label>
+                    <label class="checkbox-row" style="margin:0;">
+                      <input id="chkShowCallLabel" type="checkbox" checked />
+                      <span>Show label</span>
+                    </label>
+                    <label class="checkbox-row" style="margin:0;" title="With Timed Draws active, reveals the label and flashboard tile in the last 3 seconds. For manual draws, reveals after 3 seconds.">
+                      <input id="chkWaitShowCallLabel" type="checkbox" />
+                      <span>Wait to show label</span>
+                    </label>
+                    <label class="checkbox-row" style="margin:0;">
+                      <input id="dispShowNum" type="checkbox" checked />
+                      <span>Show #number badge on overlay</span>
+                    </label>
+                    <label id="lblDispIncludeCurrent" class="checkbox-row" style="margin:0;">
+                      <input id="dispIncludeCurrent" type="checkbox" checked />
+                      <span>Include current draw in recent calls bar</span>
+                    </label>
+                  </div>
+                  <div id="callerTextOnlyWarning" style="display:none; font-size:12px; color:#fcd34d; background:rgba(251,191,36,0.12); border:1px solid rgba(251,191,36,0.35); border-radius:8px; padding:6px 10px; line-height:1.35;"></div>
                 </div>
               </div>
-              <div id="callerTextOnlyWarning" style="display:none; font-size:12px; color:#fcd34d; background:rgba(251,191,36,0.12); border:1px solid rgba(251,191,36,0.35); border-radius:8px; padding:6px 10px; margin-bottom:10px; line-height:1.35;"></div>
 
               <!-- Timed Draws Controls (matches Android CallerViewModel / LiveCallerScreen) -->
               <div class="timed-draws-box" style="margin-bottom:0;">
-                <div class="timed-draws-row">
-                  <label class="checkbox-row" style="margin:0;">
-                    <input id="chkTimedDraws" type="checkbox" />
-                    <span style="font-weight:700;">Timed Draws</span>
-                  </label>
-                  <span id="timedDrawsIntervalLabel" class="card-desc" style="margin:0; font-size:12px; font-weight:700; display:none;">15s</span>
-                </div>
-                <div id="timedDrawsConfig" style="display:none; margin-top:8px;">
-                  <div class="timed-draws-slider-row">
-                    <input id="rngTimedDrawsSeconds" type="range" min="5" max="60" step="5" value="15" aria-label="Auto-Draw interval in seconds" />
-                    <select id="selTimedDrawsSeconds" class="input" style="width:82px; padding:4px 6px; font-size:12.5px;" aria-label="Auto-Draw interval preset">
-                      <option value="5">5s</option>
-                      <option value="10">10s</option>
-                      <option value="15" selected>15s</option>
-                      <option value="20">20s</option>
-                      <option value="25">25s</option>
-                      <option value="30">30s</option>
-                      <option value="35">35s</option>
-                      <option value="40">40s</option>
-                      <option value="45">45s</option>
-                      <option value="50">50s</option>
-                      <option value="55">55s</option>
-                      <option value="60">60s</option>
-                    </select>
+                <div id="callerTimedDrawsToggle" class="collapsible-hdr timed-draws-hdr" role="button" tabindex="0" aria-expanded="true">
+                  <div class="reveal-group-title" style="margin-bottom:0;">TIMED DRAWS</div>
+                  <div class="timed-draws-hdr-right">
+                    <span id="timedDrawsSummaryBadge" class="card-desc" style="margin:0; font-size:11.5px; font-weight:700;">Off</span>
+                    <span id="callerTimedDrawsCaret" class="collapsible-caret" aria-hidden="true">▾</span>
                   </div>
-                  <div class="timed-draws-presets" id="timedDrawsPresets">
-                    <button type="button" class="btn btn-sm timed-preset-chip" data-seconds="5">5s</button>
-                    <button type="button" class="btn btn-sm timed-preset-chip active" data-seconds="15">15s</button>
-                    <button type="button" class="btn btn-sm timed-preset-chip" data-seconds="30">30s</button>
-                    <button type="button" class="btn btn-sm timed-preset-chip" data-seconds="60">60s</button>
+                </div>
+                <div id="callerTimedDrawsBody" class="collapsible-body timed-draws-body">
+                  <div class="timed-draws-row">
+                    <label class="checkbox-row" style="margin:0;">
+                      <input id="chkTimedDraws" type="checkbox" />
+                      <span style="font-weight:700;">Enable timed draws</span>
+                    </label>
+                    <span id="timedDrawsIntervalLabel" class="card-desc" style="margin:0; font-size:12px; font-weight:700; display:none;">15s</span>
+                  </div>
+                  <div id="timedDrawsConfig" style="display:none; margin-top:8px;">
+                    <div class="timed-draws-slider-row">
+                      <input id="rngTimedDrawsSeconds" type="range" min="5" max="60" step="5" value="15" aria-label="Auto-Draw interval in seconds" />
+                      <select id="selTimedDrawsSeconds" class="input" style="width:82px; padding:4px 6px; font-size:12.5px;" aria-label="Auto-Draw interval preset">
+                        <option value="5">5s</option>
+                        <option value="10">10s</option>
+                        <option value="15" selected>15s</option>
+                        <option value="20">20s</option>
+                        <option value="25">25s</option>
+                        <option value="30">30s</option>
+                        <option value="35">35s</option>
+                        <option value="40">40s</option>
+                        <option value="45">45s</option>
+                        <option value="50">50s</option>
+                        <option value="55">55s</option>
+                        <option value="60">60s</option>
+                      </select>
+                    </div>
+                    <div class="timed-draws-presets" id="timedDrawsPresets">
+                      <button type="button" class="btn btn-sm timed-preset-chip" data-seconds="5">5s</button>
+                      <button type="button" class="btn btn-sm timed-preset-chip active" data-seconds="15">15s</button>
+                      <button type="button" class="btn btn-sm timed-preset-chip" data-seconds="30">30s</button>
+                      <button type="button" class="btn btn-sm timed-preset-chip" data-seconds="60">60s</button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -689,12 +702,15 @@
 
             <!-- 5. Room Code & Players (auto-collapses in-game when drawnKeys.length > 0) -->
             <div id="callerPhoneCardsCard" class="card caller-order-5">
-              <div class="card-header" style="margin-bottom:0;">
+              <div id="callerRoomSetupToggle" class="collapsible-hdr" role="button" tabindex="0" aria-expanded="true">
                 <div>
                   <h2 class="card-title">📱 Room Code &amp; Players</h2>
                   <p class="card-desc">Publish a 3-letter room code so players can scan a QR code and play on their phones.</p>
                 </div>
-                <span id="activeGameLockBadge" class="user-pill" style="display:none;">Open for Joins</span>
+                <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+                  <span id="activeGameLockBadge" class="user-pill" style="display:none;">Open for Joins</span>
+                  <span id="callerRoomSetupCaret" class="collapsible-caret" aria-hidden="true">▾</span>
+                </div>
               </div>
 
               <div id="callerPhoneCardsBody" class="collapsible-body">
@@ -1090,6 +1106,6 @@
   <script src="../shared/qr.js?v=1"></script>
   <script src="../shared/sync.js?v=2"></script>
   <script src="../shared/cast-sender.js?v=2"></script>
-  <script src="studio.js?v=75"></script>
+  <script src="studio.js?v=76"></script>
 </body>
 </html>
