@@ -2146,14 +2146,12 @@
     const lockBadge = $('activeGameLockBadge');
     const activeBox = $('gameCodeActiveBox');
     const btnPub = $('btnPublishGameCode');
-    const btnNew = $('btnNewGameCode');
     const btnEnd = $('btnEndGameCode');
 
     if (!s) {
       lockBadge.style.display = 'none';
       activeBox.style.display = 'none';
       btnPub.textContent = 'Start Game Session';
-      btnNew.style.display = 'none';
       btnEnd.style.display = 'none';
       return;
     }
@@ -2166,7 +2164,6 @@
     lockBadge.style.color = isStarted ? '#fde68a' : '#a7f3d0';
 
     btnPub.textContent = '📷 Show / Refresh Code';
-    btnNew.style.display = 'inline-flex';
     btnEnd.style.display = 'inline-flex';
     activeBox.style.display = 'block';
 
@@ -2183,7 +2180,7 @@
     $('gameCodeLedgerInfo').textContent =
       mobileCnt + ' phone card' + (mobileCnt === 1 ? '' : 's') +
       ' · ' + paperCnt + ' paper card' + (paperCnt === 1 ? '' : 's') +
-      ' · ' + (isStarted ? 'New joins locked until New Code / Reset' : 'Accepting new phone players');
+      ' · ' + (isStarted ? 'New joins locked until next round' : 'Accepting new phone players');
   }
 
   function renderSessionBanners() {
@@ -2597,7 +2594,9 @@
     } catch (e) {
       if (e && (e.status === 404 || e.status === 410) && state.activeSession && state.activeSession.code === code) {
         const endedRoundNumber = (state.roundSummary && state.roundSummary.roundNumber) || (state.activeSession && state.activeSession.roundNumber) || 1;
-        const endedWinners = (state.roundSummary && Array.isArray(state.roundSummary.winners)) ? state.roundSummary.winners.slice() : [];
+        const endedWinners = (state.roundSummary && Array.isArray(state.roundSummary.winners) && state.roundSummary.winners.length > 0)
+          ? state.roundSummary.winners.slice()
+          : (Array.isArray(state.roundWinners) ? state.roundWinners.slice() : []);
         const castConnected = Boolean(Cast && Cast.isConnected());
         stopAutoDrawTimer({ clearPause: true, resetRemaining: true });
         state.activeSession = null;
@@ -2721,7 +2720,6 @@
     const pricing = readPricingInputs(true);
 
     $('btnPublishGameCode').disabled = true;
-    $('btnNewGameCode').disabled = true;
     try {
       const res = await Api.request('/sessions/publish', {
         method: 'POST',
@@ -2775,7 +2773,6 @@
       toast('Could not publish Game Code: ' + err.message, 'err');
     } finally {
       $('btnPublishGameCode').disabled = false;
-      $('btnNewGameCode').disabled = false;
     }
   }
 
@@ -2789,7 +2786,9 @@
       state.hostSessions = state.hostSessions.filter((s) => s.code !== code);
       const wasCurrent = Boolean(state.activeSession && state.activeSession.code === code);
       const endedRoundNumber = (state.roundSummary && state.roundSummary.roundNumber) || (state.activeSession && state.activeSession.roundNumber) || 1;
-      const endedWinners = (state.roundSummary && Array.isArray(state.roundSummary.winners)) ? state.roundSummary.winners.slice() : [];
+      const endedWinners = (state.roundSummary && Array.isArray(state.roundSummary.winners) && state.roundSummary.winners.length > 0)
+        ? state.roundSummary.winners.slice()
+        : (Array.isArray(state.roundWinners) ? state.roundWinners.slice() : []);
       const castConnected = Boolean(Cast && Cast.isConnected());
       if (wasCurrent) {
         stopAutoDrawTimer({ clearPause: true, resetRemaining: true });
@@ -2799,6 +2798,7 @@
         state.drawnKeys = [];
         state.overlayState = null;
         state.roundSummary = null;
+        state.roundWinners = [];
         state.isPaused = false;
         state.pauseOverlayVisible = false;
         clearVerification();
@@ -5238,13 +5238,6 @@
       handleResetWithTrophyGuard(false);
     });
   }
-  const menuGenerateNewCode = $('menuGenerateNewCode');
-  if (menuGenerateNewCode) {
-    menuGenerateNewCode.addEventListener('click', () => {
-      closeCallerMoreMenu();
-      publishGameCode({ forceNewCode: true, openQrPopup: true });
-    });
-  }
   $('btnVerifyCard').addEventListener('click', () => runCardVerification($('verifySeedInput').value, false, { triggerOverlay: true }));
   $('verifySeedInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') runCardVerification($('verifySeedInput').value, false, { triggerOverlay: true }); });
   $('btnClearVerify').addEventListener('click', clearVerification);
@@ -5288,7 +5281,6 @@
   $('gameMaxCardsPerPlayer').addEventListener('input', updatePricingSummaryHint);
 
   $('btnPublishGameCode').addEventListener('click', () => publishGameCode({ forceNewCode: false, openQrPopup: true }));
-  $('btnNewGameCode').addEventListener('click', () => publishGameCode({ forceNewCode: true, openQrPopup: true }));
   $('btnEndGameCode').addEventListener('click', () => {
     if (state.activeSession) endSessionByCode(state.activeSession.code, false);
   });

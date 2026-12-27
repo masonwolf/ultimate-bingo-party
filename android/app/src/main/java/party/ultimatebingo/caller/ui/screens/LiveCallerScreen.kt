@@ -228,7 +228,6 @@ fun LiveCallerScreen(
     var confirmReset by remember { mutableStateOf(false) }
     var confirmNewRound by remember { mutableStateOf(false) }
     var confirmEndRoundPanel by remember { mutableStateOf(false) }
-    var confirmNewCode by remember { mutableStateOf(false) }
     var confirmEndCode by remember { mutableStateOf(false) }
     var confirmStartNewEndingOther by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
@@ -409,7 +408,7 @@ fun LiveCallerScreen(
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706)),
                                 shape = RoundedCornerShape(10.dp)
                             ) {
-                                Text("🏆 End Round", fontWeight = FontWeight.Bold)
+                                Text("End Round", fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -693,7 +692,7 @@ fun LiveCallerScreen(
                                     contentColor = Color(0xFFFDE68A)
                                 )
                             ) {
-                                Text("🏆 End Round", fontSize = 15.sp, fontWeight = FontWeight.Black)
+                                Text("End Round", fontSize = 15.sp, fontWeight = FontWeight.Black)
                             }
                         } else {
                             val showResumeBtn = ui.gamePaused || !ui.autoDrawRunning
@@ -737,7 +736,7 @@ fun LiveCallerScreen(
                                         contentColor = Color(0xFFFDE68A)
                                     )
                                 ) {
-                                    Text("🏆 End Round", fontSize = 15.sp, fontWeight = FontWeight.Black)
+                                    Text("End Round", fontSize = 15.sp, fontWeight = FontWeight.Black)
                                 }
                             }
                             Row(
@@ -1682,18 +1681,6 @@ fun LiveCallerScreen(
                                                     }
                                                 }
                                             )
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Column {
-                                                        Text("Generate New Room Code", fontWeight = FontWeight.SemiBold)
-                                                        Text("Closes current code & issues a new 3-letter code", fontSize = 11.sp, color = BingoColors.Muted)
-                                                    }
-                                                },
-                                                onClick = {
-                                                    showOverflowMenu = false
-                                                    confirmNewCode = true
-                                                }
-                                            )
                                         }
                                     }
                                 }
@@ -1747,22 +1734,6 @@ fun LiveCallerScreen(
                 }
             },
             dismissButton = { TextButton(onClick = { confirmEndRoundPanel = false }) { Text("Cancel") } }
-        )
-    }
-
-    if (confirmNewCode && ui.activeSession != null) {
-        AlertDialog(
-            onDismissRequest = { confirmNewCode = false },
-            title = { Text("Generate New Game Code?") },
-            text = {
-                Text("This will END session ${ui.activeSession.code}, invalidate all phone cards issued under ${ui.activeSession.code}, and reset drawn items to 0.")
-            },
-            confirmButton = {
-                TextButton(onClick = { confirmNewCode = false; onPublishCode(true) }) {
-                    Text("New Code", color = BingoColors.Warn, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = { TextButton(onClick = { confirmNewCode = false }) { Text("Cancel") } }
         )
     }
 
@@ -2488,7 +2459,7 @@ private fun PlayAlongPlayerView(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "🏆 End Round",
+                        text = "End Round",
                         color = Color(0xFFFDE68A),
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.ExtraBold
@@ -2709,7 +2680,7 @@ private fun PlayAlongPlayerView(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706))
                 ) {
-                    Text("🏆 End Round", fontWeight = FontWeight.Bold)
+                    Text("End Round", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -2882,7 +2853,7 @@ private fun PlayAlongPlayerView(
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706))
                         ) {
-                            Text("🏆 End Round", fontSize = 17.sp, fontWeight = FontWeight.Black)
+                            Text("End Round", fontSize = 17.sp, fontWeight = FontWeight.Black)
                         }
                     }
                 }
