@@ -602,7 +602,10 @@
               </div>
 
               <button id="btnStartNewRound" class="btn btn-draw-next" type="button" style="display:none; background:linear-gradient(135deg,#059669,#10b981);">▶ Start Game Session</button>
-              <button id="btnDrawNext" class="btn btn-draw-next" type="button">Draw Next</button>
+              <div id="callerPrimaryActionRow" class="caller-primary-row">
+                <button id="btnDrawNext" class="btn btn-draw-next" type="button">Draw Next</button>
+                <button id="btnEndRoundTop" class="btn btn-end-round-top" type="button" style="display:none;">End Round</button>
+              </div>
 
               <div id="callerTimerActions" style="display:none; margin-top:8px;">
                 <button id="btnPauseResume" class="btn btn-sm btn-warn btn-full" type="button">⏸ Pause</button>
@@ -825,10 +828,11 @@
           </div>
 
           <div class="caller-stack">
-            <!-- 3. Flashboard -->
+            <!-- 3. Flashboard (Collapsible — headers stay visible when collapsed) -->
             <div id="callerFlashboardCard" class="card caller-order-3">
-              <div class="card-header">
-                <h2 class="card-title">Flashboard</h2>
+              <div id="callerFlashboardToggle" class="card-header collapsible-hdr" role="button" tabindex="0" aria-expanded="true" style="align-items:center;">
+                <h2 class="card-title" style="margin:0;">Flashboard</h2>
+                <span id="callerFlashboardCaret" class="collapsible-caret" aria-hidden="true">▾</span>
               </div>
               <div id="callerBoardColumns" class="caller-board-columns">
                 <div class="caller-board-empty">Select a library to populate the 5-column board.</div>
@@ -847,13 +851,13 @@
               <div id="companionPlayAttribution" class="play-attribution" style="display:none;">Google Play and the Google Play logo are trademarks of Google LLC.</div>
             </div>
 
-            <!-- 4. Drawn History (Collapsible on mobile!) -->
-            <div id="callerHistoryCard" class="card caller-order-4">
-              <div class="card-header">
-                <h2 class="card-title">Drawn History (Most Recent First)</h2>
+            <!-- 4. Drawn History (Collapsible, collapsed by default) -->
+            <div id="callerHistoryCard" class="card caller-order-4 history-collapsed">
+              <div id="callerHistoryToggle" class="card-header collapsible-hdr" role="button" tabindex="0" aria-expanded="false" style="align-items:center;">
+                <h2 class="card-title" style="margin:0;">Drawn History (Most Recent First)</h2>
                 <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
                   <span id="callerHistoryCount" class="card-desc" style="margin:0;">0 items</span>
-                  <button id="btnToggleCallerHistory" class="btn btn-sm mobile-only-toggle" type="button" aria-expanded="true">Hide</button>
+                  <span id="callerHistoryCaret" class="collapsible-caret" aria-hidden="true">▸</span>
                 </div>
               </div>
               <div id="callerHistoryList" class="caller-history-chips">

@@ -1152,6 +1152,7 @@
     const btnStartRound = $('btnStartNewRound');
     const btnLifecycleBar = $('callerLifecycleBar');
     const btnEndRound = $('btnEndRoundCaller');
+    const btnEndRoundTop = $('btnEndRoundTop');
     const btnEndCaller = $('btnEndSessionCaller');
     const btnUndo = $('btnUndoDraw');
     const summaryBar = $('callerRoundSummaryBar');
@@ -1164,11 +1165,21 @@
     const drawnCount = state.drawnKeys.length;
     const total = remaining + drawnCount;
     const isVerifying = Boolean(state.overlayState && state.overlayState.type === 'verifying');
+    const hasRoundWinners = Array.isArray(state.roundWinners) && state.roundWinners.length > 0;
+    const endRoundLabel = hasRoundWinners ? '🏆 End Round' : 'End Round';
 
     if (btnStartRound) btnStartRound.style.display = attached ? 'none' : 'inline-flex';
     if (btnLifecycleBar) btnLifecycleBar.style.display = attached ? 'flex' : 'none';
     if (btnEndCaller) btnEndCaller.style.display = attached ? 'inline-flex' : 'none';
-    if (btnEndRound) btnEndRound.disabled = !attached;
+    if (btnEndRound) {
+      btnEndRound.disabled = !attached;
+      btnEndRound.textContent = endRoundLabel;
+    }
+    if (btnEndRoundTop) {
+      btnEndRoundTop.style.display = (attached && drawnCount > 0) ? 'inline-flex' : 'none';
+      btnEndRoundTop.disabled = !attached;
+      btnEndRoundTop.textContent = endRoundLabel;
+    }
 
     if (summaryBar) {
       const showSummary = attached && Boolean(state.roundSummary);
@@ -2357,13 +2368,26 @@
     } else {
       board.innerHTML = '';
       for (let c = 0; c < 5; c++) {
+        const colItems = part.columns[c] || [];
+        let colDrawnCount = 0;
+        for (let i = 0; i < colItems.length; i++) {
+          if (calledSet.has(Core.getItemKey(colItems[i]))) colDrawnCount++;
+        }
         const colWrap = document.createElement('div');
         colWrap.className = 'caller-board-col';
         const hdr = document.createElement('div');
         hdr.className = 'caller-board-header col-' + (c + 1);
-        hdr.textContent = colLabels[c];
+        const hdrLbl = document.createElement('span');
+        hdrLbl.className = 'caller-board-hdr-label';
+        hdrLbl.textContent = colLabels[c];
+        const hdrCnt = document.createElement('span');
+        hdrCnt.className = 'caller-board-hdr-count';
+        hdrCnt.textContent = String(colDrawnCount);
+        hdrCnt.title = colDrawnCount + ' of ' + colItems.length + ' drawn in ' + colLabels[c];
+        hdr.appendChild(hdrLbl);
+        hdr.appendChild(hdrCnt);
         colWrap.appendChild(hdr);
-        (part.columns[c] || []).forEach((it) => {
+        colItems.forEach((it) => {
           const k = Core.getItemKey(it);
           const cell = document.createElement('div');
           cell.className = 'caller-board-cell col-' + (c + 1) + (calledSet.has(k) ? ' called' : '') + (k === currentKey ? ' latest' : '');
@@ -6142,6 +6166,8 @@
   // Consolidated Lifecycle Bar + Trophy Summary + Overflow Menu
   const btnEndRoundCaller = $('btnEndRoundCaller');
   if (btnEndRoundCaller) btnEndRoundCaller.addEventListener('click', () => triggerEndRoundSummary());
+  const btnEndRoundTop = $('btnEndRoundTop');
+  if (btnEndRoundTop) btnEndRoundTop.addEventListener('click', () => triggerEndRoundSummary());
   const btnPlayAgainKeepCards = $('btnPlayAgainKeepCards');
   if (btnPlayAgainKeepCards) btnPlayAgainKeepCards.addEventListener('click', () => handleResetGame(false, { keepCards: true }));
   const btnNewRoundNewCards = $('btnNewRoundNewCards');
@@ -6184,11 +6210,43 @@
   $('verifySeedInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') runCardVerification($('verifySeedInput').value, false, { triggerOverlay: true }); });
   $('btnClearVerify').addEventListener('click', clearVerification);
 
-  $('btnToggleCallerHistory').addEventListener('click', () => {
-    const collapsed = $('callerHistoryCard').classList.toggle('history-collapsed');
-    $('btnToggleCallerHistory').textContent = collapsed ? 'Show' : 'Hide';
-    $('btnToggleCallerHistory').setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-  });
+  const callerFlashboardToggle = $('callerFlashboardToggle');
+  if (callerFlashboardToggle) {
+    const toggleFlashboard = () => {
+      const card = $('callerFlashboardCard');
+      if (!card) return;
+      const collapsed = card.classList.toggle('flashboard-collapsed');
+      callerFlashboardToggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      const caret = $('callerFlashboardCaret');
+      if (caret) caret.textContent = collapsed ? '▸' : '▾';
+    };
+    callerFlashboardToggle.addEventListener('click', toggleFlashboard);
+    callerFlashboardToggle.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggleFlashboard();
+      }
+    });
+  }
+
+  const callerHistoryToggle = $('callerHistoryToggle');
+  if (callerHistoryToggle) {
+    const toggleHistory = () => {
+      const card = $('callerHistoryCard');
+      if (!card) return;
+      const collapsed = card.classList.toggle('history-collapsed');
+      callerHistoryToggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      const caret = $('callerHistoryCaret');
+      if (caret) caret.textContent = collapsed ? '▸' : '▾';
+    };
+    callerHistoryToggle.addEventListener('click', toggleHistory);
+    callerHistoryToggle.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggleHistory();
+      }
+    });
+  }
 
   // Phone Digital Cards & Live Session Controls
   $('btnOpenPricingSettings').addEventListener('click', () => {

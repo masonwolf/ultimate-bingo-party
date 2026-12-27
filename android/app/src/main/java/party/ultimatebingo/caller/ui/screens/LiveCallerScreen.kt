@@ -694,7 +694,11 @@ fun LiveCallerScreen(
                                     contentColor = Color(0xFFFDE68A)
                                 )
                             ) {
-                                Text("End Round", fontSize = 15.sp, fontWeight = FontWeight.Black)
+                                Text(
+                                    if (ui.roundWinners.isNotEmpty()) "\uD83C\uDFC6 End Round" else "End Round",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Black
+                                )
                             }
                         } else {
                             val showResumeBtn = ui.gamePaused || !ui.autoDrawRunning
@@ -738,7 +742,11 @@ fun LiveCallerScreen(
                                         contentColor = Color(0xFFFDE68A)
                                     )
                                 ) {
-                                    Text("End Round", fontSize = 15.sp, fontWeight = FontWeight.Black)
+                                    Text(
+                                    if (ui.roundWinners.isNotEmpty()) "\uD83C\uDFC6 End Round" else "End Round",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Black
+                                )
                                 }
                             }
                             Row(
@@ -827,7 +835,11 @@ fun LiveCallerScreen(
                                             contentColor = Color(0xFFFDE68A)
                                         )
                                     ) {
-                                        Text("End Round", fontWeight = FontWeight.Black, maxLines = 1)
+                                        Text(
+                                            if (ui.roundWinners.isNotEmpty()) "\uD83C\uDFC6 End Round" else "End Round",
+                                            fontWeight = FontWeight.Black,
+                                            maxLines = 1
+                                        )
                                     }
                                 }
                             }
@@ -1644,7 +1656,11 @@ fun LiveCallerScreen(
                                             DropdownMenuItem(
                                                 text = {
                                                     Column {
-                                                        Text("End Round", fontWeight = FontWeight.SemiBold, color = Color(0xFFFDE68A))
+                                                        Text(
+                                                            if (ui.roundWinners.isNotEmpty()) "\uD83C\uDFC6 End Round" else "End Round",
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = Color(0xFFFDE68A)
+                                                        )
                                                         Text("Show round winners & summary on display", fontSize = 11.sp, color = BingoColors.Muted)
                                                     }
                                                 },
