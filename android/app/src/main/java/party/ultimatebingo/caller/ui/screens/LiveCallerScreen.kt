@@ -2112,7 +2112,7 @@ private fun PlayAlongPlayerView(
 
     // Intercept system Back button so host cannot accidentally leave mid-round
     BackHandler(enabled = true) {
-        if (ui.postBingoWinner == null) {
+        if (ui.postBingoWinner == null && cast.connected) {
             showCastDisconnectConfirm = true
         }
     }
@@ -2464,20 +2464,20 @@ private fun PlayAlongPlayerView(
     }
 
     // ==================== CAST DISCONNECT WARNING DIALOG ====================
-    if (showCastDisconnectConfirm) {
+    if (showCastDisconnectConfirm && cast.connected) {
         AlertDialog(
             onDismissRequest = { showCastDisconnectConfirm = false },
             containerColor = Color(0xFF131C33),
             title = {
                 Text(
-                    "Disconnect Audience Screen?",
+                    "Disconnect Chromecast?",
                     color = Color(0xFFF8FAFC),
                     fontWeight = FontWeight.ExtraBold
                 )
             },
             text = {
                 Text(
-                    "Disconnecting Cast right now will make the audience screen vanish and end the current game.",
+                    "Disconnecting will only disconnect this device from Chromecast. The game and round will keep running.",
                     color = Color(0xFFCBD5E1),
                     fontSize = 14.sp,
                     lineHeight = 20.sp
@@ -2491,12 +2491,12 @@ private fun PlayAlongPlayerView(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = BingoColors.Danger)
                 ) {
-                    Text("Disconnect & End Game", fontWeight = FontWeight.Bold)
+                    Text("Disconnect Cast", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showCastDisconnectConfirm = false }) {
-                    Text("Keep Playing", color = Color(0xFF93C5FD), fontWeight = FontWeight.Bold)
+                    Text("Cancel", color = Color(0xFF93C5FD), fontWeight = FontWeight.Bold)
                 }
             }
         )

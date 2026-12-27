@@ -1435,47 +1435,8 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun disconnectAndEndPlayAlongGame() {
-        val code = _ui.value.activeSession?.code
-        val lib = _ui.value.selectedLibrary
-        stopAllSessionLoops()
         castManager.disconnect()
-        if (lib != null) {
-            tokenStore.saveLocalDraws(lib.id, emptyList())
-        }
-        _ui.update {
-            it.copy(
-                isPlayAlongPlaying = false,
-                playAlongEnabled = false,
-                gamePaused = false,
-                pauseOverlayVisible = false,
-                autoDrawRunning = false,
-                autoDrawRemainingSec = it.autoDrawSeconds,
-                drawnKeys = emptyList(),
-                verifyResult = null,
-                postBingoWinner = null,
-                activeClaimBanner = null,
-                roundSummaryMode = false,
-                castDisconnectBanner = null,
-                hostPlayerToken = null,
-                hostSeeds = emptyList(),
-                hostWonSeeds = emptySet(),
-                hostDaubedKeysBySeed = emptyMap(),
-                hostLastClaimedDraw = -1,
-                activeSession = null,
-                activeSessions = if (code != null) it.activeSessions.filterNot { s -> s.code == code } else it.activeSessions,
-                sessionIssuedSeeds = emptyMap(),
-                sessionSeedCounts = SeedCounts(paper = lib?.paperSeeds?.size ?: 0),
-                lobbyPlayers = emptyList(),
-                roundWinners = emptyList(),
-                showQrSheet = false
-            )
-        }
-        if (code != null) {
-            viewModelScope.launch {
-                runCatching { api.endSession(code) }
-            }
-        }
-        showToast("Cast disconnected and game ended.")
+        showToast("Disconnected from Chromecast.")
     }
 
     private fun currentAutoDrawTimerPayload(): AutoDrawTimerPayload {
