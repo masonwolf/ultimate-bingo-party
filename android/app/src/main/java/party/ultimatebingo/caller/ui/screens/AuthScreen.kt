@@ -30,11 +30,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.AutofillNode
+import androidx.compose.ui.autofill.AutofillType
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalAutofill
+import androidx.compose.ui.platform.LocalAutofillTree
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -49,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import party.ultimatebingo.caller.ui.theme.BingoColors
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun AuthScreen(
     busy: Boolean,
@@ -215,7 +226,16 @@ fun AuthScreen(
                         onValueChange = { loginId = it; localError = null },
                         label = { Text("Username or Email") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Email,
+                            imeAction = ImeAction.Next
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .autofill(
+                                autofillTypes = listOf(AutofillType.Username, AutofillType.EmailAddress),
+                                onFill = { loginId = it; localError = null }
+                            )
                     )
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
@@ -225,8 +245,16 @@ fun AuthScreen(
                         singleLine = true,
                         visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = { PasswordEyeToggle(showPassword) { showPassword = !showPassword } },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        modifier = Modifier.fillMaxWidth()
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            imeAction = ImeAction.Done
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .autofill(
+                                autofillTypes = listOf(AutofillType.Password),
+                                onFill = { password = it; localError = null }
+                            )
                     )
                     Spacer(Modifier.height(16.dp))
                     Button(
@@ -252,8 +280,16 @@ fun AuthScreen(
                         onValueChange = { email = it; localError = null },
                         label = { Text("Email Address") },
                         singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                        modifier = Modifier.fillMaxWidth()
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Email,
+                            imeAction = ImeAction.Next
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .autofill(
+                                autofillTypes = listOf(AutofillType.EmailAddress),
+                                onFill = { email = it; localError = null }
+                            )
                     )
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
@@ -261,7 +297,13 @@ fun AuthScreen(
                         onValueChange = { username = it; localError = null },
                         label = { Text("Username") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .autofill(
+                                autofillTypes = listOf(AutofillType.NewUsername),
+                                onFill = { username = it; localError = null }
+                            )
                     )
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
@@ -271,8 +313,16 @@ fun AuthScreen(
                         singleLine = true,
                         visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = { PasswordEyeToggle(showPassword) { showPassword = !showPassword } },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        modifier = Modifier.fillMaxWidth()
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            imeAction = ImeAction.Next
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .autofill(
+                                autofillTypes = listOf(AutofillType.NewPassword),
+                                onFill = { password = it; localError = null }
+                            )
                     )
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
@@ -282,8 +332,16 @@ fun AuthScreen(
                         singleLine = true,
                         visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = { PasswordEyeToggle(showPassword) { showPassword = !showPassword } },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        modifier = Modifier.fillMaxWidth()
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            imeAction = ImeAction.Done
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .autofill(
+                                autofillTypes = listOf(AutofillType.NewPassword),
+                                onFill = { confirmPassword = it; localError = null }
+                            )
                     )
                     Spacer(Modifier.height(16.dp))
                     Button(
@@ -305,6 +363,29 @@ fun AuthScreen(
                         else Text("Create Account", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun Modifier.autofill(
+    autofillTypes: List<AutofillType>,
+    onFill: (String) -> Unit
+): Modifier = composed {
+    val autofill = LocalAutofill.current
+    val autofillNode = remember(autofillTypes) {
+        AutofillNode(onFill = onFill, autofillTypes = autofillTypes)
+    }
+    LocalAutofillTree.current += autofillNode
+    onGloballyPositioned {
+        autofillNode.boundingBox = it.boundsInWindow()
+    }.onFocusChanged { focusState ->
+        autofill?.run {
+            if (focusState.isFocused) {
+                requestAutofillForNode(autofillNode)
+            } else {
+                cancelAutofillForNode(autofillNode)
             }
         }
     }
