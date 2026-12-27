@@ -1552,17 +1552,59 @@
       .filter((x) => !q || String(x.it.number).includes(q) || x.it.label.toLowerCase().includes(q));
 
     const tbody = $('itemsTableBody');
+    const mobileList = $('itemsMobileList');
     if (filtered.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="5" class="empty-cell">' + (items.length === 0 ? 'No items yet. Add items on the left or import a CSV.' : 'No items match filter.') + '</td></tr>';
+      const emptyMsg = items.length === 0 ? 'No items yet. Add items on the left or import a CSV.' : 'No items match filter.';
+      tbody.innerHTML = '<tr><td colspan="5" class="empty-cell">' + emptyMsg + '</td></tr>';
+      if (mobileList) {
+        mobileList.innerHTML = '<div class="mobile-item-empty">' + emptyMsg + '</div>';
+      }
       return;
     }
 
     tbody.innerHTML = '';
     const frag = document.createDocumentFragment();
+    const mobileFrag = mobileList ? document.createDocumentFragment() : null;
     filtered.forEach(({ it, origIdx }) => {
       const tr = document.createElement('tr');
       const pinned = Core.getPinnedColumn(it);
       const assignedCol = part.columnByKey.get(Core.getItemKey(it)) || 1;
+
+      if (mobileFrag) {
+        const mRow = document.createElement('button');
+        mRow.type = 'button';
+        mRow.className = 'mobile-item-row';
+        if (it.imageRef) {
+          const mThumb = document.createElement('img');
+          mThumb.className = 'mobile-item-thumb';
+          mThumb.src = resolveAssetUrl(it.imageRef);
+          mThumb.alt = '';
+          mThumb.loading = 'lazy';
+          mThumb.onerror = () => { mThumb.style.opacity = '0.25'; };
+          mRow.appendChild(mThumb);
+        } else {
+          const mPh = document.createElement('div');
+          mPh.className = 'mobile-item-thumb-placeholder col-' + assignedCol;
+          mPh.textContent = colLabels[assignedCol - 1];
+          mRow.appendChild(mPh);
+        }
+        const mInfo = document.createElement('div');
+        mInfo.className = 'mobile-item-info';
+        const mLbl = document.createElement('div');
+        mLbl.className = 'mobile-item-label';
+        mLbl.textContent = it.label;
+        const mMeta = document.createElement('div');
+        mMeta.className = 'mobile-item-meta';
+        mMeta.textContent = '#' + it.number + ' · ' + (pinned ? colLabels[pinned - 1] : ('Auto (' + colLabels[assignedCol - 1] + ')'));
+        mInfo.append(mLbl, mMeta);
+        const mChev = document.createElement('span');
+        mChev.className = 'mobile-item-chevron';
+        mChev.setAttribute('aria-hidden', 'true');
+        mChev.textContent = '›';
+        mRow.append(mInfo, mChev);
+        mRow.addEventListener('click', () => openMobileItemEditModal(origIdx));
+        mobileFrag.appendChild(mRow);
+      }
 
       const tdNum = document.createElement('td');
       const inNum = document.createElement('input');
@@ -1630,8 +1672,11 @@
       imgWrap.style.gap = '6px';
       if (it.imageRef) {
         const th = document.createElement('img');
+        const resolvedUrl = resolveAssetUrl(it.imageRef);
         th.className = 'mini-thumb';
-        th.src = resolveAssetUrl(it.imageRef);
+        th.src = resolvedUrl;
+        th.title = 'Click to view full-size image';
+        th.addEventListener('click', () => openImagePreviewModal(resolvedUrl, it.label || 'Image Preview'));
         th.onerror = () => { th.style.opacity = '0.25'; th.title = 'Image failed to load — will fall back to column gradient'; };
         imgWrap.appendChild(th);
       }
@@ -1675,6 +1720,10 @@
       frag.appendChild(tr);
     });
     tbody.appendChild(frag);
+    if (mobileList && mobileFrag) {
+      mobileList.innerHTML = '';
+      mobileList.appendChild(mobileFrag);
+    }
   }
 
   // ==================== TAB 2: DESIGNER & PDF ====================
@@ -1753,9 +1802,9 @@
     const t = getEffectiveTemplate(lib);
     const layout = Renderer.computePageLayout(t);
     const slot0 = (layout.slots && layout.slots[0]) ? layout.slots[0] : { wIn: 7.5, hIn: 5.0 };
-    const maxW = 160;
+    const maxW = 680;
     const aspect = slot0.hIn / Math.max(0.1, slot0.wIn);
-    const h = Math.max(80, Math.round(maxW * aspect));
+    const h = Math.max(340, Math.round(maxW * aspect));
     canvas.width = maxW;
     canvas.height = h;
 
@@ -1775,10 +1824,10 @@
       ctx.fillStyle = '#0f172a';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
-      ctx.lineWidth = 4;
-      ctx.strokeRect(6, 6, canvas.width - 12, canvas.height - 12);
+      ctx.lineWidth = 16;
+      ctx.strokeRect(24, 24, canvas.width - 48, canvas.height - 48);
       ctx.fillStyle = '#94a3b8';
-      ctx.font = '700 28px system-ui, sans-serif';
+      ctx.font = '700 112px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(needed + '+', canvas.width / 2, canvas.height / 2);
@@ -1789,6 +1838,9 @@
       freeSpace: Boolean(lib.hasFreeSpace),
       freeText: t.freeText || 'FREE'
     });
+    if (Array.isArray(card.cells)) {
+      card.cells = card.cells.map((c) => (c && !c.isFree ? Object.assign({}, c, { label: 'XXXXXXXXXX' }) : c));
+    }
     if (seq !== libThumbRenderSeq) return;
     await Renderer.renderCard(ctx, card, t, 0, 0, canvas.width, canvas.height, { showDesignGuides: false });
     if (seq !== libThumbRenderSeq) return;
@@ -3683,8 +3735,11 @@
       imgWrap.style.gap = '6px';
       if (it.imageRef) {
         const th = document.createElement('img');
+        const resolvedUrl = resolveAssetUrl(it.imageRef);
         th.className = 'mini-thumb';
-        th.src = resolveAssetUrl(it.imageRef);
+        th.src = resolvedUrl;
+        th.title = 'Click to view full-size image';
+        th.addEventListener('click', () => openImagePreviewModal(resolvedUrl, it.label || 'Image Preview'));
         th.onerror = () => { th.style.opacity = '0.25'; th.title = 'Image failed to load — will fall back to column gradient'; };
         imgWrap.appendChild(th);
       }
@@ -3739,6 +3794,10 @@
       frag.appendChild(tr);
     });
     tbody.appendChild(frag);
+    if (mobileList && mobileFrag) {
+      mobileList.innerHTML = '';
+      mobileList.appendChild(mobileFrag);
+    }
   }
 
   // ==================== TAB 4: SETTINGS ====================
@@ -4396,6 +4455,239 @@
       btn.disabled = false;
     }
   });
+
+  // Mobile Library Item Editor Modal
+  let mobileEditingItemIdx = null;
+  function updateMobileItemPreview(rawUrl) {
+    const img = $('mobileItemPreviewImg');
+    const status = $('mobileItemPreviewStatus');
+    if (!img || !status) return;
+    const trimmed = String(rawUrl || '').trim();
+    if (!trimmed) {
+      img.style.display = 'none';
+      img.removeAttribute('src');
+      status.textContent = 'No image URL';
+      status.style.display = 'block';
+      return;
+    }
+    if (!isAllowedImageRef(trimmed)) {
+      img.style.display = 'none';
+      img.removeAttribute('src');
+      status.textContent = 'Image URL must start with https://';
+      status.style.display = 'block';
+      return;
+    }
+    status.textContent = 'Loading preview…';
+    status.style.display = 'block';
+    img.style.display = 'none';
+    img.onload = () => {
+      img.style.display = 'block';
+      status.style.display = 'none';
+    };
+    img.onerror = () => {
+      img.style.display = 'none';
+      status.textContent = 'Image failed to load — will fall back to column gradient';
+      status.style.display = 'block';
+    };
+    img.src = resolveAssetUrl(trimmed);
+  }
+
+  function openMobileItemEditModal(origIdx) {
+    const lib = getActiveLib();
+    if (!lib || !Array.isArray(lib.items) || !lib.items[origIdx]) return;
+    const it = lib.items[origIdx];
+    const isReadOnly = Boolean(lib.sourceCatalogPackId != null || lib.sourcePackId != null);
+    const part = Core.partitionLibraryIntoColumns(lib.items);
+    const colLabels = getResolvedColLabels(lib);
+    const pinned = Core.getPinnedColumn(it);
+    const assignedCol = part.columnByKey.get(Core.getItemKey(it)) || 1;
+
+    mobileEditingItemIdx = origIdx;
+
+    const modal = $('mobileItemEditModal');
+    const titleEl = $('mobileItemModalTitle');
+    const inLabel = $('mobileItemLabel');
+    const inNum = $('mobileItemNum');
+    const selCol = $('mobileItemCol');
+    const inUrl = $('mobileItemUrl');
+    const btnDel = $('btnMobileItemDelete');
+    const btnCancel = $('btnMobileItemCancel');
+    const btnSave = $('btnMobileItemSave');
+    if (!modal || !inLabel || !inNum || !selCol || !inUrl) return;
+
+    if (titleEl) titleEl.textContent = isReadOnly ? 'Item Details' : 'Edit Item';
+    inLabel.value = it.label || '';
+    inNum.value = String(it.number);
+    inUrl.value = it.imageRef || '';
+
+    selCol.innerHTML = '';
+    const optAuto = document.createElement('option');
+    optAuto.value = '';
+    optAuto.textContent = 'Auto (' + colLabels[assignedCol - 1] + ')';
+    selCol.appendChild(optAuto);
+    for (let c = 1; c <= 5; c++) {
+      const o = document.createElement('option');
+      o.value = String(c);
+      o.textContent = colLabels[c - 1];
+      if (pinned === c) o.selected = true;
+      selCol.appendChild(o);
+    }
+
+    inLabel.disabled = isReadOnly;
+    inNum.disabled = isReadOnly;
+    selCol.disabled = isReadOnly;
+    inUrl.disabled = isReadOnly;
+
+    if (btnDel) btnDel.style.display = isReadOnly ? 'none' : '';
+    if (btnSave) btnSave.style.display = isReadOnly ? 'none' : '';
+    if (btnCancel) btnCancel.textContent = isReadOnly ? 'Close' : 'Cancel';
+
+    updateMobileItemPreview(it.imageRef || '');
+    modal.style.display = 'flex';
+  }
+
+  function closeMobileItemEditModal() {
+    const modal = $('mobileItemEditModal');
+    const img = $('mobileItemPreviewImg');
+    if (modal) modal.style.display = 'none';
+    if (img) img.removeAttribute('src');
+    mobileEditingItemIdx = null;
+  }
+
+  const mobileItemEditModal = $('mobileItemEditModal');
+  const btnCloseMobileItemModal = $('btnCloseMobileItemModal');
+  const btnMobileItemCancel = $('btnMobileItemCancel');
+  const btnMobileItemDelete = $('btnMobileItemDelete');
+  const mobileItemEditForm = $('mobileItemEditForm');
+  const mobileItemUrlInput = $('mobileItemUrl');
+
+  if (btnCloseMobileItemModal) btnCloseMobileItemModal.addEventListener('click', closeMobileItemEditModal);
+  if (btnMobileItemCancel) btnMobileItemCancel.addEventListener('click', closeMobileItemEditModal);
+  if (mobileItemEditModal) {
+    mobileItemEditModal.addEventListener('click', (e) => {
+      if (e.target === mobileItemEditModal) closeMobileItemEditModal();
+    });
+  }
+  if (mobileItemUrlInput) {
+    mobileItemUrlInput.addEventListener('input', () => {
+      updateMobileItemPreview(mobileItemUrlInput.value);
+    });
+  }
+  if (mobileItemEditForm) {
+    mobileItemEditForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const lib = getActiveLib();
+      if (!lib || mobileEditingItemIdx === null || !lib.items[mobileEditingItemIdx]) return;
+      const isReadOnly = Boolean(lib.sourceCatalogPackId != null || lib.sourcePackId != null);
+      if (isReadOnly) { closeMobileItemEditModal(); return; }
+
+      const it = lib.items[mobileEditingItemIdx];
+      const newLabel = ($('mobileItemLabel').value || '').trim();
+      const newNum = parseInt($('mobileItemNum').value, 10);
+      const colRaw = $('mobileItemCol').value;
+      const newCol = colRaw ? parseInt(colRaw, 10) : null;
+      const newUrl = ($('mobileItemUrl').value || '').trim();
+
+      if (!newLabel) {
+        toast('Label cannot be empty.', 'err');
+        return;
+      }
+      if (!Number.isFinite(newNum)) {
+        toast('Please enter a valid item number.', 'err');
+        return;
+      }
+      if (newUrl && !isAllowedImageRef(newUrl)) {
+        toast('Image URLs must start with https://', 'err');
+        return;
+      }
+
+      const oldCol = Core.getPinnedColumn(it) || null;
+      const structuralChange = (newNum !== it.number) || (newCol !== oldCol);
+
+      if (structuralChange && !confirmSeedInvalidationIfNeeded('Changing an item number or column')) {
+        return;
+      }
+
+      it.label = newLabel;
+      it.number = newNum;
+      it.column = newCol;
+      it.imageRef = newUrl;
+
+      closeMobileItemEditModal();
+      scheduleLibrarySave(structuralChange);
+      renderLibraryTab();
+    });
+  }
+  if (btnMobileItemDelete) {
+    btnMobileItemDelete.addEventListener('click', () => {
+      const lib = getActiveLib();
+      if (!lib || mobileEditingItemIdx === null || !lib.items[mobileEditingItemIdx]) return;
+      const isReadOnly = Boolean(lib.sourceCatalogPackId != null || lib.sourcePackId != null);
+      if (isReadOnly) return;
+      if (!confirmSeedInvalidationIfNeeded('Removing an item')) return;
+      lib.items.splice(mobileEditingItemIdx, 1);
+      closeMobileItemEditModal();
+      scheduleLibrarySave(true);
+      renderLibraryTab();
+    });
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && mobileItemEditModal && mobileItemEditModal.style.display === 'flex') {
+      closeMobileItemEditModal();
+    }
+  });
+
+  // Full-size image preview lightbox (Library & Catalog item thumbnails)
+  function openImagePreviewModal(src, title) {
+    const modal = $('imgPreviewModal');
+    const img = $('imgPreviewModalImg');
+    const titleEl = $('imgPreviewModalTitle');
+    const errEl = $('imgPreviewModalErr');
+    if (!modal || !img || !src) return;
+    if (titleEl) titleEl.textContent = title || 'Image Preview';
+    if (errEl) errEl.style.display = 'none';
+    img.style.display = 'block';
+    img.alt = title || 'Image Preview';
+    img.onerror = () => {
+      img.style.display = 'none';
+      if (errEl) errEl.style.display = 'block';
+    };
+    img.src = src;
+    modal.style.display = 'flex';
+  }
+  function closeImagePreviewModal() {
+    const modal = $('imgPreviewModal');
+    const img = $('imgPreviewModalImg');
+    if (modal) modal.style.display = 'none';
+    if (img) img.removeAttribute('src');
+  }
+  const btnCloseImgPreview = $('btnCloseImgPreview');
+  if (btnCloseImgPreview) btnCloseImgPreview.addEventListener('click', closeImagePreviewModal);
+  const imgPreviewModal = $('imgPreviewModal');
+  if (imgPreviewModal) {
+    imgPreviewModal.addEventListener('click', (e) => {
+      if (e.target === imgPreviewModal) closeImagePreviewModal();
+    });
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && imgPreviewModal && imgPreviewModal.style.display === 'flex') {
+      closeImagePreviewModal();
+    }
+  });
+  const addImgPreviewEl = $('addImgPreview');
+  if (addImgPreviewEl) {
+    addImgPreviewEl.title = 'Click to view full-size image';
+    addImgPreviewEl.addEventListener('click', () => {
+      if (addImgPreviewEl.src) openImagePreviewModal(addImgPreviewEl.src, ($('addLabel') && $('addLabel').value.trim()) || 'Image Preview');
+    });
+  }
+  const catAddImgPreviewEl = $('catAddImgPreview');
+  if (catAddImgPreviewEl) {
+    catAddImgPreviewEl.title = 'Click to view full-size image';
+    catAddImgPreviewEl.addEventListener('click', () => {
+      if (catAddImgPreviewEl.src) openImagePreviewModal(catAddImgPreviewEl.src, ($('catAddLabel') && $('catAddLabel').value.trim()) || 'Image Preview');
+    });
+  }
 
   // Live URL thumbnail preview on Tab 1 Add Item
   function updateAddImgPreview() {

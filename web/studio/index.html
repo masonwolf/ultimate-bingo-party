@@ -299,7 +299,7 @@
               </div>
               <input id="itemSearchInput" class="input" type="search" placeholder="Filter items…" style="width:200px;" />
             </div>
-            <div class="table-wrap">
+            <div class="table-wrap lib-items-desktop">
               <table class="data-table">
                 <thead>
                   <tr>
@@ -315,6 +315,7 @@
                 </tbody>
               </table>
             </div>
+            <div id="itemsMobileList" class="lib-items-mobile"></div>
           </div>
         </div>
 
@@ -1132,6 +1133,61 @@
       <div style="display:flex; justify-content:center; gap:8px; flex-wrap:wrap;">
         <button id="btnQrModalCopy" class="btn btn-sm btn-primary" type="button">📋 Copy Join Link</button>
         <button id="btnQrModalDone" class="btn btn-sm" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobile Library Item Editor Modal -->
+  <div id="mobileItemEditModal" class="modal-backdrop" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="mobileItemModalTitle">
+    <div class="modal-card mobile-item-modal-card">
+      <div class="card-header" style="align-items:center; margin-bottom:12px;">
+        <h2 id="mobileItemModalTitle" class="card-title">Edit Item</h2>
+        <button id="btnCloseMobileItemModal" class="btn btn-sm btn-ghost" type="button" aria-label="Close item editor">✕</button>
+      </div>
+      <div id="mobileItemPreviewWrap" class="mobile-item-preview-wrap">
+        <img id="mobileItemPreviewImg" alt="" style="display:none;" />
+        <div id="mobileItemPreviewStatus" class="mobile-item-preview-status">No image URL</div>
+      </div>
+      <form id="mobileItemEditForm" class="stack-form">
+        <div class="field">
+          <label for="mobileItemLabel">Label</label>
+          <input id="mobileItemLabel" class="input" type="text" maxlength="200" required />
+        </div>
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="mobileItemNum">#</label>
+            <input id="mobileItemNum" class="input" type="number" required />
+          </div>
+          <div class="field">
+            <label for="mobileItemCol">Column</label>
+            <select id="mobileItemCol" class="input"></select>
+          </div>
+        </div>
+        <div class="field">
+          <label for="mobileItemUrl">Image URL (Optional)</label>
+          <input id="mobileItemUrl" class="input" type="text" maxlength="512" placeholder="https://… (optional)" />
+        </div>
+        <div class="mobile-item-modal-footer">
+          <button id="btnMobileItemDelete" class="btn btn-danger btn-sm" type="button">Delete</button>
+          <div class="mobile-item-modal-footer-right">
+            <button id="btnMobileItemCancel" class="btn btn-sm" type="button">Cancel</button>
+            <button id="btnMobileItemSave" class="btn btn-primary" type="submit">Save</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Full-Size Image Preview Lightbox -->
+  <div id="imgPreviewModal" class="modal-backdrop" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="imgPreviewModalTitle">
+    <div class="modal-card img-preview-card">
+      <div class="card-header" style="align-items:center; margin-bottom:10px;">
+        <h2 id="imgPreviewModalTitle" class="card-title" style="font-size:15px;">Image Preview</h2>
+        <button id="btnCloseImgPreview" class="btn btn-sm btn-ghost" type="button" aria-label="Close image preview">✕</button>
+      </div>
+      <div class="img-preview-stage">
+        <img id="imgPreviewModalImg" alt="" />
+        <div id="imgPreviewModalErr" class="card-desc" style="display:none; margin:0; text-align:center;">Image failed to load.</div>
       </div>
     </div>
   </div>
