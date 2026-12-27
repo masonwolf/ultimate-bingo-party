@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ultimate Bingo Party</title>
   <link rel="icon" type="image/svg+xml" href="../favicon.svg?v=1" />
-  <link rel="stylesheet" href="studio.css?v=8" />
+  <link rel="stylesheet" href="studio.css?v=9" />
   <script src="../shared/branding.js?v=3"></script>
 </head>
 <body class="auth-locked">
@@ -161,7 +161,8 @@
             </label>
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <span id="libReadOnlyBadge" class="lib-readonly-pill" style="display:none;">🔒 Official Catalog Pack (Read-Only Items)</span>
-              <button id="btnLibPrintCards" class="btn btn-sm" type="button">🖨 Print Paper Cards →</button>
+              <button id="libCardThumbBtn" type="button" title="Preview of player &amp; printed cards — click to customize in Card Designer" style="display:none;"><canvas id="libCardThumbCanvas" width="160" height="200" aria-label="Card design thumbnail"></canvas></button>
+              <button id="btnLibPrintCards" class="btn btn-sm" type="button">🎨 Print or Modify Cards →</button>
               <button id="btnLibRunLiveGame" class="btn btn-sm btn-primary" type="button">▶ Run Live Game →</button>
             </div>
           </div>
@@ -1068,6 +1069,6 @@
   <script src="../shared/qr.js?v=1"></script>
   <script src="../shared/sync.js?v=2"></script>
   <script src="../shared/cast-sender.js?v=2"></script>
-  <script src="studio.js?v=69"></script>
+  <script src="studio.js?v=70"></script>
 </body>
 </html>

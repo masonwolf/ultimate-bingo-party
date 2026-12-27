@@ -1353,6 +1353,7 @@
     if (!lib) {
       $('libraryStatusBanner').className = 'status-banner info';
       $('libraryStatusText').textContent = 'Create a library or import a starter pack from the Shared Catalog to get started.';
+      renderLibraryCardThumb(null);
       renderSessionBanners();
       return;
     }
@@ -1434,6 +1435,9 @@
 
       qBar.appendChild(pill);
     });
+
+    // Live mini card thumbnail in the action bar
+    renderLibraryCardThumb(lib);
 
     // Items Table
     $('itemsCountLbl').textContent = String(items.length);
@@ -1631,6 +1635,62 @@
     renderPdfFreeSpaceControls(lib);
   }
 
+  let libThumbRenderSeq = 0;
+
+  async function renderLibraryCardThumb(lib) {
+    const seq = ++libThumbRenderSeq;
+    const canvas = $('libCardThumbCanvas');
+    const btn = $('libCardThumbBtn');
+    if (!lib || !canvas) {
+      if (btn) btn.style.display = 'none';
+      return;
+    }
+    if (btn) btn.style.display = 'inline-flex';
+
+    const t = getEffectiveTemplate(lib);
+    const layout = Renderer.computePageLayout(t);
+    const slot0 = (layout.slots && layout.slots[0]) ? layout.slots[0] : { wIn: 7.5, hIn: 5.0 };
+    const maxW = 160;
+    const aspect = slot0.hIn / Math.max(0.1, slot0.wIn);
+    const h = Math.max(80, Math.round(maxW * aspect));
+    canvas.width = maxW;
+    canvas.height = h;
+
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    const items = (lib.items || []).map((it) => ({
+      number: it.number,
+      label: it.label,
+      column: it.column,
+      imageDataUrl: resolveAssetUrl(it.imageRef || '')
+    }));
+    const needed = lib.hasFreeSpace ? 24 : 25;
+    const val = Core.validateColumnCounts(items, Boolean(lib.hasFreeSpace));
+
+    if (items.length < needed || !val.valid) {
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(6, 6, canvas.width - 12, canvas.height - 12);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '700 28px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(needed + '+', canvas.width / 2, canvas.height / 2);
+      return;
+    }
+
+    const card = Core.generateCardFromSeed(items, state.previewSeed, {
+      freeSpace: Boolean(lib.hasFreeSpace),
+      freeText: t.freeText || 'FREE'
+    });
+    if (seq !== libThumbRenderSeq) return;
+    await Renderer.renderCard(ctx, card, t, 0, 0, canvas.width, canvas.height, { showDesignGuides: false });
+    if (seq !== libThumbRenderSeq) return;
+  }
+
   async function renderDesignerPreview() {
     const lib = getActiveLib();
     const canvas = $('cardPreviewCanvas');
@@ -1674,6 +1734,7 @@
       freeText: t.freeText || 'FREE'
     });
     await Renderer.renderCard(ctx, card, t, 0, 0, canvas.width, canvas.height, { showDesignGuides: false });
+    renderLibraryCardThumb(lib);
   }
 
   function renderPdfFreeSpaceControls(lib) {
@@ -5139,6 +5200,8 @@
   $('btnDismissOverlay').addEventListener('click', dismissOverlayAndResumeTimer);
 
   // Guided Library next-step CTAs
+  const libCardThumbBtn = $('libCardThumbBtn');
+  if (libCardThumbBtn) libCardThumbBtn.addEventListener('click', () => switchTab('designer'));
   const btnLibPrintCards = $('btnLibPrintCards');
   if (btnLibPrintCards) btnLibPrintCards.addEventListener('click', () => switchTab('designer'));
   const btnLibRunLiveGame = $('btnLibRunLiveGame');
