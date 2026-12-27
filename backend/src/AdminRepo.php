@@ -160,7 +160,7 @@ final class AdminRepo
                 'username' => (string)$r['username'],
                 'role' => $role,
                 'isAdmin' => in_array($role, ['owner', 'admin'], true),
-                'canSellCards' => in_array($role, ['owner', 'admin'], true) || !empty($r['can_sell_cards']),
+                'canSellCards' => !empty($r['can_sell_cards']),
                 'plan' => ($role === 'owner') ? 'pro' : ((($r['plan'] ?? 'free') === 'pro') ? 'pro' : 'free'),
                 'planPurchasedAt' => $r['plan_purchased_at'] ?? null,
                 'status' => (string)$r['status'],
@@ -381,9 +381,6 @@ final class AdminRepo
 
         if (array_key_exists('canSellCards', $body)) {
             $newCanSell = !empty($body['canSellCards']);
-            if (in_array((string)$target['role'], ['owner', 'admin'], true) && !$newCanSell) {
-                Http::json(400, ['ok' => false, 'error' => 'Admin and Owner accounts are always authorized card sellers.']);
-            }
             $updates[] = 'can_sell_cards = :can_sell_cards';
             $params[':can_sell_cards'] = $newCanSell ? 1 : 0;
             $audit['canSellCards'] = $newCanSell;

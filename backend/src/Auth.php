@@ -410,7 +410,7 @@ final class Auth
 
     /**
      * Returns true if the user is authorized to charge for digital bingo cards
-     * (always true for owner/admin accounts; otherwise requires users.can_sell_cards = 1).
+     * (controlled per-user via users.can_sell_cards = 1, including owner/admin accounts).
      * Independent of Free/Pro tiers.
      *
      * @param array<string, mixed>|null $user
@@ -420,7 +420,7 @@ final class Auth
         if (!is_array($user)) {
             return false;
         }
-        return self::isAdmin($user) || !empty($user['can_sell_cards']) || !empty($user['canSellCards']);
+        return !empty($user['can_sell_cards']) || !empty($user['canSellCards']);
     }
 
     /**

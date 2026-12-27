@@ -290,7 +290,7 @@
       const isOwner = u.role === 'owner';
       const isAdmin = u.role === 'admin';
       const isPro = isOwner || u.plan === 'pro';
-      const canSell = isOwner || isAdmin || Boolean(u.canSellCards);
+      const canSell = Boolean(u.canSellCards);
       const roleClass = isOwner ? 'pill-owner' : (isAdmin ? 'pill-admin' : 'pill-user');
       const liveHtml = u.activeSession
         ? '<span class="pill pill-live">🟢 LIVE · ' + esc(u.activeSession.code) + '</span>'
@@ -305,10 +305,10 @@
         : '';
 
       const sellerCellHtml =
-        '<td><label class="switch-wrap" title="' + ((isOwner || isAdmin) ? 'Admins and Owners are always authorized card sellers' : 'Authorize or revoke card selling') + '">' +
-        '<input type="checkbox" class="toggle-input seller-toggle"' + (canSell ? ' checked' : '') + ((isOwner || isAdmin) ? ' disabled' : '') + ' />' +
+        '<td><label class="switch-wrap" title="Authorize or revoke card selling">' +
+        '<input type="checkbox" class="toggle-input seller-toggle"' + (canSell ? ' checked' : '') + ' />' +
         '<span class="toggle-slider"></span>' +
-        '<span class="switch-lbl">' + ((isOwner || isAdmin) ? 'Always' : (canSell ? 'Yes' : 'No')) + '</span></label></td>';
+        '<span class="switch-lbl">' + (canSell ? 'Yes' : 'No') + '</span></label></td>';
 
       const tr = document.createElement('tr');
       tr.innerHTML =
@@ -416,11 +416,11 @@
     const st = $('detailSellerToggle');
     const stLbl = $('detailSellerLabel');
     if (st) {
-      const canSell = isOwner || isAdmin || Boolean(u.canSellCards);
+      const canSell = Boolean(u.canSellCards);
       st.checked = canSell;
-      st.disabled = isOwner || isAdmin;
+      st.disabled = false;
       if (stLbl) {
-        stLbl.textContent = (isOwner || isAdmin) ? 'Seller: Always' : 'Card Seller';
+        stLbl.textContent = 'Card Seller';
       }
     }
 
