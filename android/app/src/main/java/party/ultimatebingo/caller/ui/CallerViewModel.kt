@@ -1350,6 +1350,9 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                         )
                     }
                     pollSessionOnce(code)
+                    if (_ui.value.activeSession?.code == code && _ui.value.drawnKeys.isEmpty()) {
+                        pushFullCastSync()
+                    }
                 }
                 .onFailure { e -> showToast(e.message ?: "Could not deal host play-along card.") }
         }

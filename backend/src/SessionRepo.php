@@ -2908,6 +2908,7 @@ final class SessionRepo
             ]);
 
             $pdo->commit();
+            self::writeDisplaySnapshot($pdo, $sid, 'STATE_SYNC');
             return ['ok' => true, 'orderId' => (int)$order['id'], 'seeds' => $issuedSeeds];
         } catch (\Throwable $e) {
             if ($pdo->inTransaction()) {
@@ -3559,6 +3560,7 @@ final class SessionRepo
             $wonSeeds = array_map(static fn (array $r): int => (int)$r['seed'], $wonSel->fetchAll());
 
             $pdo->commit();
+            self::writeDisplaySnapshot($pdo, $sid, 'STATE_SYNC');
             return [
                 'ok' => true,
                 'playerToken' => $playerToken,
@@ -4014,7 +4016,7 @@ final class SessionRepo
                 $prune = $pdo->prepare(
                     'UPDATE session_players
                      SET left_at = COALESCE(left_at, UTC_TIMESTAMP())
-                     WHERE session_id = :sid AND left_at IS NULL AND away_since IS NOT NULL AND away_since < UTC_TIMESTAMP() - INTERVAL 90 SECOND'
+                     WHERE session_id = :sid AND is_host = 0 AND left_at IS NULL AND away_since IS NOT NULL AND away_since < UTC_TIMESTAMP() - INTERVAL 90 SECOND'
                 );
                 $prune->execute([':sid' => $sid]);
             }
