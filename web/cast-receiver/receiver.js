@@ -429,6 +429,7 @@
     if (dom.boardPlayersHeading) {
       dom.boardPlayersHeading.textContent = 'Joined Players (' + players.length + ')';
     }
+    dom.boardPlayersList.classList.toggle('is-compact', players.length > 20);
     const frag = document.createDocumentFragment();
     players.forEach((pl) => {
       const pill = document.createElement('span');
@@ -450,8 +451,20 @@
     if (dom.boardPlayersEmpty) {
       dom.boardPlayersEmpty.style.display = players.length === 0 ? 'flex' : 'none';
     }
-    if (dom.boardPlayersList) {
-      dom.boardPlayersList.style.display = players.length === 0 ? 'none' : 'flex';
+    dom.boardPlayersList.style.display = players.length === 0 ? 'none' : 'flex';
+    if (players.length > 0 && dom.boardPlayersList.clientHeight > 0 && dom.boardPlayersList.scrollHeight > dom.boardPlayersList.clientHeight + 2) {
+      const morePill = document.createElement('span');
+      morePill.className = 'board-player-pill is-more';
+      let hiddenCount = 0;
+      dom.boardPlayersList.appendChild(morePill);
+      while (dom.boardPlayersList.children.length > 1) {
+        const toRemove = dom.boardPlayersList.children[dom.boardPlayersList.children.length - 2];
+        if (!toRemove) break;
+        dom.boardPlayersList.removeChild(toRemove);
+        hiddenCount += 1;
+        morePill.textContent = '+ ' + hiddenCount + ' more';
+        if (dom.boardPlayersList.scrollHeight <= dom.boardPlayersList.clientHeight + 2) break;
+      }
     }
   }
 
