@@ -261,7 +261,10 @@ body.is-resizing {
 
 .stage-backdrop {
   position: absolute;
-  inset: -24px;
+  top: -24px;
+  right: -24px;
+  bottom: -24px;
+  left: -24px;
   background-size: cover;
   background-position: center;
   filter: blur(26px) brightness(0.42);
@@ -593,7 +596,10 @@ body.is-resizing {
 
 .all-drawn-overlay {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 15;
   display: flex;
   align-items: center;
@@ -844,7 +850,10 @@ body.is-resizing {
 /* ==================== BIG FLASHING BINGO / NO-BINGO OVERLAY ==================== */
 .result-overlay {
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 999;
   background: rgba(3, 6, 16, 0.84);
   backdrop-filter: blur(8px);
@@ -972,7 +981,10 @@ body.is-resizing {
 /* ==================== END-ROUND CHAMPION TROPHY OVERLAY ==================== */
 .round-summary-overlay {
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 995;
   background: radial-gradient(circle at 50% 25%, rgba(180, 83, 9, 0.45) 0%, rgba(3, 6, 16, 0.96) 72%);
   display: flex;
@@ -1090,7 +1102,10 @@ body.is-resizing {
   left: 0;
   width: 100vw;
   height: 100vh;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 950;
   background: #070b18;
   color: #f8fafc;
@@ -1182,7 +1197,10 @@ body.theme-light .pause-icon-badge {
   left: 0;
   width: 100vw;
   height: 100vh;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 960;
   background: radial-gradient(circle at 50% 38%, #141e38 0%, #070b18 72%);
   color: #f8fafc;
@@ -1286,7 +1304,10 @@ body.theme-light .session-outro-qr-box {
 /* ==================== VERIFY CARD MODAL (PRESS "V") ==================== */
 .modal-backdrop {
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 1000;
   background: rgba(3, 6, 16, 0.72);
   backdrop-filter: blur(6px);
@@ -1435,7 +1456,10 @@ body.theme-light .session-outro-qr-box {
 /* ==================== REMOTE GAME-CODE JOIN OVERLAY ==================== */
 .display-join-overlay {
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 1200;
   background: radial-gradient(circle at 50% 25%, #162344 0%, #05070d 72%);
   display: flex;
@@ -1729,7 +1753,10 @@ body.theme-light .board-player-host-badge {
 /* ==================== DISCONNECT / RECONNECT OVERLAY ==================== */
 .disconnect-overlay {
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 1150;
   background: rgba(5, 7, 13, 0.92);
   backdrop-filter: blur(10px);

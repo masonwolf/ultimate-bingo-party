@@ -283,9 +283,7 @@ fun LiveCallerScreen(
                     IconButton(onClick = onOpenStudio) {
                         OpenInBrowserIcon(tint = BingoColors.Text)
                     }
-                    if (isAttached || cast.connected) {
-                        NativeCastButton()
-                    }
+                    NativeCastButton()
                     IconButton(onClick = { onShowCastSettings(true) }) {
                         Icon(Icons.Default.Settings, contentDescription = "Game & TV Settings", tint = BingoColors.Text)
                     }
