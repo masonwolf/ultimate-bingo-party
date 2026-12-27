@@ -11,9 +11,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import party.ultimatebingo.caller.BuildConfig
 import party.ultimatebingo.caller.cast.AutoDrawTimerPayload
@@ -146,6 +153,7 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
     private var pendingDeepLinkLibraryId: Int? = null
     private var hasPendingDeepLink: Boolean = false
     private var autoDrawBackoffUntilMs: Long = 0L
+    private var lastPushedOverlayKey: String? = null
 
     init {
         bootstrap()
@@ -689,6 +697,88 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
         } else {
             autoDrawJob?.cancel()
             autoDrawJob = null
+        }
+
+        val overlayObj = cs.overlayState
+        val overlayStatus = overlayObj?.get("status")?.jsonPrimitive?.contentOrNull?.lowercase()
+            ?: overlayObj?.get("type")?.jsonPrimitive?.contentOrNull?.lowercase()
+        val overlayKey = if (overlayObj == null || overlayStatus.isNullOrBlank()) {
+            null
+        } else {
+            "${cs.overlayId.orEmpty()}:$overlayStatus"
+        }
+
+        if (overlayKey != lastPushedOverlayKey) {
+            lastPushedOverlayKey = overlayKey
+            val localClaimActive = claimQueueJob?.isActive == true
+            val castConnected = castManager.state.value.connected
+            when {
+                overlayObj == null || overlayStatus.isNullOrBlank() || overlayStatus == "clear" -> {
+                    if (!localClaimActive) {
+                        _ui.update { it.copy(activeClaimBanner = null, postBingoWinner = null) }
+                        if (castConnected) {
+                            castManager.sendVerifyOverlay(null)
+                        }
+                    }
+                }
+                overlayStatus == "verifying" -> {
+                    val claimId = overlayObj["claimId"]?.jsonPrimitive?.longOrNull ?: 0L
+                    val playerName = overlayObj["playerName"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: "Player"
+                    if (!localClaimActive) {
+                        _ui.update { it.copy(activeClaimBanner = "$playerName — Verifying...") }
+                        if (castConnected) {
+                            castManager.sendClaimVerifying(claimId, playerName, durationMs = 3000L)
+                        }
+                    }
+                }
+                overlayStatus == "bingo" -> {
+                    val claimId = overlayObj["claimId"]?.jsonPrimitive?.longOrNull ?: 0L
+                    val playerName = overlayObj["playerName"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: "Player"
+                    val winningSeed = overlayObj["winningSeed"]?.jsonPrimitive?.longOrNull
+                        ?: overlayObj["seed"]?.jsonPrimitive?.longOrNull
+                        ?: 0L
+                    val linesText = overlayObj["linesText"]?.jsonPrimitive?.contentOrNull
+                        ?: overlayObj["detailText"]?.jsonPrimitive?.contentOrNull
+                        ?: overlayObj["detail"]?.jsonPrimitive?.contentOrNull
+                        ?: ""
+                    val winningCards = runCatching {
+                        overlayObj["winningCards"]?.jsonArray?.mapNotNull { elem ->
+                            val o = elem.jsonObject
+                            val seed = o["seed"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
+                            val cardLines = o["linesText"]?.jsonPrimitive?.contentOrNull ?: ""
+                            val cardNum = o["cardNumber"]?.jsonPrimitive?.intOrNull ?: 1
+                            WinningCardPayload(seed = seed, linesText = cardLines, cardNumber = cardNum)
+                        }.orEmpty()
+                    }.getOrDefault(emptyList())
+                    if (!localClaimActive) {
+                        _ui.update {
+                            it.copy(
+                                activeClaimBanner = null,
+                                postBingoWinner = PostBingoWinnerState(
+                                    claimId = claimId,
+                                    playerName = playerName,
+                                    winningSeed = winningSeed,
+                                    linesText = linesText,
+                                    winningCards = winningCards
+                                )
+                            )
+                        }
+                        if (castConnected) {
+                            castManager.sendRemoteVerifyOverlay(overlayObj)
+                        }
+                    }
+                }
+                overlayStatus == "no-bingo" -> {
+                    val claimId = overlayObj["claimId"]?.jsonPrimitive?.longOrNull ?: 0L
+                    val playerName = overlayObj["playerName"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: "Player"
+                    if (!localClaimActive) {
+                        _ui.update { it.copy(activeClaimBanner = "$playerName — No Bingo, resuming...") }
+                        if (castConnected) {
+                            castManager.sendClaimFalseX(claimId, playerName, xFlashMs = 700L, noBingoMs = 2000L)
+                        }
+                    }
+                }
+            }
         }
 
         pushFullCastSync()
@@ -2190,7 +2280,8 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                 showLabel = s.showCallLabel,
                 waitToShowLabel = s.waitToShowCallLabel,
                 finalDrawCompleted = s.finalDrawCompleted,
-                finalDrawCompletedAtMs = s.finalDrawCompletedAtMs
+                finalDrawCompletedAtMs = s.finalDrawCompletedAtMs,
+                remoteOverlayState = s.activeSession?.callerState?.overlayState
             )
         } else {
             castManager.sendStandby()

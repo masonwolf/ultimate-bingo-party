@@ -3764,6 +3764,7 @@ final class SessionRepo
                         'overlayId' => $overlayId,
                         'claimId' => $claimId,
                         'playerName' => $claimName,
+                        'detailText' => 'Not a valid Bingo yet',
                     ];
                     $callerState['overlayExpiresAtMs'] = $nowMs + 4000;
                     $eventType = 'VERIFY_OVERLAY';
@@ -3780,9 +3781,12 @@ final class SessionRepo
                         'overlayId' => $overlayId,
                         'claimId' => $claimId,
                         'playerName' => $claimName,
+                        'seed' => $winningSeed,
                         'winningSeed' => $winningSeed,
                         'winningCards' => $winningCards,
+                        'linesText' => $detailOut ?? '',
                         'detail' => $detailOut,
+                        'detailText' => $detailOut ?? '',
                     ];
                     $callerState['overlayExpiresAtMs'] = null;
                     $eventType = 'VERIFY_OVERLAY';

@@ -186,7 +186,8 @@ class BingoCastManager(
         showLabel: Boolean = true,
         waitToShowLabel: Boolean = false,
         finalDrawCompleted: Boolean = false,
-        finalDrawCompletedAtMs: Long? = null
+        finalDrawCompletedAtMs: Long? = null,
+        remoteOverlayState: JsonObject? = null
     ) {
         val part = BingoPrng.partitionLibraryIntoColumns(library.items)
         val byKey = library.items.associateBy { BingoPrng.getItemKey(it) }
@@ -252,6 +253,8 @@ class BingoCastManager(
                         else "Card #${overlay.seed}"
                     )
                 })
+            } else if (remoteOverlayState != null) {
+                put("overlayState", remoteOverlayState)
             }
             if (autoDrawTimer != null) {
                 put("autoDrawTimer", buildAutoDrawTimerJson(autoDrawTimer))
@@ -395,6 +398,10 @@ class BingoCastManager(
             }
         }
         sendEnvelope("VERIFY_OVERLAY", payload)
+    }
+
+    fun sendRemoteVerifyOverlay(overlay: JsonObject) {
+        sendEnvelope("VERIFY_OVERLAY", overlay)
     }
 
     fun sendRoundSummary(roundNumber: Int, winners: List<RoundWinner>, sessionEnded: Boolean = false) {

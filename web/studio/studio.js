@@ -2244,6 +2244,16 @@
     }
 
     const playerName = String(claim.displayName || 'Player').trim() || 'Player';
+    if (Cast && Cast.isConnected()) {
+      Cast.sendMessage('CLAIM_VERIFYING', {
+        claimId: claimId,
+        playerName: playerName,
+        durationMs: 3000
+      });
+    }
+    await new Promise((r) => setTimeout(r, 3000));
+    if (!state.activeSession || state.activeSession.code !== code) return;
+
     const items = lib.items || [];
     const drawnSet = new Set(state.drawnKeys);
     const freeSpace = getEffectiveSessionFreeSpace(lib);
