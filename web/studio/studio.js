@@ -3817,10 +3817,25 @@
       });
       state.libraries.unshift(res.library);
       state.activeLibId = res.library.id;
+      stopAutoDrawTimer({ clearPause: true, resetRemaining: true });
+      state.activeSession = null;
+      state.stateVersion = 0;
+      state.callerState = null;
       state.drawnKeys = [];
+      state.overlayState = null;
+      state.roundSummary = null;
+      state.sessionIssuedSeeds = {};
+      state.sessionSeedCounts = { paper: 0, mobile: 0, total: 0 };
+      state.lobbyPlayers = [];
+      state.lastLobbyPlayersSig = '';
+      clearVerification();
+      saveLocalStudioState();
       renderLibraryTab();
       syncDesignerControls();
       renderCallerTab();
+      renderPhoneCardsPanel();
+      syncTimedDrawsUi();
+      switchTab('library');
       toast('Created library "' + res.library.name + '"', 'ok');
     } catch (err) {
       toast(err.message, 'err');
