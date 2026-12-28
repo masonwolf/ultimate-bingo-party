@@ -54,6 +54,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import party.ultimatebingo.caller.ui.theme.BingoColors
 
+private enum class AuthTab { SIGN_IN, CREATE_ACCOUNT, GUEST }
+
 @Composable
 fun AuthScreen(
     busy: Boolean,
@@ -61,13 +63,15 @@ fun AuthScreen(
     pending2faChallengeToken: String? = null,
     onSignIn: (String, String) -> Unit,
     onRegister: (String, String, String) -> Unit,
+    onPlayAsGuest: (String) -> Unit = {},
     onSubmit2fa: (String) -> Unit = {},
     onCancel2fa: () -> Unit = {}
 ) {
-    var isRegister by remember { mutableStateOf(false) }
+    var activeTab by remember { mutableStateOf(AuthTab.SIGN_IN) }
     var loginId by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
+    var guestName by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
     var totpCode by remember { mutableStateOf("") }
@@ -98,6 +102,16 @@ fun AuthScreen(
                 autofillManager?.commit()
                 onRegister(email, username, password)
             }
+        }
+    }
+
+    fun submitGuest() {
+        if (busy) return
+        val clean = guestName.trim()
+        if (clean.isBlank()) {
+            localError = "Enter your player name to start."
+        } else {
+            onPlayAsGuest(clean)
         }
     }
 
@@ -160,24 +174,37 @@ fun AuthScreen(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Button(
-                            onClick = { isRegister = false; localError = null },
+                            onClick = { activeTab = AuthTab.SIGN_IN; localError = null },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(8.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (!isRegister) BingoColors.Primary else Color.Transparent,
-                                contentColor = if (!isRegister) Color.White else BingoColors.Muted
+                                containerColor = if (activeTab == AuthTab.SIGN_IN) BingoColors.Primary else Color.Transparent,
+                                contentColor = if (activeTab == AuthTab.SIGN_IN) Color.White else BingoColors.Muted
                             )
-                        ) { Text("Sign In", fontWeight = FontWeight.Bold) }
+                        ) { Text("Sign In", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1) }
 
                         Button(
-                            onClick = { isRegister = true; localError = null },
+                            onClick = { activeTab = AuthTab.CREATE_ACCOUNT; localError = null },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(8.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isRegister) BingoColors.Primary else Color.Transparent,
-                                contentColor = if (isRegister) Color.White else BingoColors.Muted
+                                containerColor = if (activeTab == AuthTab.CREATE_ACCOUNT) BingoColors.Primary else Color.Transparent,
+                                contentColor = if (activeTab == AuthTab.CREATE_ACCOUNT) Color.White else BingoColors.Muted
                             )
-                        ) { Text("Create Account", fontWeight = FontWeight.Bold) }
+                        ) { Text("Create Account", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1) }
+
+                        Button(
+                            onClick = { activeTab = AuthTab.GUEST; localError = null },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (activeTab == AuthTab.GUEST) BingoColors.Primary else Color.Transparent,
+                                contentColor = if (activeTab == AuthTab.GUEST) Color.White else BingoColors.Muted
+                            )
+                        ) { Text("Play as Guest", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1) }
                     }
                 }
 
@@ -238,7 +265,36 @@ fun AuthScreen(
                     ) {
                         Text("\u2190 Back to Sign In", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
-                } else if (!isRegister) {
+                } else if (activeTab == AuthTab.GUEST) {
+                    OutlinedTextField(
+                        value = guestName,
+                        onValueChange = { guestName = it.take(15); localError = null },
+                        label = { Text("Your Player Name") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { submitGuest() }),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Guest sessions include starter libraries, a 4-letter game code, and automatically end after 1 hour.",
+                        fontSize = 12.sp,
+                        color = BingoColors.Muted,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Button(
+                        onClick = { submitGuest() },
+                        enabled = !busy,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                        else Text("Start", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    }
+                } else if (activeTab == AuthTab.SIGN_IN) {
                     OutlinedTextField(
                         value = loginId,
                         onValueChange = { loginId = it; localError = null },

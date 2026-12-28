@@ -131,6 +131,7 @@ class MainActivity : AppCompatActivity() {
                         pending2faChallengeToken = ui.pending2faChallengeToken,
                         onSignIn = vm::signIn,
                         onRegister = vm::register,
+                        onPlayAsGuest = vm::playAsGuest,
                         onSubmit2fa = vm::submitTwoFactorCode,
                         onCancel2fa = vm::cancelTwoFactor
                     )

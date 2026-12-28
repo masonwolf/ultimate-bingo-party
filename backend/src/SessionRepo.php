@@ -14,6 +14,8 @@ final class SessionRepo
 {
     private const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ';
     private const SESSION_TTL_HOURS = 72;
+    private const GUEST_SESSION_TTL_HOURS = 1;
+    private const GUEST_CODE_LENGTH = 4;
     public const MIN_PAID_CARD_PRICE_CENTS = 100; // $1.00 minimum when not free
     public const FEE_THRESHOLD_CENTS = 500;       // $0.00 platform fee up to $4.99; 10% at $5.00+
     public const PLATFORM_FEE_RATE = 0.10;        // 10% per card at $5.00 or more
@@ -1044,6 +1046,7 @@ final class SessionRepo
              FROM game_sessions s1
              INNER JOIN game_sessions s2
                ON s2.host_user_id = s1.host_user_id
+              AND COALESCE(s2.host_token_id, 0) = COALESCE(s1.host_token_id, 0)
               AND s2.status = 'active'
               AND s2.expires_at > UTC_TIMESTAMP()
               AND s2.id > s1.id
@@ -1105,19 +1108,23 @@ final class SessionRepo
         }
     }
 
-    private static function generateUniqueCode(PDO $pdo): string
+    private static function generateUniqueCode(PDO $pdo, int $length = 3): string
     {
+        $len = max(3, min(10, $length));
         $alpha = self::CODE_ALPHABET;
         $max = strlen($alpha) - 1;
         $chk = $pdo->prepare('SELECT id FROM game_sessions WHERE code = :c LIMIT 1');
         for ($attempt = 0; $attempt < 80; $attempt++) {
-            $code = $alpha[random_int(0, $max)] . $alpha[random_int(0, $max)] . $alpha[random_int(0, $max)];
+            $code = '';
+            for ($i = 0; $i < $len; $i++) {
+                $code .= $alpha[random_int(0, $max)];
+            }
             $chk->execute([':c' => $code]);
             if ($chk->fetch() === false) {
                 return $code;
             }
         }
-        throw new \RuntimeException('Could not allocate a unique 3-letter game code. Please try again.');
+        throw new \RuntimeException('Could not allocate a unique ' . $len . '-letter game code. Please try again.');
     }
 
     /**
@@ -1179,15 +1186,17 @@ final class SessionRepo
             'createdAt' => $row['created_at'],
             'updatedAt' => $row['updated_at'],
             'expiresAt' => $row['expires_at'],
+            'expiresAtMs' => !empty($row['expires_at']) ? (int)(strtotime((string)$row['expires_at'] . ' UTC') * 1000) : null,
         ];
     }
 
     /**
      * Lists all active sessions owned by the current host user (optionally filtered by libraryId).
+     * When $hostTokenId is non-null (guest mode), only returns sessions created by that guest token.
      *
      * @return array<int, array<string, mixed>>
      */
-    public static function listForHost(PDO $pdo, int $hostUserId, ?int $libraryId = null): array
+    public static function listForHost(PDO $pdo, int $hostUserId, ?int $libraryId = null, ?int $hostTokenId = null): array
     {
         self::pruneExpired($pdo);
         $sql = "
@@ -1197,6 +1206,10 @@ final class SessionRepo
             WHERE gs.host_user_id = :uid AND gs.status = 'active' AND gs.expires_at > UTC_TIMESTAMP()
         ";
         $params = [':uid' => $hostUserId];
+        if ($hostTokenId !== null) {
+            $sql .= ' AND gs.host_token_id = :tid';
+            $params[':tid'] = $hostTokenId;
+        }
         if ($libraryId !== null && $libraryId > 0) {
             $sql .= ' AND gs.library_id = :lid';
             $params[':lid'] = $libraryId;
@@ -1214,14 +1227,17 @@ final class SessionRepo
     /**
      * Publishes a new session or updates an existing active session for the host's library.
      * When forceNewCode=true, deletes oldCode (invalidating its mobile seeds) and starts fresh (0 drawn).
+     * When $hostTokenId is non-null (guest mode), assigns a 4-letter code, caps expiry at 1 hour,
+     * forces free cards ($0), and isolates superseded-session cleanup to that guest token.
      *
      * @param array<string, mixed> $hostUser
      * @param array<string, mixed> $body
      * @return array<string, mixed>
      */
-    public static function publish(PDO $pdo, array $hostUser, array $body): array
+    public static function publish(PDO $pdo, array $hostUser, array $body, ?int $hostTokenId = null): array
     {
         self::pruneExpired($pdo);
+        $isGuest = ($hostTokenId !== null);
         $hostUserId = (int)$hostUser['id'];
         $libraryId = isset($body['libraryId']) ? (int)$body['libraryId'] : 0;
         if ($libraryId <= 0) {
@@ -1247,7 +1263,7 @@ final class SessionRepo
         $forceNew = !empty($body['forceNewCode']);
         $oldCode = isset($body['oldCode']) ? self::sanitizeCode((string)$body['oldCode']) : null;
         $requestedCode = (!$forceNew && isset($body['code'])) ? self::sanitizeCode((string)$body['code']) : null;
-        $priceCents = max(0, min(50000, (int)($body['cardPriceCents'] ?? 0)));
+        $priceCents = $isGuest ? 0 : max(0, min(50000, (int)($body['cardPriceCents'] ?? 0)));
         if ($priceCents > 0 && !Auth::canSellCards($hostUser)) {
             Http::json(403, [
                 'ok' => false,
@@ -1284,18 +1300,28 @@ final class SessionRepo
 
             $existing = null;
             if ($requestedCode !== null) {
-                $sel = $pdo->prepare("SELECT * FROM game_sessions WHERE code = :c AND host_user_id = :uid AND status = 'active' LIMIT 1 FOR UPDATE");
-                $sel->execute([':c' => $requestedCode, ':uid' => $hostUserId]);
+                $exSql = "SELECT * FROM game_sessions WHERE code = :c AND host_user_id = :uid AND status = 'active'";
+                $exParams = [':c' => $requestedCode, ':uid' => $hostUserId];
+                if ($isGuest) {
+                    $exSql .= ' AND host_token_id = :tid';
+                    $exParams[':tid'] = $hostTokenId;
+                }
+                $sel = $pdo->prepare($exSql . ' LIMIT 1 FOR UPDATE');
+                $sel->execute($exParams);
                 $row = $sel->fetch();
                 if (is_array($row)) {
                     $existing = $row;
                 }
             }
 
-            // Collect any previous active sessions for this host that are being superseded
+            // Collect any previous active sessions for this host (or guest token) that are being superseded
             // (all active sessions except the one being updated in-place via $existing).
             $prevSql = "SELECT id, code FROM game_sessions WHERE host_user_id = :uid AND status = 'active'";
             $prevParams = [':uid' => $hostUserId];
+            if ($isGuest) {
+                $prevSql .= ' AND host_token_id = :tid';
+                $prevParams[':tid'] = $hostTokenId;
+            }
             if ($existing !== null) {
                 $prevSql .= ' AND id <> :keepId';
                 $prevParams[':keepId'] = (int)$existing['id'];
@@ -1333,8 +1359,14 @@ final class SessionRepo
 
             // If rolling over via New Code, also ensure oldCode is marked ended in case it wasn't status='active'
             if ($forceNew && $oldCode !== null) {
-                $endOld = $pdo->prepare("UPDATE game_sessions SET status = 'ended' WHERE code = :c AND host_user_id = :uid");
-                $endOld->execute([':c' => $oldCode, ':uid' => $hostUserId]);
+                $endOldSql = "UPDATE game_sessions SET status = 'ended' WHERE code = :c AND host_user_id = :uid";
+                $endOldParams = [':c' => $oldCode, ':uid' => $hostUserId];
+                if ($isGuest) {
+                    $endOldSql .= ' AND host_token_id = :tid';
+                    $endOldParams[':tid'] = $hostTokenId;
+                }
+                $endOld = $pdo->prepare($endOldSql);
+                $endOld->execute($endOldParams);
             }
 
             if ($existing !== null) {
@@ -1385,7 +1417,7 @@ final class SessionRepo
                          state_version = state_version + 1,
                          caller_state_json = :cs,
                          status = 'active',
-                         expires_at = UTC_TIMESTAMP() + INTERVAL " . self::SESSION_TTL_HOURS . " HOUR
+                         expires_at = CASE WHEN host_token_id IS NOT NULL THEN expires_at ELSE UTC_TIMESTAMP() + INTERVAL " . self::SESSION_TTL_HOURS . " HOUR END
                      WHERE id = :id"
                 );
                 $upd->execute([
@@ -1400,7 +1432,8 @@ final class SessionRepo
                     ':id' => $sessionId,
                 ]);
             } else {
-                $code = self::generateUniqueCode($pdo);
+                $code = self::generateUniqueCode($pdo, $isGuest ? self::GUEST_CODE_LENGTH : 3);
+                $ttlHours = $isGuest ? self::GUEST_SESSION_TTL_HOURS : self::SESSION_TTL_HOURS;
                 $libReveal = LibraryValidation::normalizeCallReveal(
                     is_array($lib['callReveal'] ?? null) ? $lib['callReveal'] : null
                 );
@@ -1412,13 +1445,14 @@ final class SessionRepo
                 }
                 $ins = $pdo->prepare(
                     "INSERT INTO game_sessions
-                        (code, host_user_id, library_id, started, started_at, drawn_keys_json, card_price_cents, max_cards_per_player, has_free_space, state_version, caller_state_json, status, expires_at)
+                        (code, host_user_id, host_token_id, library_id, started, started_at, drawn_keys_json, card_price_cents, max_cards_per_player, has_free_space, state_version, caller_state_json, status, expires_at)
                      VALUES
-                        (:code, :uid, :lid, 0, NULL, '[]', :price, :maxc, :free, 1, :cs, 'active', UTC_TIMESTAMP() + INTERVAL " . self::SESSION_TTL_HOURS . " HOUR)"
+                        (:code, :uid, :htid, :lid, 0, NULL, '[]', :price, :maxc, :free, 1, :cs, 'active', UTC_TIMESTAMP() + INTERVAL {$ttlHours} HOUR)"
                 );
                 $ins->execute([
                     ':code' => $code,
                     ':uid' => $hostUserId,
+                    ':htid' => $hostTokenId,
                     ':lid' => $libraryId,
                     ':price' => $priceCents,
                     ':maxc' => $maxCards,
@@ -1662,7 +1696,7 @@ final class SessionRepo
                              drawn_keys_json = :dk,
                              state_version = :sv,
                              caller_state_json = :cs,
-                             expires_at = UTC_TIMESTAMP() + INTERVAL " . self::SESSION_TTL_HOURS . " HOUR
+                             expires_at = CASE WHEN host_token_id IS NOT NULL THEN expires_at ELSE UTC_TIMESTAMP() + INTERVAL " . self::SESSION_TTL_HOURS . " HOUR END
                          WHERE id = :id"
                     );
                     $upd->execute([
@@ -1826,7 +1860,7 @@ final class SessionRepo
                          drawn_keys_json = :dk,
                          state_version = :sv,
                          caller_state_json = :cs,
-                         expires_at = UTC_TIMESTAMP() + INTERVAL " . self::SESSION_TTL_HOURS . " HOUR
+                         expires_at = CASE WHEN host_token_id IS NOT NULL THEN expires_at ELSE UTC_TIMESTAMP() + INTERVAL " . self::SESSION_TTL_HOURS . " HOUR END
                      WHERE id = :id"
                 );
                 $upd->execute([
@@ -2228,7 +2262,7 @@ final class SessionRepo
              SET started = :st,
                  started_at = CASE WHEN :st2 = 1 THEN COALESCE(started_at, UTC_TIMESTAMP()) ELSE NULL END,
                  drawn_keys_json = :dk,
-                 expires_at = UTC_TIMESTAMP() + INTERVAL " . self::SESSION_TTL_HOURS . " HOUR
+                 expires_at = CASE WHEN host_token_id IS NOT NULL THEN expires_at ELSE UTC_TIMESTAMP() + INTERVAL " . self::SESSION_TTL_HOURS . " HOUR END
              WHERE code = :c AND host_user_id = :uid AND status = 'active'"
         );
         $upd->execute([
@@ -3537,6 +3571,8 @@ final class SessionRepo
         return [
             'ok' => true,
             'serverNowMs' => $nowMs,
+            'expiresAt' => $sess['expires_at'] ?? null,
+            'expiresAtMs' => !empty($sess['expires_at']) ? (int)(strtotime((string)$sess['expires_at'] . ' UTC') * 1000) : null,
             'stateVersion' => $stateVersion,
             'libraryId' => (int)($sess['library_id'] ?? 0),
             'libraryName' => (string)($sess['library_name'] ?? 'Custom Bingo'),
@@ -4097,7 +4133,7 @@ final class SessionRepo
                      auto_draw_seconds = :ad,
                      state_version = state_version + 1,
                      caller_state_json = :cs,
-                     expires_at = UTC_TIMESTAMP() + INTERVAL " . self::SESSION_TTL_HOURS . " HOUR
+                     expires_at = CASE WHEN host_token_id IS NOT NULL THEN expires_at ELSE UTC_TIMESTAMP() + INTERVAL " . self::SESSION_TTL_HOURS . " HOUR END
                  WHERE id = :id"
             );
             $upd->execute([

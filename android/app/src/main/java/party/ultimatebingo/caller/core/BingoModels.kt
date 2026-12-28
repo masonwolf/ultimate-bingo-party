@@ -46,6 +46,7 @@ data class UserProfile(
     val entitlements: UserEntitlements? = null,
     val status: String = "active",
     val canSellCards: Boolean = false,
+    val isGuest: Boolean = false,
     val displaySettings: DisplaySettings = DisplaySettings()
 ) {
     val isPro: Boolean
@@ -224,7 +225,8 @@ data class GameSession(
     val autoDrawSeconds: Int? = null,
     val showQrLobby: Boolean = true,
     val callerState: CallerStateDto? = null,
-    val seedCounts: SeedCounts = SeedCounts()
+    val seedCounts: SeedCounts = SeedCounts(),
+    val expiresAtMs: Long? = null
 )
 
 @Serializable
@@ -278,6 +280,7 @@ data class RoundWinner(
 data class SessionPollResult(
     val ok: Boolean = false,
     val serverNowMs: Long = 0L,
+    val expiresAtMs: Long? = null,
     val stateVersion: Int = 1,
     val libraryId: Int = 0,
     val libraryName: String = "",

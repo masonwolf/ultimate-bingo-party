@@ -534,6 +534,49 @@ final class Database
     }
 
     /**
+     * Idempotently applies Migration 013 (widen game_sessions.code to VARCHAR(10),
+     * add game_sessions.host_token_id, add user_api_tokens.is_guest)
+     * and ensures schema_version = '13'.
+     */
+    public static function ensureGuestModeSchema(PDO $pdo): bool
+    {
+        $codeCol = $pdo->query("SHOW COLUMNS FROM game_sessions LIKE 'code'")->fetch();
+        $codeType = is_array($codeCol) ? strtolower((string)($codeCol['Type'] ?? '')) : '';
+        if ($codeType !== '' && $codeType !== 'varchar(10)') {
+            $pdo->exec('ALTER TABLE game_sessions MODIFY COLUMN code VARCHAR(10) NOT NULL');
+        }
+
+        $hostTokenCol = $pdo->query("SHOW COLUMNS FROM game_sessions LIKE 'host_token_id'")->fetch();
+        if (!is_array($hostTokenCol)) {
+            $pdo->exec('ALTER TABLE game_sessions ADD COLUMN host_token_id BIGINT UNSIGNED NULL AFTER host_user_id');
+        }
+
+        $sessIdx = [];
+        foreach ($pdo->query('SHOW INDEX FROM game_sessions')->fetchAll() as $ix) {
+            if (isset($ix['Key_name'])) {
+                $sessIdx[(string)$ix['Key_name']] = true;
+            }
+        }
+        if (!isset($sessIdx['idx_game_sessions_host_token'])) {
+            $pdo->exec('ALTER TABLE game_sessions ADD KEY idx_game_sessions_host_token (host_user_id, host_token_id, status)');
+        }
+
+        $isGuestCol = $pdo->query("SHOW COLUMNS FROM user_api_tokens LIKE 'is_guest'")->fetch();
+        if (!is_array($isGuestCol)) {
+            $pdo->exec('ALTER TABLE user_api_tokens ADD COLUMN is_guest TINYINT(1) NOT NULL DEFAULT 0 AFTER device_name');
+        }
+
+        $stmt = $pdo->prepare(
+            "INSERT INTO site_settings (setting_key, setting_value, is_secret)
+             VALUES ('schema_version', '13', 0)
+             ON DUPLICATE KEY UPDATE setting_value = '13'"
+        );
+        $stmt->execute();
+
+        return true;
+    }
+
+    /**
      * Fast-path idempotent schema bootstrapper.
      * Normal requests do at most 1 tiny PK lookup on site_settings('schema_version').
      */
@@ -545,7 +588,7 @@ final class Database
 
         try {
             $ver = $pdo->query("SELECT setting_value FROM site_settings WHERE setting_key = 'schema_version' LIMIT 1")->fetchColumn();
-            if ($ver === '12') {
+            if ($ver === '13') {
                 self::$schemaEnsured = true;
                 return true;
             }
@@ -564,6 +607,7 @@ final class Database
         self::ensureSessionSyncSchema($pdo);
         self::ensureWebHandoffSchema($pdo);
         self::ensureCallRevealSchema($pdo);
+        self::ensureGuestModeSchema($pdo);
         self::$schemaEnsured = true;
         return true;
     }

@@ -93,7 +93,7 @@ final class Auth
             if ($rawToken !== '') {
                 $hash = self::hashToken($rawToken);
                 $stmt = $pdo->prepare(
-                    'SELECT t.id AS token_id, t.last_used_at, t.expires_at, u.*
+                    'SELECT t.id AS token_id, t.is_guest AS token_is_guest, t.last_used_at, t.expires_at, u.*
                      FROM user_api_tokens t
                      INNER JOIN users u ON u.id = t.user_id
                      WHERE t.token_hash = :hash
@@ -114,11 +114,19 @@ final class Auth
                         $upd->execute([':id' => (int)$row['token_id']]);
                     }
                     $tokenId = (int)$row['token_id'];
+                    $pub = self::publicUser($row);
+                    $isGuestToken = !empty($row['token_is_guest']);
+                    if ($isGuestToken) {
+                        $pub['isGuest'] = true;
+                        $pub['canSellCards'] = false;
+                        $pub['entitlements']['canSellDigitalCards'] = false;
+                    }
                     self::$cachedContext = [
                         'authenticated' => true,
                         'authMode' => 'bearer',
-                        'user' => self::publicUser($row),
+                        'user' => $pub,
                         'tokenId' => $tokenId,
+                        'isGuest' => $isGuestToken,
                     ];
                     return self::$cachedContext;
                 }
@@ -175,6 +183,41 @@ final class Auth
             }
         }
         return $ctx['user'];
+    }
+
+    /**
+     * Returns true when the current API context is a guest session token.
+     */
+    public static function isGuestContext(PDO $pdo): bool
+    {
+        $ctx = self::context($pdo);
+        return !empty($ctx['isGuest']);
+    }
+
+    /**
+     * Returns the current guest token ID (if authenticated as a guest), or null for normal hosts.
+     */
+    public static function currentGuestTokenId(PDO $pdo): ?int
+    {
+        $ctx = self::context($pdo);
+        if (!empty($ctx['isGuest']) && !empty($ctx['tokenId'])) {
+            return (int)$ctx['tokenId'];
+        }
+        return null;
+    }
+
+    /**
+     * Requires a regular (non-guest) authenticated user.
+     *
+     * @return array<string, mixed>
+     */
+    public static function requireNonGuestUser(PDO $pdo, bool $requireCsrf = false): array
+    {
+        $user = self::requireUser($pdo, $requireCsrf);
+        if (self::isGuestContext($pdo)) {
+            Http::json(403, ['ok' => false, 'error' => 'This action is not available in Guest Mode. Create a free account to unlock it.']);
+        }
+        return $user;
     }
 
     /**
@@ -481,6 +524,7 @@ final class Auth
             'emailVerifiedAt' => $row['email_verified_at'] ?? null,
             'lastLoginAt' => $row['last_login_at'] ?? null,
             'createdAt' => $row['created_at'] ?? null,
+            'isGuest' => !empty($row['token_is_guest']),
         ];
     }
 
@@ -1050,5 +1094,107 @@ final class Auth
             }
             throw $e;
         }
+    }
+
+    public const GUEST_USERNAME = 'guest';
+    public const GUEST_EMAIL = 'guest@ultimatebingo.party';
+
+    /**
+     * Ensures the canonical `guest` profile account exists and, on first creation
+     * (when it has 0 libraries), seeds starter libraries from matching catalog packs:
+     * Classic 75-Ball Bingo, US State Flags, and US Presidents.
+     *
+     * @return array<string, mixed> Raw users row
+     */
+    public static function ensureGuestProfile(PDO $pdo): array
+    {
+        $stmt = $pdo->prepare('SELECT * FROM users WHERE LOWER(username) = :u LIMIT 1');
+        $stmt->execute([':u' => self::GUEST_USERNAME]);
+        $row = $stmt->fetch();
+
+        if (!is_array($row)) {
+            $randomPw = bin2hex(random_bytes(24));
+            $ins = $pdo->prepare(
+                "INSERT INTO users (email, username, password_hash, role, plan, status, max_libraries, display_settings_json)
+                 VALUES (:email, :username, :hash, 'user', 'free', 'active', 25, :disp)"
+            );
+            $ins->execute([
+                ':email' => self::GUEST_EMAIL,
+                ':username' => self::GUEST_USERNAME,
+                ':hash' => self::hashPassword($randomPw),
+                ':disp' => json_encode(self::normalizeDisplaySettings(['cardPriceCents' => 0, 'maxCardsPerPlayer' => 1], false)),
+            ]);
+            $stmt->execute([':u' => self::GUEST_USERNAME]);
+            $row = $stmt->fetch();
+        }
+
+        if (!is_array($row)) {
+            throw new \RuntimeException('Could not initialize guest profile.');
+        }
+
+        $guestId = (int)$row['id'];
+        $libCountStmt = $pdo->prepare('SELECT COUNT(*) FROM libraries WHERE owner_user_id = :uid');
+        $libCountStmt->execute([':uid' => $guestId]);
+        $libCount = (int)$libCountStmt->fetchColumn();
+
+        if ($libCount === 0) {
+            try {
+                $pubGuest = self::publicUser($row);
+                $packStmt = $pdo->query(
+                    "SELECT id, slug, name FROM catalog_packs
+                     WHERE slug = 'classic-75-ball-bingo'
+                        OR slug = 'us-state-flags'
+                        OR slug = 'us-presidents'
+                     ORDER BY id ASC"
+                );
+                if ($packStmt !== false) {
+                    foreach ($packStmt->fetchAll() as $p) {
+                        try {
+                            CatalogRepo::importToUserLibrary($pdo, $pubGuest, (int)$p['id'], true, (string)$p['name'], null);
+                        } catch (\Throwable $e) {
+                            error_log('[bingo-studio guest] seed pack import failed: ' . $e->getMessage());
+                        }
+                    }
+                }
+            } catch (\Throwable $e) {
+                error_log('[bingo-studio guest] seed libraries error: ' . $e->getMessage());
+            }
+        }
+
+        return $row;
+    }
+
+    /**
+     * Issues a standalone Bearer API token scoped to a single guest run.
+     * Unlike issueApiToken(), it never revokes other active guest tokens.
+     *
+     * @return array{token: string, tokenId: int, deviceName: string}
+     */
+    public static function issueGuestApiToken(PDO $pdo, int $guestUserId, string $deviceName = 'Android Guest'): array
+    {
+        $cleanDevice = trim($deviceName);
+        if ($cleanDevice === '') {
+            $cleanDevice = 'Android Guest';
+        }
+        $cleanDevice = mb_substr($cleanDevice, 0, 120);
+
+        $rawToken = 'bsg_' . bin2hex(random_bytes(32));
+        $hash = self::hashToken($rawToken);
+
+        $stmt = $pdo->prepare(
+            'INSERT INTO user_api_tokens (user_id, token_hash, device_name, is_guest, last_used_at, expires_at)
+             VALUES (:uid, :hash, :dev, 1, UTC_TIMESTAMP(), UTC_TIMESTAMP() + INTERVAL 24 HOUR)'
+        );
+        $stmt->execute([
+            ':uid' => $guestUserId,
+            ':hash' => $hash,
+            ':dev' => $cleanDevice,
+        ]);
+
+        return [
+            'token' => $rawToken,
+            'tokenId' => (int)$pdo->lastInsertId(),
+            'deviceName' => $cleanDevice,
+        ];
     }
 }

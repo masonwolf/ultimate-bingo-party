@@ -270,6 +270,26 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
         _ui.update { it.copy(pending2faChallengeToken = null, errorMessage = null, busy = false) }
     }
 
+    fun playAsGuest(playerName: String) {
+        val cleanName = playerName.trim().take(15)
+        if (cleanName.isBlank()) {
+            _ui.update { it.copy(errorMessage = "Enter your player name to play as a guest.") }
+            return
+        }
+        viewModelScope.launch {
+            _ui.update { it.copy(busy = true, errorMessage = null) }
+            runCatching { api.playAsGuest(cleanName) }
+                .onSuccess { res ->
+                    tokenStore.saveHostPlayerName(res.guestPlayerName)
+                    _ui.update { it.copy(hostPlayerName = res.guestPlayerName) }
+                    onAuthenticated(res.user.copy(isGuest = true))
+                }
+                .onFailure { e ->
+                    _ui.update { it.copy(busy = false, errorMessage = e.message ?: "Could not start guest mode.") }
+                }
+        }
+    }
+
     fun register(email: String, username: String, password: String) {
         viewModelScope.launch {
             _ui.update { it.copy(busy = true, errorMessage = null) }
@@ -606,8 +626,8 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                     waitToShowCallLabel = library.callReveal.waitToShowLabel,
                     showCallNumber = library.callReveal.showNumber,
                     includeCurrentInHistory = library.callReveal.includeCurrentInHistory,
-                    playAlongEnabled = false,
-                    timedDrawsEnabled = false,
+                    playAlongEnabled = it.user?.isGuest == true,
+                    timedDrawsEnabled = it.user?.isGuest == true,
                     gamePaused = false,
                     pauseOverlayVisible = false,
                     autoDrawSeconds = 15,

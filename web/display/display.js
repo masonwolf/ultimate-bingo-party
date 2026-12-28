@@ -2165,10 +2165,10 @@
   }
 
   function startRemoteDisplaySync(code, opts) {
-    const clean = String(code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3);
+    const clean = String(code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
     if (clean.length < 3) {
       if (!(opts && opts.background)) {
-        showDisplayJoinOverlay('Please enter a valid 3-letter Game Code.');
+        showDisplayJoinOverlay('Please enter a valid Game Code.');
       }
       return;
     }
@@ -2195,7 +2195,7 @@
 
   if (dom.displayCodeInput) {
     dom.displayCodeInput.addEventListener('input', function () {
-      dom.displayCodeInput.value = dom.displayCodeInput.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3);
+      dom.displayCodeInput.value = dom.displayCodeInput.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
     });
   }
 

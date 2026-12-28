@@ -112,7 +112,7 @@
   let isHostPaused = false;
 
   function sanitizeCode(raw) {
-    return String(raw || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3);
+    return String(raw || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
   }
 
   function formatUsdCents(cents) {
@@ -1434,7 +1434,7 @@
     const code = sanitizeCode(rawCode);
     showJoinError('');
     if (code.length < 3) {
-      showJoinError('Please enter the 3-letter Game Code shown on the main screen.');
+      showJoinError('Please enter the Game Code shown on the main screen.');
       return;
     }
     if (!validatePlayerName()) return;

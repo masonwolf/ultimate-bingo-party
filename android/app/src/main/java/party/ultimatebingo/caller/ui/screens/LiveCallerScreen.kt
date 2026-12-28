@@ -280,8 +280,10 @@ fun LiveCallerScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = onOpenStudio) {
-                        OpenInBrowserIcon(tint = BingoColors.Text)
+                    if (ui.user?.isGuest != true) {
+                        IconButton(onClick = onOpenStudio) {
+                            OpenInBrowserIcon(tint = BingoColors.Text)
+                        }
                     }
                     NativeCastButton()
                     IconButton(onClick = { onShowCastSettings(true) }) {

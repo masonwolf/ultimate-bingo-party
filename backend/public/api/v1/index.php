@@ -176,8 +176,32 @@ try {
         Http::json(200, ['ok' => true]);
     }
 
+    if ($route === '/auth/guest' && $method === 'POST') {
+        Auth::checkRateLimit($pdo);
+        $body = Http::readJsonBody();
+        $playerName = SessionRepo::sanitizeDisplayName((string)($body['playerName'] ?? ($body['displayName'] ?? '')));
+        if ($playerName === '') {
+            Http::json(400, ['ok' => false, 'error' => 'Enter your player name to play as a guest.']);
+        }
+        $deviceName = (string)($body['deviceName'] ?? 'Android Guest');
+        $guestRow = Auth::ensureGuestProfile($pdo);
+        $issued = Auth::issueGuestApiToken($pdo, (int)$guestRow['id'], $deviceName);
+        $pubGuest = Auth::publicUser($guestRow);
+        $pubGuest['isGuest'] = true;
+        $pubGuest['canSellCards'] = false;
+        $pubGuest['entitlements']['canSellDigitalCards'] = false;
+        Http::json(200, [
+            'ok' => true,
+            'token' => $issued['token'],
+            'tokenId' => $issued['tokenId'],
+            'deviceName' => $issued['deviceName'],
+            'guestPlayerName' => $playerName,
+            'user' => $pubGuest,
+        ]);
+    }
+
     if ($route === '/auth/web-handoff' && $method === 'POST') {
-        $user = Auth::requireUser($pdo, true);
+        $user = Auth::requireNonGuestUser($pdo, true);
         $body = Http::readJsonBody();
         $rawLibId = isset($body['libraryId']) ? (int)$body['libraryId'] : 0;
         $libraryId = $rawLibId > 0 ? $rawLibId : null;
@@ -491,7 +515,7 @@ try {
     }
 
     if ($route === '/settings/display' && ($method === 'PUT' || $method === 'POST')) {
-        $user = Auth::requireUser($pdo, true);
+        $user = Auth::requireNonGuestUser($pdo, true);
         $body = Http::readJsonBody();
         $normalized = Auth::normalizeDisplaySettings($body, Auth::canSellCards($user));
         $upd = $pdo->prepare('UPDATE users SET display_settings_json = :json WHERE id = :id');
@@ -520,7 +544,7 @@ try {
     }
 
     if ($route === '/catalog/import' && $method === 'POST') {
-        $user = Auth::requireUser($pdo, true);
+        $user = Auth::requireNonGuestUser($pdo, true);
         $body = Http::readJsonBody();
         $packId = isset($body['packId']) ? (int)$body['packId'] : 0;
         if ($packId <= 0) {
@@ -641,14 +665,14 @@ try {
     }
 
     if ($route === '/libraries/save' && $method === 'POST') {
-        $user = Auth::requireUser($pdo, true);
+        $user = Auth::requireNonGuestUser($pdo, true);
         $body = Http::readJsonBody();
         $saved = LibraryRepo::saveForUser($pdo, $user, $body);
         Http::json(200, ['ok' => true, 'library' => $saved]);
     }
 
     if ($route === '/libraries/call-reveal' && $method === 'POST') {
-        $user = Auth::requireUser($pdo, true);
+        $user = Auth::requireNonGuestUser($pdo, true);
         $body = Http::readJsonBody();
         $libId = isset($body['libraryId']) ? (int)$body['libraryId'] : 0;
         if ($libId <= 0) {
@@ -659,7 +683,7 @@ try {
     }
 
     if ($route === '/libraries/duplicate' && $method === 'POST') {
-        $user = Auth::requireUser($pdo, true);
+        $user = Auth::requireNonGuestUser($pdo, true);
         $body = Http::readJsonBody();
         $srcId = isset($body['libraryId']) ? (int)$body['libraryId'] : 0;
         if ($srcId <= 0) {
@@ -670,7 +694,7 @@ try {
     }
 
     if ($route === '/libraries/delete' && $method === 'POST') {
-        $user = Auth::requireUser($pdo, true);
+        $user = Auth::requireNonGuestUser($pdo, true);
         $body = Http::readJsonBody();
         $libId = isset($body['libraryId']) ? (int)$body['libraryId'] : 0;
         if ($libId <= 0) {
@@ -719,16 +743,34 @@ try {
     }
 
     // ==================== LIVE GAME SESSIONS (HOST AUTHENTICATED) ====================
+    $assertGuestOwnsCode = static function (string $rawCode) use ($pdo): void {
+        $guestTokenId = Auth::currentGuestTokenId($pdo);
+        if ($guestTokenId === null) {
+            return;
+        }
+        $clean = SessionRepo::sanitizeCode($rawCode);
+        if ($clean === null) {
+            Http::json(400, ['ok' => false, 'error' => 'Invalid game code.']);
+        }
+        $chk = $pdo->prepare(
+            "SELECT 1 FROM game_sessions WHERE code = :c AND host_token_id = :tid AND status = 'active' AND expires_at > UTC_TIMESTAMP() LIMIT 1"
+        );
+        $chk->execute([':c' => $clean, ':tid' => $guestTokenId]);
+        if ($chk->fetchColumn() === false) {
+            Http::json(404, ['ok' => false, 'error' => 'Active game session not found or expired.']);
+        }
+    };
+
     if ($route === '/sessions' && $method === 'GET') {
         $user = Auth::requireUser($pdo, false);
         $libId = isset($_GET['libraryId']) ? (int)$_GET['libraryId'] : null;
-        Http::json(200, ['ok' => true, 'sessions' => SessionRepo::listForHost($pdo, (int)$user['id'], $libId)]);
+        Http::json(200, ['ok' => true, 'sessions' => SessionRepo::listForHost($pdo, (int)$user['id'], $libId, Auth::currentGuestTokenId($pdo))]);
     }
 
     if ($route === '/sessions/publish' && $method === 'POST') {
         $user = Auth::requireUser($pdo, true);
         $body = Http::readJsonBody();
-        $session = SessionRepo::publish($pdo, $user, $body);
+        $session = SessionRepo::publish($pdo, $user, $body, Auth::currentGuestTokenId($pdo));
         Http::json(200, ['ok' => true, 'session' => $session]);
     }
 
@@ -742,6 +784,7 @@ try {
 
     if (preg_match('#^/sessions/([A-Za-z0-9]{3,10})/draw$#', $route, $m) && $method === 'POST') {
         $user = Auth::requireUser($pdo, true);
+        $assertGuestOwnsCode($m[1]);
         $body = Http::readJsonBody();
         $res = SessionRepo::drawNext($pdo, (int)$user['id'], $m[1], $body);
         Http::json(200, $res);
@@ -749,6 +792,7 @@ try {
 
     if (preg_match('#^/sessions/([A-Za-z0-9]{3,10})/undo$#', $route, $m) && $method === 'POST') {
         $user = Auth::requireUser($pdo, true);
+        $assertGuestOwnsCode($m[1]);
         $body = Http::readJsonBody();
         $res = SessionRepo::undoLastDraw($pdo, (int)$user['id'], $m[1], $body);
         Http::json(200, $res);
@@ -756,6 +800,7 @@ try {
 
     if (preg_match('#^/sessions/([A-Za-z0-9]{3,10})/caller-state$#', $route, $m) && $method === 'POST') {
         $user = Auth::requireUser($pdo, true);
+        $assertGuestOwnsCode($m[1]);
         $body = Http::readJsonBody();
         $res = SessionRepo::updateCallerState($pdo, (int)$user['id'], $m[1], $body);
         Http::json(200, $res);
@@ -763,18 +808,21 @@ try {
 
     if (preg_match('#^/sessions/([A-Za-z0-9]{3,10})/ledger$#', $route, $m) && $method === 'GET') {
         $user = Auth::requireUser($pdo, false);
+        $assertGuestOwnsCode($m[1]);
         $ledger = SessionRepo::getLedger($pdo, (int)$user['id'], $m[1]);
         Http::json(200, array_merge(['ok' => true], $ledger));
     }
 
     if (preg_match('#^/sessions/([A-Za-z0-9]{3,10})/poll$#', $route, $m) && $method === 'GET') {
         $user = Auth::requireUser($pdo, false);
+        $assertGuestOwnsCode($m[1]);
         $poll = SessionRepo::pollForHost($pdo, (int)$user['id'], $m[1]);
         Http::json(200, $poll);
     }
 
     if (preg_match('#^/sessions/([A-Za-z0-9]{3,10})/host-join$#', $route, $m) && $method === 'POST') {
         $user = Auth::requireUser($pdo, true);
+        $assertGuestOwnsCode($m[1]);
         $body = Http::readJsonBody();
         $res = SessionRepo::hostJoin(
             $pdo,
@@ -788,6 +836,7 @@ try {
 
     if (preg_match('#^/sessions/([A-Za-z0-9]{3,10})/claims/resolve$#', $route, $m) && $method === 'POST') {
         $user = Auth::requireUser($pdo, true);
+        $assertGuestOwnsCode($m[1]);
         $body = Http::readJsonBody();
         $res = SessionRepo::resolveClaim($pdo, (int)$user['id'], $m[1], $body);
         Http::json(200, $res);
@@ -795,6 +844,7 @@ try {
 
     if (preg_match('#^/sessions/([A-Za-z0-9]{3,10})/new-round$#', $route, $m) && $method === 'POST') {
         $user = Auth::requireUser($pdo, true);
+        $assertGuestOwnsCode($m[1]);
         $body = Http::readJsonBody();
         $session = SessionRepo::startNewRound($pdo, (int)$user['id'], $m[1], $body);
         $serverNowMs = (int)($session['serverNowMs'] ?? SessionRepo::nowMs());
@@ -829,7 +879,9 @@ try {
     if ($route === '/sessions/end' && $method === 'POST') {
         $user = Auth::requireUser($pdo, true);
         $body = Http::readJsonBody();
-        SessionRepo::endForHost($pdo, (int)$user['id'], (string)($body['code'] ?? ''));
+        $endCode = (string)($body['code'] ?? '');
+        $assertGuestOwnsCode($endCode);
+        SessionRepo::endForHost($pdo, (int)$user['id'], $endCode);
         Http::json(200, ['ok' => true]);
     }
 

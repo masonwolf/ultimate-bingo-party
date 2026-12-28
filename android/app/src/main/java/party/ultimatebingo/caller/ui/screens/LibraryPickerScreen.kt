@@ -114,15 +114,21 @@ fun LibraryPickerScreen(
                     Column {
                         Text("My Bingo Libraries", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = BingoColors.Text)
                         Text(
-                            if (cast.connected) "Casting to ${cast.deviceName}" else "@${ui.user?.username.orEmpty()}",
+                            when {
+                                cast.connected -> "Casting to ${cast.deviceName}"
+                                ui.user?.isGuest == true -> "Guest · ${ui.hostPlayerName.ifBlank { "Player" }}"
+                                else -> "@${ui.user?.username.orEmpty()}"
+                            },
                             fontSize = 12.sp,
                             color = if (cast.connected) BingoColors.Success else BingoColors.Muted
                         )
                     }
                 },
                 actions = {
-                    IconButton(onClick = onOpenStudio) {
-                        OpenInBrowserIcon(tint = BingoColors.Text)
+                    if (ui.user?.isGuest != true) {
+                        IconButton(onClick = onOpenStudio) {
+                            OpenInBrowserIcon(tint = BingoColors.Text)
+                        }
                     }
                     NativeCastButton()
                     IconButton(onClick = onRefresh) {
@@ -198,15 +204,17 @@ fun LibraryPickerScreen(
                 }
             }
 
-            item {
-                OutlinedButton(
-                    onClick = onOpenCatalog,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.List, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Browse Shared Catalog Packs", fontWeight = FontWeight.Bold)
+            if (ui.user?.isGuest != true) {
+                item {
+                    OutlinedButton(
+                        onClick = onOpenCatalog,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.List, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Browse Shared Catalog Packs", fontWeight = FontWeight.Bold)
+                    }
                 }
             }
 
