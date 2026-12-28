@@ -879,18 +879,18 @@
                 </ul>
               </div>
               <div class="plan-col plan-col-pro">
-                <strong>⭐ Pro — One-Time Lifetime License</strong>
+                <strong>⭐ Pro</strong>
                 <ul>
                   <li>Zero ads anywhere in Studio</li>
-                  <li>Unlimited printable Paper Card PDFs (with or without FREE space)</li>
+                  <li>Printable Paper Card PDFs (with or without FREE space)</li>
                   <li>Unlock all Pro-exclusive curated packs</li>
                   <li>Member discounts on Licensed packs in the Store</li>
                 </ul>
               </div>
             </div>
             <div id="settingsUpgradeRow" style="margin-top:12px; display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-              <button id="btnSettingsUpgradePro" class="btn btn-warn" type="button">⭐ Upgrade to Lifetime Pro</button>
-              <span class="card-desc" style="margin:0;">One-time web purchase via Stripe — works automatically in Web Studio &amp; Android Caller.</span>
+              <button id="btnSettingsUpgradePro" class="btn btn-warn" type="button">⭐ Upgrade to Pro</button>
+              <span class="card-desc" style="margin:0;">Works automatically in Web Studio &amp; Android Caller.</span>
             </div>
           </div>
 
@@ -1072,32 +1072,29 @@
     </main>
   </div>
 
-  <!-- One-Time Lifetime Pro License Modal -->
+  <!-- Pro Upgrade Modal (populated/intercepted by Pro plugin when installed) -->
   <div id="proUpgradeModal" class="modal-backdrop" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="proUpgradeTitle">
     <div class="modal-card">
       <div class="card-header">
         <div>
-          <h2 id="proUpgradeTitle" class="card-title">⭐ Pro — One-Time Lifetime License</h2>
-          <p class="card-desc">One-time lifetime license — no monthly subscription.</p>
+          <h2 id="proUpgradeTitle" class="card-title">⭐ Upgrade to Pro</h2>
+          <p class="card-desc">Unlock printable Paper Card PDFs, ad-free Studio, and Pro catalog packs.</p>
         </div>
         <button id="btnCloseProModal" class="btn btn-sm btn-ghost" type="button">✕</button>
       </div>
       <div class="stack-form">
         <div class="status-banner ok">
-          <strong>What's included forever:</strong>
+          <strong>What's included in Pro:</strong>
           <ul style="margin:6px 0 0 18px; padding:0; font-weight:500; line-height:1.5;">
             <li>Zero ads anywhere in Studio</li>
-            <li>Unlimited printable Paper Card PDFs (with or without FREE space)</li>
+            <li>Printable Paper Card PDFs (with or without FREE space)</li>
             <li>Unlock all Pro-exclusive curated packs</li>
             <li>Member discounts on Licensed packs in the Store</li>
           </ul>
         </div>
-        <p class="card-desc" style="margin:0;">
-          Self-serve Stripe one-time checkout is coming in Milestone 7. Until Stripe checkout goes live, the site administrator can activate Pro on your account from the Owner Admin panel.
-        </p>
         <div style="display:flex; justify-content:flex-end; gap:8px;">
           <button id="btnProModalDone" class="btn btn-sm" type="button">Close</button>
-          <button id="btnProStripeCheckout" class="btn btn-warn" type="button" disabled>Buy Lifetime Pro (Stripe — Coming Soon)</button>
+          <button id="btnProStripeCheckout" class="btn btn-warn" type="button" disabled>Open Store</button>
         </div>
       </div>
     </div>

@@ -300,7 +300,7 @@
       pill.style.display = tiersOn ? '' : 'none';
       pill.className = 'btn btn-sm ' + (pro ? 'plan-pill-pro' : 'plan-pill-free');
       pill.textContent = owner ? '⭐ Pro (Owner)' : (pro ? '⭐ Pro' : 'Free · Upgrade');
-      pill.title = pro ? 'Lifetime Pro license active (zero ads, paper PDFs & digital card sales unlocked)' : 'Free plan — click to see Lifetime Pro benefits';
+      pill.title = pro ? 'Pro account active (zero ads & paper PDFs unlocked)' : 'Free plan — click to see Pro benefits';
     }
 
     // Tab 2 Designer Pro badge & PDF gate

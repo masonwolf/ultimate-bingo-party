@@ -706,10 +706,10 @@ try {
 
     if ($route === '/libraries/paper-seeds/register' && $method === 'POST') {
         $user = Auth::requireUser($pdo, true);
-        if (!Auth::isProUser($user)) {
+        if (!Auth::isProUser($user, $pdo)) {
             Http::json(403, [
                 'ok' => false,
-                'error' => 'Generating and registering printable paper cards requires a one-time Pro license.',
+                'error' => 'Generating and registering printable paper cards requires a Pro plan.',
             ]);
         }
         $body = Http::readJsonBody();
@@ -957,22 +957,44 @@ try {
         if (!is_array($event)) {
             Http::json(400, ['ok' => false, 'error' => 'Invalid webhook JSON payload.']);
         }
-        if (($event['type'] ?? '') === 'checkout.session.completed') {
-            $obj = $event['data']['object'] ?? [];
-            if (is_array($obj) && (($obj['payment_status'] ?? '') !== 'paid')) {
+        $eventType = (string)($event['type'] ?? '');
+        $obj = is_array($event['data']['object'] ?? null) ? $event['data']['object'] : [];
+        if ($eventType === 'checkout.session.completed') {
+            if (($obj['payment_status'] ?? '') !== 'paid' && ($obj['mode'] ?? '') !== 'subscription') {
                 Http::json(200, ['ok' => true, 'pendingPayment' => true]);
             }
             $meta = is_array($obj['metadata'] ?? null) ? $obj['metadata'] : [];
-            if ((string)($meta['order_type'] ?? '') === 'pro_store') {
+            $orderType = (string)($meta['order_type'] ?? '');
+            if ($orderType === 'pro_subscription') {
                 if (class_exists('\\BingoStudioPro\\ProStoreRepo')) {
-                    $res = \BingoStudioPro\ProStoreRepo::fulfillStripeCheckout($pdo, is_array($obj) ? $obj : []);
+                    $res = \BingoStudioPro\ProStoreRepo::handleSubscriptionWebhook($pdo, $eventType, $obj);
                     Http::json(200, $res);
                 }
                 Http::json(503, ['ok' => false, 'error' => 'Pro store plugin is not loaded.']);
             }
-            $stripeSessionId = is_array($obj) ? (string)($obj['id'] ?? '') : '';
+            if ($orderType === 'pro_store') {
+                if (class_exists('\\BingoStudioPro\\ProStoreRepo')) {
+                    $res = \BingoStudioPro\ProStoreRepo::fulfillStripeCheckout($pdo, $obj);
+                    Http::json(200, $res);
+                }
+                Http::json(503, ['ok' => false, 'error' => 'Pro store plugin is not loaded.']);
+            }
+            $stripeSessionId = (string)($obj['id'] ?? '');
             $res = SessionRepo::fulfillStripeOrder($pdo, $stripeSessionId);
             Http::json(200, $res);
+        }
+        if (in_array($eventType, [
+            'invoice.paid',
+            'invoice.payment_failed',
+            'customer.subscription.created',
+            'customer.subscription.updated',
+            'customer.subscription.deleted',
+        ], true)) {
+            if (class_exists('\\BingoStudioPro\\ProStoreRepo')) {
+                $res = \BingoStudioPro\ProStoreRepo::handleSubscriptionWebhook($pdo, $eventType, $obj);
+                Http::json(200, $res);
+            }
+            Http::json(503, ['ok' => false, 'error' => 'Pro store plugin is not loaded.']);
         }
         Http::json(200, ['ok' => true, 'ignored' => true]);
     }

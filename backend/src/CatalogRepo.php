@@ -206,7 +206,7 @@ final class CatalogRepo
             : $userOrIncludeDrafts;
         $userId = is_array($userOrIncludeDrafts) ? (int)($userOrIncludeDrafts['id'] ?? 0) : 0;
         $isPro = !Auth::proTiersEnabled() || (is_array($userOrIncludeDrafts)
-            ? Auth::isProUser($userOrIncludeDrafts)
+            ? Auth::isProUser($userOrIncludeDrafts, $pdo)
             : $isAdmin);
         $hasStore = class_exists('\\BingoStudioPro\\ProStoreRepo');
 
@@ -328,7 +328,7 @@ final class CatalogRepo
 
         $tier = self::normalizeTier((string)($row['access_tier'] ?? ''), !empty($row['is_published']));
         $isAdmin = $includeDrafts || ($user !== null && Auth::isAdmin($user));
-        $isPro = !Auth::proTiersEnabled() || ($user !== null && Auth::isProUser($user));
+        $isPro = !Auth::proTiersEnabled() || ($user !== null && Auth::isProUser($user, $pdo));
         $userId = $user !== null ? (int)($user['id'] ?? 0) : 0;
         $isOwned = ($tier === 'licensed' && $hasStore && $userId > 0)
             ? (bool)\BingoStudioPro\ProStoreRepo::userOwnsPack($pdo, $userId, $packId)
@@ -738,7 +738,7 @@ final class CatalogRepo
     {
         $userId = (int)$user['id'];
         $isAdmin = Auth::isAdmin($user);
-        $isPro = !Auth::proTiersEnabled() || Auth::isProUser($user);
+        $isPro = !Auth::proTiersEnabled() || Auth::isProUser($user, $pdo);
         LibraryRepo::assertQuota($pdo, $user);
 
         $pack = self::getPack($pdo, $packId, true, $user);

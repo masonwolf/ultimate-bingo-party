@@ -114,7 +114,7 @@ final class Auth
                         $upd->execute([':id' => (int)$row['token_id']]);
                     }
                     $tokenId = (int)$row['token_id'];
-                    $pub = self::publicUser($row);
+                    $pub = self::publicUser($row, $pdo);
                     $isGuestToken = !empty($row['token_is_guest']);
                     if ($isGuestToken) {
                         $pub['isGuest'] = true;
@@ -146,7 +146,7 @@ final class Auth
                 self::$cachedContext = [
                     'authenticated' => true,
                     'authMode' => 'session',
-                    'user' => self::publicUser($row),
+                    'user' => self::publicUser($row, $pdo),
                     'tokenId' => null,
                 ];
                 return self::$cachedContext;
@@ -453,7 +453,7 @@ final class Auth
      *
      * @param array<string, mixed> $user
      */
-    public static function isProUser(array $user): bool
+    public static function isProUser(array $user, ?PDO $pdo = null): bool
     {
         if (!self::proTiersEnabled()) {
             return true;
@@ -461,7 +461,34 @@ final class Auth
         if (($user['role'] ?? 'user') === 'owner') {
             return true;
         }
-        return ($user['plan'] ?? 'free') === 'pro';
+        if (($user['plan'] ?? 'free') === 'pro') {
+            return true;
+        }
+        if (!empty($user['has_active_subscription'])) {
+            return true;
+        }
+        $uid = isset($user['id']) ? (int)$user['id'] : 0;
+        if ($pdo instanceof PDO && $uid > 0) {
+            return self::hasActiveSubscription($pdo, $uid);
+        }
+        return false;
+    }
+
+    private static function hasActiveSubscription(PDO $pdo, int $userId): bool
+    {
+        try {
+            $stmt = $pdo->prepare(
+                "SELECT 1 FROM pro_subscriptions
+                 WHERE user_id = :uid
+                   AND status = 'active'
+                   AND (current_period_end IS NULL OR current_period_end > UTC_TIMESTAMP())
+                 LIMIT 1"
+            );
+            $stmt->execute([':uid' => $userId]);
+            return $stmt->fetchColumn() !== false;
+        } catch (\Throwable $e) {
+            return false;
+        }
     }
 
     /**
@@ -483,11 +510,17 @@ final class Auth
      * @param array<string, mixed> $row
      * @return array<string, mixed>
      */
-    public static function publicUser(array $row): array
+    public static function publicUser(array $row, ?PDO $pdo = null): array
     {
         $proTiersEnabled = self::proTiersEnabled();
         $role = (string)($row['role'] ?? 'user');
-        $plan = ($role === 'owner') ? 'pro' : ((($row['plan'] ?? 'free') === 'pro') ? 'pro' : 'free');
+        $rawPlan = (string)($row['plan'] ?? 'free');
+        $uid = isset($row['id']) ? (int)$row['id'] : 0;
+        $hasActiveSub = ($role !== 'owner' && $rawPlan !== 'pro' && (
+            !empty($row['has_active_subscription']) ||
+            ($proTiersEnabled && $pdo instanceof PDO && $uid > 0 && self::hasActiveSubscription($pdo, $uid))
+        ));
+        $plan = ($role === 'owner' || $rawPlan === 'pro' || $hasActiveSub) ? 'pro' : 'free';
         $isPro = !$proTiersEnabled || ($plan === 'pro');
         $canSellCards = self::canSellCards($row);
 
@@ -1014,7 +1047,7 @@ final class Auth
                 : null;
 
             return [
-                'user' => self::publicUser($row),
+                'user' => self::publicUser($row, $pdo),
                 'csrfToken' => $csrf,
                 'libraryId' => $libraryId,
             ];
@@ -1085,7 +1118,7 @@ final class Auth
                 'token' => $issued['token'],
                 'tokenId' => $issued['tokenId'],
                 'deviceName' => $issued['deviceName'],
-                'user' => self::publicUser($row),
+                'user' => self::publicUser($row, $pdo),
                 'libraryId' => $row['library_id'] !== null ? (int)$row['library_id'] : null,
             ];
         } catch (\Throwable $e) {
@@ -1139,7 +1172,7 @@ final class Auth
 
         if ($libCount === 0) {
             try {
-                $pubGuest = self::publicUser($row);
+                $pubGuest = self::publicUser($row, $pdo);
                 $packStmt = $pdo->query(
                     "SELECT id, slug, name FROM catalog_packs
                      WHERE slug = 'classic-75-ball-bingo'

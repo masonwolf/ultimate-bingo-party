@@ -50,8 +50,9 @@ final class StripeClient
         $secretKey = trim((string)$cfg['stripeSecretKey']);
 
         $defaultCurrency = strtolower((string)($params['currency'] ?? 'usd'));
+        $mode = ($params['mode'] ?? 'payment') === 'subscription' ? 'subscription' : 'payment';
         $fields = [
-            'mode' => 'payment',
+            'mode' => $mode,
             'success_url' => (string)$params['successUrl'],
             'cancel_url' => (string)$params['cancelUrl'],
         ];
@@ -72,6 +73,10 @@ final class StripeClient
                 $desc = isset($item['description']) && is_string($item['description']) ? trim($item['description']) : '';
                 if ($desc !== '') {
                     $fields["line_items[{$idx}][price_data][product_data][description]"] = mb_substr($desc, 0, 300);
+                }
+                if ($mode === 'subscription' && !empty($item['recurringInterval'])) {
+                    $interval = $item['recurringInterval'] === 'year' ? 'year' : 'month';
+                    $fields["line_items[{$idx}][price_data][recurring][interval]"] = $interval;
                 }
                 $fields["line_items[{$idx}][quantity]"] = (string)max(1, (int)($item['quantity'] ?? 1));
                 $idx++;
@@ -99,6 +104,9 @@ final class StripeClient
         if (!empty($params['metadata']) && is_array($params['metadata'])) {
             foreach ($params['metadata'] as $mk => $mv) {
                 $fields['metadata[' . $mk . ']'] = (string)$mv;
+                if ($mode === 'subscription') {
+                    $fields['subscription_data[metadata][' . $mk . ']'] = (string)$mv;
+                }
             }
         }
 
