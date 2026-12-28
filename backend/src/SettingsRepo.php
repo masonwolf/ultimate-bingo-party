@@ -83,6 +83,10 @@ final class SettingsRepo
         'emailPassword',
         'stripeSecretKey',
         'stripeWebhookSecret',
+        'stripeTestSecretKey',
+        'stripeTestWebhookSecret',
+        'stripeLiveSecretKey',
+        'stripeLiveWebhookSecret',
     ];
 
     private const MAX_LOGO_BYTES = 2 * 1024 * 1024; // 2 MB
@@ -127,6 +131,8 @@ final class SettingsRepo
             // Owner Stripe Gateway
             'stripeMode' => 'test',
             'stripePublishableKey' => '',
+            'stripeTestPublishableKey' => '',
+            'stripeLivePublishableKey' => '',
             'minCardPriceCents' => 100,
             'priceIncrementCents' => 25,
 
@@ -258,6 +264,8 @@ final class SettingsRepo
 
             'stripeMode' => $str('stripeMode', $d['stripeMode']),
             'stripePublishableKey' => $str('stripePublishableKey', $d['stripePublishableKey']),
+            'stripeTestPublishableKey' => $str('stripeTestPublishableKey', $d['stripeTestPublishableKey']),
+            'stripeLivePublishableKey' => $str('stripeLivePublishableKey', $d['stripeLivePublishableKey']),
             'minCardPriceCents' => $int('minCardPriceCents', $d['minCardPriceCents']),
             'priceIncrementCents' => $int('priceIncrementCents', $d['priceIncrementCents']),
 
@@ -343,6 +351,69 @@ final class SettingsRepo
     }
 
     /**
+     * Resolves publishableKey, decrypted secretKey, and decrypted webhookSecret
+     * for the given Stripe mode ('test' or 'live'), falling back to legacy single-set
+     * keys only when they match that mode.
+     *
+     * @param array<string, array{value: ?string, is_secret: bool}> $raw
+     * @param array<string, mixed> $hydrated
+     * @return array{publishableKey: string, secretKey: string, webhookSecret: string}
+     */
+    private static function resolveStripeModeConfig(array $raw, array $hydrated, string $mode): array
+    {
+        $mode = ($mode === 'live') ? 'live' : 'test';
+        $pkKey = $mode === 'live' ? 'stripeLivePublishableKey' : 'stripeTestPublishableKey';
+        $skKey = $mode === 'live' ? 'stripeLiveSecretKey' : 'stripeTestSecretKey';
+        $whKey = $mode === 'live' ? 'stripeLiveWebhookSecret' : 'stripeTestWebhookSecret';
+
+        $decrypt = static function (string $k) use ($raw): string {
+            $enc = $raw[$k]['value'] ?? '';
+            return ($enc !== '' && $enc !== null) ? (Crypto::decrypt($enc) ?? '') : '';
+        };
+
+        $pk = trim((string)($hydrated[$pkKey] ?? ''));
+        $sk = trim($decrypt($skKey));
+        $wh = trim($decrypt($whKey));
+
+        $legacyPk = trim((string)($hydrated['stripePublishableKey'] ?? ''));
+        $legacySk = trim($decrypt('stripeSecretKey'));
+        $legacyWh = trim($decrypt('stripeWebhookSecret'));
+
+        if ($pk === '' && $legacyPk !== '') {
+            $legacyPkMode = str_starts_with($legacyPk, 'pk_live_') ? 'live' : 'test';
+            if ($legacyPkMode === $mode) {
+                $pk = $legacyPk;
+            }
+        }
+
+        if ($sk === '' && $legacySk !== '') {
+            $legacySkMode = str_starts_with($legacySk, 'sk_live_') ? 'live' : 'test';
+            if ($legacySkMode === $mode) {
+                $sk = $legacySk;
+            }
+        }
+
+        if ($wh === '' && $legacyWh !== '') {
+            if ($legacySk !== '') {
+                $legacyWhMode = str_starts_with($legacySk, 'sk_live_') ? 'live' : 'test';
+            } elseif ($legacyPk !== '') {
+                $legacyWhMode = str_starts_with($legacyPk, 'pk_live_') ? 'live' : 'test';
+            } else {
+                $legacyWhMode = (($hydrated['stripeMode'] ?? 'test') === 'live') ? 'live' : 'test';
+            }
+            if ($legacyWhMode === $mode) {
+                $wh = $legacyWh;
+            }
+        }
+
+        return [
+            'publishableKey' => $pk,
+            'secretKey' => $sk,
+            'webhookSecret' => $wh,
+        ];
+    }
+
+    /**
      * Internal server-only helper returning decrypted Stripe gateway config.
      * NEVER return this array directly in any HTTP response!
      *
@@ -352,13 +423,13 @@ final class SettingsRepo
     {
         $raw = self::loadRaw($pdo);
         $h = self::hydrate($raw);
-        $encSk = $raw['stripeSecretKey']['value'] ?? '';
-        $encWh = $raw['stripeWebhookSecret']['value'] ?? '';
+        $mode = ($h['stripeMode'] === 'live') ? 'live' : 'test';
+        $resolved = self::resolveStripeModeConfig($raw, $h, $mode);
         return [
-            'stripeMode' => $h['stripeMode'],
-            'stripePublishableKey' => $h['stripePublishableKey'],
-            'stripeSecretKey' => ($encSk !== '' && $encSk !== null) ? (Crypto::decrypt($encSk) ?? '') : '',
-            'stripeWebhookSecret' => ($encWh !== '' && $encWh !== null) ? (Crypto::decrypt($encWh) ?? '') : '',
+            'stripeMode' => $mode,
+            'stripePublishableKey' => $resolved['publishableKey'],
+            'stripeSecretKey' => $resolved['secretKey'],
+            'stripeWebhookSecret' => $resolved['webhookSecret'],
             'minCardPriceCents' => $h['minCardPriceCents'],
             'priceIncrementCents' => $h['priceIncrementCents'],
             'primaryDomain' => $h['primaryDomain'],
@@ -376,15 +447,28 @@ final class SettingsRepo
     {
         $raw = self::loadRaw($pdo);
         $h = self::hydrate($raw);
+        $mode = ($h['stripeMode'] === 'live') ? 'live' : 'test';
+        $testCfg = self::resolveStripeModeConfig($raw, $h, 'test');
+        $liveCfg = self::resolveStripeModeConfig($raw, $h, 'live');
+        $activeCfg = $mode === 'live' ? $liveCfg : $testCfg;
+
+        $h['stripeMode'] = $mode;
+        $h['stripeTestPublishableKey'] = $testCfg['publishableKey'];
+        $h['stripeLivePublishableKey'] = $liveCfg['publishableKey'];
+        $h['stripeTestSecretKeyConfigured'] = $testCfg['secretKey'] !== '';
+        $h['stripeTestWebhookSecretConfigured'] = $testCfg['webhookSecret'] !== '';
+        $h['stripeLiveSecretKeyConfigured'] = $liveCfg['secretKey'] !== '';
+        $h['stripeLiveWebhookSecretConfigured'] = $liveCfg['webhookSecret'] !== '';
+        $h['stripePublishableKey'] = $activeCfg['publishableKey'];
+        $h['stripeSecretKeyConfigured'] = $activeCfg['secretKey'] !== '';
+        $h['stripeWebhookSecretConfigured'] = $activeCfg['webhookSecret'] !== '';
         $h['defaultMaxCards'] = Constants::DEFAULT_MAX_CARDS_PER_PLAYER;
         $h['playerNameMaxLength'] = Constants::PLAYER_NAME_MAX_LENGTH;
         $h['sessionExpiryHours'] = Constants::SESSION_EXPIRY_HOURS;
         $h['encryptionKeyConfigured'] = Crypto::hasEncryptionKey();
         $h['emailPasswordConfigured'] = !empty($raw['emailPassword']['value']);
-        $h['stripeSecretKeyConfigured'] = !empty($raw['stripeSecretKey']['value']);
-        $h['stripeWebhookSecretConfigured'] = !empty($raw['stripeWebhookSecret']['value']);
         $h['emailConfigured'] = Mailer::isConfigured($pdo);
-        $h['stripeConfigured'] = StripeClient::isConfigured($pdo);
+        $h['stripeConfigured'] = ($activeCfg['publishableKey'] !== '' && $activeCfg['secretKey'] !== '');
         $h['proTiersEnabled'] = Auth::proTiersEnabled();
         return $h;
     }
@@ -397,6 +481,47 @@ final class SettingsRepo
      */
     public static function saveAdminSettings(PDO $pdo, array $body): array
     {
+        // Route legacy single-set Stripe fields to the target mode when mode-specific fields are omitted
+        $hasLegacyStripe = array_key_exists('stripePublishableKey', $body)
+            || array_key_exists('stripeSecretKey', $body)
+            || array_key_exists('stripeWebhookSecret', $body);
+        if ($hasLegacyStripe) {
+            if (array_key_exists('stripeMode', $body)) {
+                $targetMode = strtolower(trim((string)$body['stripeMode'])) === 'live' ? 'live' : 'test';
+            } else {
+                $curRaw = self::loadRaw($pdo);
+                $curMode = strtolower(trim((string)($curRaw['stripeMode']['value'] ?? 'test')));
+                $targetMode = $curMode === 'live' ? 'live' : 'test';
+            }
+            $pkField = $targetMode === 'live' ? 'stripeLivePublishableKey' : 'stripeTestPublishableKey';
+            $skField = $targetMode === 'live' ? 'stripeLiveSecretKey' : 'stripeTestSecretKey';
+            $whField = $targetMode === 'live' ? 'stripeLiveWebhookSecret' : 'stripeTestWebhookSecret';
+
+            if (array_key_exists('stripePublishableKey', $body) && !array_key_exists($pkField, $body)) {
+                $body[$pkField] = $body['stripePublishableKey'];
+            }
+            if (array_key_exists('stripeSecretKey', $body) && !array_key_exists($skField, $body)) {
+                $body[$skField] = $body['stripeSecretKey'];
+            }
+            if (array_key_exists('stripeWebhookSecret', $body) && !array_key_exists($whField, $body)) {
+                $body[$whField] = $body['stripeWebhookSecret'];
+            }
+            unset($body['stripePublishableKey'], $body['stripeSecretKey'], $body['stripeWebhookSecret']);
+        }
+
+        // Prefix mismatch guardrails for Test (Sandbox) vs Live (Production) Stripe keys
+        $testPkCheck = array_key_exists('stripeTestPublishableKey', $body) ? trim((string)$body['stripeTestPublishableKey']) : '';
+        $testSkCheck = isset($body['stripeTestSecretKey']) && is_string($body['stripeTestSecretKey']) ? trim($body['stripeTestSecretKey']) : '';
+        if (($testPkCheck !== '' && str_starts_with($testPkCheck, 'pk_live_')) || ($testSkCheck !== '' && str_starts_with($testSkCheck, 'sk_live_'))) {
+            throw new \InvalidArgumentException('Cannot save a Live Stripe key in Test (Sandbox) mode.');
+        }
+
+        $livePkCheck = array_key_exists('stripeLivePublishableKey', $body) ? trim((string)$body['stripeLivePublishableKey']) : '';
+        $liveSkCheck = isset($body['stripeLiveSecretKey']) && is_string($body['stripeLiveSecretKey']) ? trim($body['stripeLiveSecretKey']) : '';
+        if (($livePkCheck !== '' && str_starts_with($livePkCheck, 'pk_test_')) || ($liveSkCheck !== '' && str_starts_with($liveSkCheck, 'sk_test_'))) {
+            throw new \InvalidArgumentException('Cannot save a Test Stripe key in Live mode.');
+        }
+
         // Check if any secret is being set before doing any DB writes
         foreach (self::SECRET_KEYS as $sk) {
             if (isset($body[$sk]) && is_string($body[$sk]) && trim($body[$sk]) !== '') {
@@ -501,8 +626,11 @@ final class SettingsRepo
                 }
                 self::upsert($pdo, 'stripeMode', $sm, false);
             }
-            if (array_key_exists('stripePublishableKey', $body)) {
-                self::upsert($pdo, 'stripePublishableKey', mb_substr(trim((string)$body['stripePublishableKey']), 0, 220), false);
+            if (array_key_exists('stripeTestPublishableKey', $body)) {
+                self::upsert($pdo, 'stripeTestPublishableKey', mb_substr(trim((string)$body['stripeTestPublishableKey']), 0, 255), false);
+            }
+            if (array_key_exists('stripeLivePublishableKey', $body)) {
+                self::upsert($pdo, 'stripeLivePublishableKey', mb_substr(trim((string)$body['stripeLivePublishableKey']), 0, 255), false);
             }
             if (array_key_exists('minCardPriceCents', $body)) {
                 $mc = max(50, min(50000, (int)$body['minCardPriceCents']));

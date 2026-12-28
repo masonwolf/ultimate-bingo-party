@@ -1502,12 +1502,8 @@
     $('emailPwFlag').textContent = s.emailPasswordConfigured ? '(Saved)' : '';
 
     $('setStripeMode').value = s.stripeMode || 'test';
-    $('setStripePubKey').value = s.stripePublishableKey || '';
-    $('setStripeSecretKey').value = '';
-    $('setStripeWebhookSecret').value = '';
-    $('stripeSecFlag').textContent = s.stripeSecretKeyConfigured ? '(Saved)' : '';
-    $('stripeWhFlag').textContent = s.stripeWebhookSecretConfigured ? '(Saved)' : '';
     $('setMinCardPrice').value = ((s.minCardPriceCents || 100) / 100).toFixed(2);
+    syncStripeModeUI();
 
     $('setAllowSignups').checked = s.allowPublicSignups !== false;
     $('setRequireEmailConfirm').checked = Boolean(s.requireEmailConfirmation);
@@ -1656,15 +1652,55 @@
     }, 'Email gateway settings saved!').catch((err) => toast(err.message, 'err'));
   });
 
+  function syncStripeModeUI() {
+    const s = state.settings || {};
+    const mode = $('setStripeMode').value === 'live' ? 'live' : 'test';
+    const isLive = mode === 'live';
+
+    const pk = isLive ? (s.stripeLivePublishableKey || '') : (s.stripeTestPublishableKey || '');
+    const skSaved = isLive ? Boolean(s.stripeLiveSecretKeyConfigured) : Boolean(s.stripeTestSecretKeyConfigured);
+    const whSaved = isLive ? Boolean(s.stripeLiveWebhookSecretConfigured) : Boolean(s.stripeTestWebhookSecretConfigured);
+
+    $('setStripePubKey').value = pk;
+    $('setStripePubKey').placeholder = isLive ? 'pk_live_...' : 'pk_test_...';
+    $('setStripeSecretKey').value = '';
+    $('setStripeSecretKey').placeholder = 'Leave blank to keep existing';
+    $('setStripeWebhookSecret').value = '';
+    $('setStripeWebhookSecret').placeholder = 'Leave blank to keep existing';
+    $('stripeSecFlag').textContent = skSaved ? '(Saved)' : '';
+    $('stripeWhFlag').textContent = whSaved ? '(Saved)' : '';
+
+    const statusBar = $('stripeModeStatusBar');
+    if (statusBar) {
+      const testReady = Boolean(s.stripeTestPublishableKey && s.stripeTestSecretKeyConfigured);
+      const liveReady = Boolean(s.stripeLivePublishableKey && s.stripeLiveSecretKeyConfigured);
+      const editingLabel = isLive ? 'Live (Production) Keys' : 'Test (Sandbox) Keys';
+      statusBar.innerHTML =
+        'Editing: <strong>' + esc(editingLabel) + '</strong>' +
+        ' &nbsp;·&nbsp; Test: <strong style="color:' + (testReady ? '#86efac' : '#94a3b8') + ';">' + (testReady ? 'Configured' : 'Not configured') + '</strong>' +
+        ' &nbsp;·&nbsp; Live: <strong style="color:' + (liveReady ? '#86efac' : '#94a3b8') + ';">' + (liveReady ? 'Configured' : 'Not configured') + '</strong>';
+    }
+  }
+
+  $('setStripeMode').addEventListener('change', syncStripeModeUI);
+
   $('btnSaveStripe').addEventListener('click', () => {
+    const mode = $('setStripeMode').value === 'live' ? 'live' : 'test';
     const minCents = Math.max(50, Math.round((parseFloat($('setMinCardPrice').value) || 1.0) * 100));
-    saveSettingsPatch({
-      stripeMode: $('setStripeMode').value,
-      stripePublishableKey: $('setStripePubKey').value.trim(),
-      stripeSecretKey: $('setStripeSecretKey').value,
-      stripeWebhookSecret: $('setStripeWebhookSecret').value,
+    const payload = {
+      stripeMode: mode,
       minCardPriceCents: minCents
-    }, 'Stripe gateway settings saved!').catch((err) => toast(err.message, 'err'));
+    };
+    if (mode === 'live') {
+      payload.stripeLivePublishableKey = $('setStripePubKey').value.trim();
+      payload.stripeLiveSecretKey = $('setStripeSecretKey').value;
+      payload.stripeLiveWebhookSecret = $('setStripeWebhookSecret').value;
+    } else {
+      payload.stripeTestPublishableKey = $('setStripePubKey').value.trim();
+      payload.stripeTestSecretKey = $('setStripeSecretKey').value;
+      payload.stripeTestWebhookSecret = $('setStripeWebhookSecret').value;
+    }
+    saveSettingsPatch(payload, (mode === 'live' ? 'Live' : 'Test (Sandbox)') + ' Stripe settings saved!').catch((err) => toast(err.message, 'err'));
   });
 
   $('btnSavePlatform').addEventListener('click', () => {

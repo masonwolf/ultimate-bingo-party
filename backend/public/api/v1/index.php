@@ -939,7 +939,11 @@ try {
     if ($route === '/admin/settings' && $method === 'PUT') {
         $admin = Auth::requireAdmin($pdo, true);
         $body = Http::readJsonBody();
-        $saved = SettingsRepo::saveAdminSettings($pdo, $body);
+        try {
+            $saved = SettingsRepo::saveAdminSettings($pdo, $body);
+        } catch (\InvalidArgumentException $e) {
+            Http::json(400, ['ok' => false, 'error' => $e->getMessage()]);
+        }
         AdminRepo::logAction($pdo, (int)$admin['id'], 'settings_update', null, ['keys' => array_keys($body)]);
         Http::json(200, ['ok' => true, 'settings' => $saved]);
     }

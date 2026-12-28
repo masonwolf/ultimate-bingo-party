@@ -652,8 +652,8 @@
               <div class="field">
                 <label for="setStripeMode">Mode</label>
                 <select id="setStripeMode" class="input">
-                  <option value="test">Test</option>
-                  <option value="live">Live</option>
+                  <option value="test">Test (Sandbox)</option>
+                  <option value="live">Live (Production)</option>
                 </select>
               </div>
               <div class="field">
@@ -665,6 +665,7 @@
                 <input class="input" type="text" value="$0.25 fixed increment" disabled />
               </div>
             </div>
+            <div id="stripeModeStatusBar" class="muted" style="margin:0 0 12px; font-size:12.5px;"></div>
             <div class="form-grid-3">
               <div class="field">
                 <label for="setStripePubKey">Publishable Key</label>
@@ -884,6 +885,6 @@
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
   <script src="../shared/qr.js?v=1"></script>
-  <script src="admin.js?v=16"></script>
+  <script src="admin.js?v=17"></script>
 </body>
 </html>
