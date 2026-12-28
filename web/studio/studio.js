@@ -264,10 +264,10 @@
     };
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = '../plugins/pro/pro.css?v=1';
+    link.href = '../plugins/pro/pro.css?v=2';
     document.head.appendChild(link);
     const script = document.createElement('script');
-    script.src = '../plugins/pro/studio-pro.js?v=1';
+    script.src = '../plugins/pro/studio-pro.js?v=2';
     document.body.appendChild(script);
   }
 

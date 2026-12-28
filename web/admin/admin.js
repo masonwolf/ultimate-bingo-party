@@ -1504,6 +1504,7 @@
     $('setStripeMode').value = s.stripeMode || 'test';
     $('setMinCardPrice').value = ((s.minCardPriceCents || 100) / 100).toFixed(2);
     syncStripeModeUI();
+    renderTopbarStripePill(s);
 
     $('setAllowSignups').checked = s.allowPublicSignups !== false;
     $('setRequireEmailConfirm').checked = Boolean(s.requireEmailConfirmation);
@@ -1651,6 +1652,28 @@
       emailPassword: $('setEmailPassword').value
     }, 'Email gateway settings saved!').catch((err) => toast(err.message, 'err'));
   });
+
+  function renderTopbarStripePill(s) {
+    const pill = $('topbarStripePill');
+    if (!pill) return;
+    const cfg = s || state.settings || {};
+    const connected = Boolean(cfg.stripeConfigured);
+    const isLive = cfg.stripeMode === 'live';
+    if (!connected) {
+      pill.textContent = 'not connected';
+      pill.className = 'pill stripe-mode-pill stripe-pill-disconnected';
+      pill.title = 'Stripe is not connected for the active mode';
+    } else if (isLive) {
+      pill.textContent = 'live';
+      pill.className = 'pill stripe-mode-pill stripe-pill-live';
+      pill.title = 'Stripe is active in Live (Production) mode';
+    } else {
+      pill.textContent = 'sandbox';
+      pill.className = 'pill stripe-mode-pill stripe-pill-sandbox';
+      pill.title = 'Stripe is active in Test (Sandbox) mode';
+    }
+    pill.style.display = 'inline-flex';
+  }
 
   function syncStripeModeUI() {
     const s = state.settings || {};

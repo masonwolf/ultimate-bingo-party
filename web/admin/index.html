@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ultimate Bingo — Admin Portal</title>
   <link rel="icon" type="image/svg+xml" href="../favicon.svg?v=1" />
-  <link rel="stylesheet" href="admin.css?v=7" />
+  <link rel="stylesheet" href="admin.css?v=8" />
   <script src="../shared/branding.js?v=3"></script>
 </head>
 <body>
@@ -113,7 +113,10 @@
         <div id="topbarBrandEmblem" class="brand-emblem sm">B</div>
         <div>
           <div class="topbar-title"><span data-brand-name>Ultimate Bingo Party</span> — Admin</div>
-          <div class="topbar-sub">Platform Operations &amp; Settings</div>
+          <div class="topbar-sub">
+            <span>Platform Operations &amp; Settings</span>
+            <span id="topbarStripePill" class="pill stripe-mode-pill" style="display:none;"></span>
+          </div>
         </div>
       </div>
 
@@ -885,6 +888,6 @@
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
   <script src="../shared/qr.js?v=1"></script>
-  <script src="admin.js?v=17"></script>
+  <script src="admin.js?v=18"></script>
 </body>
 </html>
