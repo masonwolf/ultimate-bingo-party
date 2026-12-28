@@ -151,6 +151,10 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
     private var hostExitedSessionCode: String? = null
     private var pendingDeepLinkLibraryId: Int? = null
     private var hasPendingDeepLink: Boolean = false
+    private var bootstrapJob: Job? = null
+    private var handoffJob: Job? = null
+    @Volatile
+    private var handoffInProgress: Boolean = false
     private var autoDrawBackoffUntilMs: Long = 0L
     private var lastPushedOverlayKey: String? = null
 
@@ -191,13 +195,17 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun bootstrap() {
-        viewModelScope.launch {
+        bootstrapJob = viewModelScope.launch {
+            if (handoffInProgress) return@launch
             if (tokenStore.getToken() == null) {
-                _ui.update { it.copy(screen = AppScreen.AUTH) }
+                if (!handoffInProgress) {
+                    _ui.update { it.copy(screen = AppScreen.AUTH) }
+                }
                 return@launch
             }
             runCatching { api.getMe() }
                 .onSuccess { me ->
+                    if (handoffInProgress) return@onSuccess
                     if (me.authenticated && me.user != null) {
                         onAuthenticated(me.user)
                     } else {
@@ -206,6 +214,7 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 }
                 .onFailure { err ->
+                    if (handoffInProgress) return@onFailure
                     _ui.update { it.copy(screen = AppScreen.AUTH, errorMessage = err.message) }
                 }
         }
@@ -286,8 +295,106 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
         refreshLibrariesAndSessions()
     }
 
-    fun handleCallerDeepLink(libraryId: Int?) {
+    fun handleCallerDeepLink(
+        libraryId: Int?,
+        handoffToken: String? = null,
+        expectedUserId: Int? = null
+    ) {
         val state = _ui.value
+        if (expectedUserId != null && state.user?.id == expectedUserId && state.libraries.isNotEmpty()) {
+            if (libraryId != null) {
+                val match = state.libraries.firstOrNull { it.id == libraryId }
+                if (match != null) {
+                    pendingDeepLinkLibraryId = null
+                    hasPendingDeepLink = false
+                    if (state.screen != AppScreen.CALLER || state.selectedLibrary?.id != match.id) {
+                        openLibrary(match)
+                    }
+                } else {
+                    pendingDeepLinkLibraryId = libraryId
+                    hasPendingDeepLink = true
+                    refreshLibrariesAndSessions()
+                }
+            } else {
+                pendingDeepLinkLibraryId = null
+                hasPendingDeepLink = false
+                if (state.screen != AppScreen.CALLER && state.screen != AppScreen.LIBRARIES) {
+                    _ui.update { it.copy(screen = AppScreen.LIBRARIES) }
+                }
+            }
+            return
+        }
+
+        if (!handoffToken.isNullOrBlank()) {
+            val previousUserId = state.user?.id
+            handoffInProgress = true
+            bootstrapJob?.cancel()
+            handoffJob?.cancel()
+            stopAllSessionLoops()
+            _ui.update { it.copy(busy = true, errorMessage = null) }
+
+            handoffJob = viewModelScope.launch {
+                val thisJob = coroutineContext[Job]
+                try {
+                    val res = api.redeemAppHandoff(handoffToken)
+                    val targetLibId = res.libraryId ?: libraryId
+                    pendingDeepLinkLibraryId = targetLibId
+                    hasPendingDeepLink = true
+                    _ui.value = CallerUiState(
+                        hostPlayerName = tokenStore.getHostPlayerName(),
+                        user = res.user,
+                        displaySettings = res.user.displaySettings,
+                        screen = AppScreen.LIBRARIES,
+                        busy = true,
+                        errorMessage = null
+                    )
+                    if (previousUserId != null && previousUserId != res.user.id) {
+                        showToast("Signed in as @${res.user.username}")
+                    }
+                    refreshLibrariesAndSessions()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (err: Throwable) {
+                    if (expectedUserId != null && _ui.value.user?.id != expectedUserId) {
+                        tokenStore.clearToken()
+                        stopAllSessionLoops()
+                        pendingDeepLinkLibraryId = null
+                        hasPendingDeepLink = false
+                        _ui.value = CallerUiState(
+                            hostPlayerName = tokenStore.getHostPlayerName(),
+                            screen = AppScreen.AUTH,
+                            errorMessage = "Browser sign-in link expired. Please sign in to continue."
+                        )
+                    } else {
+                        _ui.update {
+                            it.copy(
+                                busy = false,
+                                errorMessage = err.message ?: "Browser sign-in link expired. Please sign in to continue."
+                            )
+                        }
+                    }
+                } finally {
+                    if (handoffJob === thisJob) {
+                        handoffInProgress = false
+                    }
+                }
+            }
+            return
+        }
+
+        if (expectedUserId != null && state.user != null && state.user.id != expectedUserId) {
+            tokenStore.clearToken()
+            stopAllSessionLoops()
+            pendingDeepLinkLibraryId = null
+            hasPendingDeepLink = false
+            _ui.value = CallerUiState(
+                hostPlayerName = tokenStore.getHostPlayerName(),
+                screen = AppScreen.AUTH,
+                errorMessage = "You were signed into a different account in your browser. Please sign in to continue."
+            )
+            return
+        }
+
         if (state.user != null && state.libraries.isNotEmpty()) {
             if (libraryId != null) {
                 val match = state.libraries.firstOrNull { it.id == libraryId }

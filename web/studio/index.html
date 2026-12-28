@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ultimate Bingo Party</title>
   <link rel="icon" type="image/svg+xml" href="../favicon.svg?v=1" />
-  <link rel="stylesheet" href="studio.css?v=12" />
+  <link rel="stylesheet" href="studio.css?v=13" />
   <script src="../shared/branding.js?v=3"></script>
 </head>
 <body class="auth-locked">
@@ -124,16 +124,17 @@
           <span id="topbarLibName"><strong>No Library</strong></span>
         </div>
         <button id="planPill" class="btn btn-sm plan-pill-free" type="button" title="View plan details">Free Plan</button>
-        <div class="user-menu-wrap">
-          <button id="userMenuBtn" class="user-pill user-menu-btn" type="button" aria-haspopup="menu" aria-expanded="false" title="Account menu">
-            <span id="userPill">user</span>
-            <span class="user-menu-caret" aria-hidden="true">▾</span>
-          </button>
-          <div id="userMenuDropdown" class="user-menu-dropdown" role="menu">
-            <button id="btnOpenAccountSettings" class="user-menu-item" type="button" role="menuitem">👤 Account Settings</button>
-            <div class="user-menu-sep"></div>
-            <button id="btnSignOut" class="user-menu-item user-menu-item-danger" type="button" role="menuitem">🚪 Sign Out</button>
-          </div>
+      </div>
+
+      <div class="user-menu-wrap">
+        <button id="userMenuBtn" class="user-pill user-menu-btn" type="button" aria-haspopup="menu" aria-expanded="false" title="Account menu">
+          <span id="userPill">user</span>
+          <span class="user-menu-caret" aria-hidden="true">▾</span>
+        </button>
+        <div id="userMenuDropdown" class="user-menu-dropdown" role="menu">
+          <button id="btnOpenAccountSettings" class="user-menu-item" type="button" role="menuitem">👤 Account Settings</button>
+          <div class="user-menu-sep"></div>
+          <button id="btnSignOut" class="user-menu-item user-menu-item-danger" type="button" role="menuitem">🚪 Sign Out</button>
         </div>
       </div>
     </header>
@@ -531,6 +532,7 @@
                     <button id="btnClearPaperSeeds" class="btn btn-sm btn-danger" type="button" style="display:none;">🗑 Clear Old Seeds</button>
                   </div>
                 </div>
+                <p class="card-desc" style="margin:6px 0 0; font-size:12px;">Up to 500 cards per PDF. For larger events, generate additional batches — all printed cards stay unique and verifiable.</p>
 
                 <div id="pdfProgressWrap" class="progress-wrap" style="display:none; margin-top:12px;">
                   <div class="progress-track"><div id="pdfProgressFill" class="progress-fill"></div></div>
@@ -1246,6 +1248,6 @@
   <script src="../shared/qr.js?v=1"></script>
   <script src="../shared/sync.js?v=3"></script>
   <script src="../shared/cast-sender.js?v=2"></script>
-  <script src="studio.js?v=80"></script>
+  <script src="studio.js?v=81"></script>
 </body>
 </html>

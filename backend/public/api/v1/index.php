@@ -200,6 +200,30 @@ try {
         ]);
     }
 
+    if ($route === '/auth/app-handoff' && $method === 'POST') {
+        $user = Auth::requireUser($pdo, true);
+        $body = Http::readJsonBody();
+        $rawLibId = isset($body['libraryId']) ? (int)$body['libraryId'] : 0;
+        $libraryId = $rawLibId > 0 ? $rawLibId : null;
+        $rawToken = Auth::createWebHandoffToken($pdo, (int)$user['id'], $libraryId);
+        Http::json(200, [
+            'ok' => true,
+            'handoffToken' => $rawToken,
+            'userId' => (int)$user['id'],
+            'libraryId' => $libraryId,
+        ]);
+    }
+
+    if ($route === '/auth/redeem-app-handoff' && $method === 'POST') {
+        $body = Http::readJsonBody();
+        $res = Auth::redeemAppHandoffToken(
+            $pdo,
+            (string)($body['token'] ?? ''),
+            (string)($body['deviceName'] ?? 'Android Caller')
+        );
+        Http::json(200, array_merge(['ok' => true], $res));
+    }
+
     if ($route === '/auth/token-login' && $method === 'POST') {
         $body = Http::readJsonBody();
         $login = (string)($body['login'] ?? ($body['username'] ?? ($body['email'] ?? '')));

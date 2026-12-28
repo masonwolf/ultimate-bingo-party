@@ -981,4 +981,74 @@ final class Auth
             throw $e;
         }
     }
+
+    /**
+     * Atomically verifies and consumes a single-use handoff token, issuing
+     * a revocable API Bearer token for the native Android Caller app.
+     *
+     * @return array{token: string, tokenId: int, deviceName: string, user: array<string, mixed>, libraryId: int|null}
+     */
+    public static function redeemAppHandoffToken(PDO $pdo, string $rawToken, string $deviceName = 'Android Caller'): array
+    {
+        $rawToken = trim($rawToken);
+        if ($rawToken === '' || !str_starts_with($rawToken, 'ho_')) {
+            Http::json(401, ['ok' => false, 'error' => 'Sign-in link expired or invalid. Please sign in.']);
+        }
+
+        $hash = hash('sha256', $rawToken);
+        $pdo->beginTransaction();
+        try {
+            $stmt = $pdo->prepare(
+                'SELECT h.token_hash, h.library_id, u.*
+                 FROM auth_handoff_tokens h
+                 INNER JOIN users u ON u.id = h.user_id
+                 WHERE h.token_hash = :hash
+                   AND h.used_at IS NULL
+                   AND h.expires_at > UTC_TIMESTAMP()
+                 LIMIT 1 FOR UPDATE'
+            );
+            $stmt->execute([':hash' => $hash]);
+            $row = $stmt->fetch();
+
+            if (!is_array($row)) {
+                $pdo->rollBack();
+                Http::json(401, ['ok' => false, 'error' => 'Sign-in link expired or already used. Please sign in.']);
+            }
+
+            $mark = $pdo->prepare('UPDATE auth_handoff_tokens SET used_at = UTC_TIMESTAMP() WHERE token_hash = :hash');
+            $mark->execute([':hash' => $hash]);
+
+            if (($row['status'] ?? '') !== 'active') {
+                $pdo->commit();
+                Http::json(403, ['ok' => false, 'error' => 'This account has been suspended. Please contact the administrator.']);
+            }
+
+            if (self::isAdmin($row) && empty($row['totp_enabled'])) {
+                $pdo->commit();
+                Http::json(403, ['ok' => false, 'error' => 'Your admin account requires 2-Factor Authentication setup first.']);
+            }
+
+            $userId = (int)$row['id'];
+            $updLogin = $pdo->prepare('UPDATE users SET last_login_at = UTC_TIMESTAMP() WHERE id = :id');
+            $updLogin->execute([':id' => $userId]);
+            $row['last_login_at'] = gmdate('Y-m-d H:i:s');
+
+            $pdo->commit();
+
+            $issued = self::issueApiToken($pdo, $userId, $deviceName);
+
+            return [
+                'token' => $issued['token'],
+                'tokenId' => $issued['tokenId'],
+                'deviceName' => $issued['deviceName'],
+                'user' => self::publicUser($row),
+                'libraryId' => $row['library_id'] !== null ? (int)$row['library_id'] : null,
+            ];
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
 }

@@ -63,9 +63,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (savedInstanceState == null) {
-            val (matched, libId) = extractCallerDeepLinkLibraryId(intent)
-            if (matched) {
-                vm.handleCallerDeepLink(libId)
+            extractCallerDeepLink(intent)?.let { dl ->
+                vm.handleCallerDeepLink(dl.libraryId, dl.handoffToken, dl.expectedUserId)
             }
         }
 
@@ -218,9 +217,8 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val (matched, libId) = extractCallerDeepLinkLibraryId(intent)
-        if (matched) {
-            vm.handleCallerDeepLink(libId)
+        extractCallerDeepLink(intent)?.let { dl ->
+            vm.handleCallerDeepLink(dl.libraryId, dl.handoffToken, dl.expectedUserId)
         }
     }
 
@@ -241,20 +239,32 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun extractCallerDeepLinkLibraryId(intent: Intent?): Pair<Boolean, Int?> {
-        if (intent?.action != Intent.ACTION_VIEW) return false to null
-        val uri = intent.data ?: return false to null
-        if (!uri.scheme.equals("https", ignoreCase = true)) return false to null
-        if (!uri.host.equals("ultimatebingo.party", ignoreCase = true)) return false to null
-        val path = uri.path ?: return false to null
+    private data class CallerDeepLink(
+        val libraryId: Int?,
+        val handoffToken: String?,
+        val expectedUserId: Int?
+    )
+
+    private fun extractCallerDeepLink(intent: Intent?): CallerDeepLink? {
+        if (intent?.action != Intent.ACTION_VIEW) return null
+        val uri = intent.data ?: return null
+        if (!uri.scheme.equals("https", ignoreCase = true)) return null
+        if (!uri.host.equals("ultimatebingo.party", ignoreCase = true)) return null
+        val path = uri.path ?: return null
         val isCallerPath = path == "/caller" || path.startsWith("/caller/")
-        if (!isCallerPath) return false to null
+        if (!isCallerPath) return null
         val segmentId = path.removePrefix("/caller")
             .trim('/')
             .substringBefore('/')
             .toIntOrNull()
         val queryId = uri.getQueryParameter("libraryId")?.toIntOrNull()
-        return true to (segmentId ?: queryId)
+        val handoffToken = uri.getQueryParameter("handoff")?.trim()?.takeIf { it.isNotEmpty() }
+        val expectedUserId = uri.getQueryParameter("uid")?.toIntOrNull()
+        return CallerDeepLink(
+            libraryId = segmentId ?: queryId,
+            handoffToken = handoffToken,
+            expectedUserId = expectedUserId
+        )
     }
 
     companion object {

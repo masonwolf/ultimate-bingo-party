@@ -107,6 +107,17 @@ class BingoApiClient(private val tokenStore: TokenStore) {
     private data class WebHandoffEnvelope(val ok: Boolean = false, val url: String = "")
 
     @Serializable
+    private data class AppHandoffEnvelope(
+        val ok: Boolean = false,
+        val token: String = "",
+        val user: UserProfile? = null,
+        val libraryId: Int? = null,
+        val error: String? = null
+    )
+
+    data class AppHandoffResult(val token: String, val user: UserProfile, val libraryId: Int?)
+
+    @Serializable
     private data class ClaimSubmitEnvelope(val ok: Boolean = false, val claim: ClaimSubmitResult? = null)
 
     data class AuthMeResult(val authenticated: Boolean, val user: UserProfile?, val defaultCastAppId: String)
@@ -114,14 +125,21 @@ class BingoApiClient(private val tokenStore: TokenStore) {
     private fun deviceLabel(): String =
         "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifBlank { "Android Caller" }
 
-    private suspend fun rawRequest(method: String, path: String, bodyJson: String? = null): String =
+    private suspend fun rawRequest(
+        method: String,
+        path: String,
+        bodyJson: String? = null,
+        includeAuth: Boolean = true
+    ): String =
         withContext(Dispatchers.IO) {
             val url = "$baseUrl$path"
             val builder = Request.Builder()
                 .url(url)
                 .header("Accept", "application/json")
-            tokenStore.getToken()?.let { tok ->
-                builder.header("Authorization", "Bearer $tok")
+            if (includeAuth) {
+                tokenStore.getToken()?.let { tok ->
+                    builder.header("Authorization", "Bearer $tok")
+                }
             }
 
             when (method) {
@@ -494,6 +512,26 @@ class BingoApiClient(private val tokenStore: TokenStore) {
             throw ApiException(500, "Server did not return a Studio handoff link.")
         }
         return url
+    }
+
+    suspend fun redeemAppHandoff(
+        token: String,
+        deviceName: String = Build.MODEL ?: "Android Caller"
+    ): AppHandoffResult {
+        val body = buildJsonObject {
+            put("token", token.trim())
+            put("deviceName", deviceName.trim().ifBlank { "Android Caller" })
+        }.toString()
+        val text = rawRequest("POST", "/auth/redeem-app-handoff", body, includeAuth = false)
+        val env = json.decodeFromString<AppHandoffEnvelope>(text)
+        if (env.token.isBlank() || env.user == null) {
+            throw ApiException(
+                500,
+                env.error?.takeIf { it.isNotBlank() } ?: "Invalid handoff response from server."
+            )
+        }
+        tokenStore.saveToken(env.token)
+        return AppHandoffResult(env.token, env.user, env.libraryId)
     }
 
     fun resolveAssetUrl(ref: String): String {

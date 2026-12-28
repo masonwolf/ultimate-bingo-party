@@ -33,10 +33,26 @@
     return p.replace(/\/studio(?:\/.*)?$/i, '').replace(/\/+$/, '');
   }
 
-  function launchAndroidCallerApp(libId) {
+  async function launchAndroidCallerApp(libId) {
     const cleanId = (Number.isInteger(libId) && libId > 0) ? libId : 0;
     const basePath = getStudioBasePath();
-    const hostPath = window.location.host + basePath + '/caller/' + (cleanId ? String(cleanId) : '');
+    let handoffQuery = '';
+    if (state.user) {
+      try {
+        const res = await Api.request('/auth/app-handoff', {
+          method: 'POST',
+          body: { libraryId: cleanId || null }
+        });
+        if (res && res.ok && res.handoffToken) {
+          const uid = res.userId || state.user.id;
+          handoffQuery = '?handoff=' + encodeURIComponent(String(res.handoffToken))
+            + (uid ? ('&uid=' + encodeURIComponent(String(uid))) : '');
+        }
+      } catch (e) {
+        // Fallback: still launch app without handoff query if token request fails
+      }
+    }
+    const hostPath = window.location.host + basePath + '/caller/' + (cleanId ? String(cleanId) : '') + handoffQuery;
     const fallbackUrl = window.location.origin + basePath + '/studio/?tab=caller'
       + (cleanId ? ('&libraryId=' + cleanId) : '')
       + '&webCaller=1';
