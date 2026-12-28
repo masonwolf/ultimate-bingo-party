@@ -29,6 +29,15 @@ android {
             buildConfigField("String", "API_BASE_URL", "\"https://ultimatebingo.party/api/v1\"")
             buildConfigField("String", "PLAY_BASE_URL", "\"https://ultimatebingo.party\"")
         }
+        create("stage") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".stage"
+            versionNameSuffix = "-stage"
+            matchingFallbacks += listOf("debug")
+            resValue("string", "app_name", "UBP Stage")
+            buildConfigField("String", "API_BASE_URL", "\"https://stage.ultimatebingo.party/api/v1\"")
+            buildConfigField("String", "PLAY_BASE_URL", "\"https://stage.ultimatebingo.party\"")
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
