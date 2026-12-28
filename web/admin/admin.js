@@ -1507,6 +1507,8 @@
     renderTopbarStripePill(s);
 
     $('setAllowSignups').checked = s.allowPublicSignups !== false;
+    if ($('setMaxLibrariesPerUser')) $('setMaxLibrariesPerUser').value = String(s.maxLibrariesPerUser != null ? s.maxLibrariesPerUser : 10);
+    if ($('setMaxItemsPerLibrary')) $('setMaxItemsPerLibrary').value = String(s.maxItemsPerLibrary != null ? s.maxItemsPerLibrary : 100);
     $('setRequireEmailConfirm').checked = Boolean(s.requireEmailConfirmation);
     const emailConfigured = Boolean(s.emailConfigured);
     $('setRequireEmailConfirmNote').style.display = emailConfigured ? 'none' : 'block';
@@ -1729,6 +1731,8 @@
   $('btnSavePlatform').addEventListener('click', () => {
     saveSettingsPatch({
       allowPublicSignups: $('setAllowSignups').checked,
+      maxLibrariesPerUser: $('setMaxLibrariesPerUser') ? Number($('setMaxLibrariesPerUser').value || 10) : 10,
+      maxItemsPerLibrary: $('setMaxItemsPerLibrary') ? Number($('setMaxItemsPerLibrary').value || 100) : 100,
       requireEmailConfirmation: $('setRequireEmailConfirm').checked,
       googlePlayUrl: $('setGooglePlayUrl').value.trim(),
       appleAppStoreUrl: $('setAppleAppStoreUrl').value.trim(),

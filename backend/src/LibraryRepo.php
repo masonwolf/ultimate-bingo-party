@@ -184,14 +184,19 @@ final class LibraryRepo
 
     public static function assertQuota(PDO $pdo, array $user): void
     {
-        $maxLibs = max(1, (int)($user['maxLibraries'] ?? 25));
+        if (class_exists('\\BingoStudioPro\\ProStoreRepo') && method_exists('\\BingoStudioPro\\ProStoreRepo', 'getEffectiveMaxLibraries')) {
+            $maxLibs = (int)\BingoStudioPro\ProStoreRepo::getEffectiveMaxLibraries($pdo, $user);
+        } else {
+            $baseLimits = SettingsRepo::getBaseLimits($pdo);
+            $maxLibs = max(1, (int)$baseLimits['maxLibrariesPerUser']);
+        }
         $stmt = $pdo->prepare('SELECT COUNT(*) FROM libraries WHERE owner_user_id = :uid');
         $stmt->execute([':uid' => (int)$user['id']]);
         $current = (int)$stmt->fetchColumn();
         if ($current >= $maxLibs) {
             Http::json(403, [
                 'ok' => false,
-                'error' => 'Library limit reached (' . $current . ' / ' . $maxLibs . '). Delete an unused library or request a higher quota.',
+                'error' => 'Library limit reached (' . $current . ' / ' . $maxLibs . '). Delete an unused library or upgrade your plan.',
             ]);
         }
     }
@@ -276,6 +281,14 @@ final class LibraryRepo
         $allowCurated = $isAdmin || $isImported;
         $rawItems = is_array($body['items'] ?? null) ? $body['items'] : [];
         $items = LibraryValidation::normalizeItems($rawItems, $allowCurated);
+        $baseLimits = SettingsRepo::getBaseLimits($pdo);
+        $maxItems = max(1, (int)$baseLimits['maxItemsPerLibrary']);
+        if (count($items) > $maxItems) {
+            Http::json(400, [
+                'ok' => false,
+                'error' => 'Item limit reached (' . count($items) . ' / ' . $maxItems . '). Libraries may contain at most ' . $maxItems . ' items.',
+            ]);
+        }
 
         $hasAnyExternal = false;
         $hasAnyCurated = false;

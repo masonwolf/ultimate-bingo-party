@@ -139,6 +139,8 @@ final class SettingsRepo
             // Platform Defaults & Companion Apps
             'allowPublicSignups' => true,
             'requireEmailConfirmation' => false,
+            'maxLibrariesPerUser' => 10,
+            'maxItemsPerLibrary' => 100,
             'googlePlayUrl' => '',
             'appleAppStoreUrl' => '',
             'androidPackageName' => 'party.ultimatebingo.caller',
@@ -271,11 +273,35 @@ final class SettingsRepo
 
             'allowPublicSignups' => $bool('allowPublicSignups', $d['allowPublicSignups']),
             'requireEmailConfirmation' => $bool('requireEmailConfirmation', $d['requireEmailConfirmation']),
+            'maxLibrariesPerUser' => max(1, $int('maxLibrariesPerUser', $d['maxLibrariesPerUser'])),
+            'maxItemsPerLibrary' => max(1, $int('maxItemsPerLibrary', $d['maxItemsPerLibrary'])),
             'googlePlayUrl' => $str('googlePlayUrl', $d['googlePlayUrl']),
             'appleAppStoreUrl' => $str('appleAppStoreUrl', $d['appleAppStoreUrl']),
             'androidPackageName' => $str('androidPackageName', $d['androidPackageName']),
             'castAppId' => $str('cast_app_id', $d['castAppId']),
         ];
+    }
+
+    /**
+     * Returns base (tier-agnostic) library and item limits configured by Admin.
+     *
+     * @return array{maxLibrariesPerUser: int, maxItemsPerLibrary: int}
+     */
+    public static function getBaseLimits(PDO $pdo): array
+    {
+        try {
+            $raw = self::loadRaw($pdo);
+            $h = self::hydrate($raw);
+            return [
+                'maxLibrariesPerUser' => max(1, (int)($h['maxLibrariesPerUser'] ?? 10)),
+                'maxItemsPerLibrary' => max(1, (int)($h['maxItemsPerLibrary'] ?? 100)),
+            ];
+        } catch (\Throwable $e) {
+            return [
+                'maxLibrariesPerUser' => 10,
+                'maxItemsPerLibrary' => 100,
+            ];
+        }
     }
 
     /**
@@ -653,6 +679,14 @@ final class SettingsRepo
             }
             if (array_key_exists('requireEmailConfirmation', $body)) {
                 self::upsert($pdo, 'requireEmailConfirmation', self::sanitizeBool($body['requireEmailConfirmation'], false) ? '1' : '0', false);
+            }
+            if (array_key_exists('maxLibrariesPerUser', $body)) {
+                $ml = max(1, min(10000, (int)$body['maxLibrariesPerUser']));
+                self::upsert($pdo, 'maxLibrariesPerUser', (string)$ml, false);
+            }
+            if (array_key_exists('maxItemsPerLibrary', $body)) {
+                $mi = max(1, min(500, (int)$body['maxItemsPerLibrary']));
+                self::upsert($pdo, 'maxItemsPerLibrary', (string)$mi, false);
             }
             if (array_key_exists('googlePlayUrl', $body)) {
                 self::upsert($pdo, 'googlePlayUrl', self::sanitizeUrl($body['googlePlayUrl']), false);
