@@ -387,7 +387,7 @@ final class SettingsRepo
         }
 
         if ($sk === '' && $legacySk !== '') {
-            $legacySkMode = str_starts_with($legacySk, 'sk_live_') ? 'live' : 'test';
+            $legacySkMode = (str_starts_with($legacySk, 'sk_live_') || str_starts_with($legacySk, 'rk_live_')) ? 'live' : 'test';
             if ($legacySkMode === $mode) {
                 $sk = $legacySk;
             }
@@ -395,7 +395,7 @@ final class SettingsRepo
 
         if ($wh === '' && $legacyWh !== '') {
             if ($legacySk !== '') {
-                $legacyWhMode = str_starts_with($legacySk, 'sk_live_') ? 'live' : 'test';
+                $legacyWhMode = (str_starts_with($legacySk, 'sk_live_') || str_starts_with($legacySk, 'rk_live_')) ? 'live' : 'test';
             } elseif ($legacyPk !== '') {
                 $legacyWhMode = str_starts_with($legacyPk, 'pk_live_') ? 'live' : 'test';
             } else {
@@ -512,13 +512,19 @@ final class SettingsRepo
         // Prefix mismatch guardrails for Test (Sandbox) vs Live (Production) Stripe keys
         $testPkCheck = array_key_exists('stripeTestPublishableKey', $body) ? trim((string)$body['stripeTestPublishableKey']) : '';
         $testSkCheck = isset($body['stripeTestSecretKey']) && is_string($body['stripeTestSecretKey']) ? trim($body['stripeTestSecretKey']) : '';
-        if (($testPkCheck !== '' && str_starts_with($testPkCheck, 'pk_live_')) || ($testSkCheck !== '' && str_starts_with($testSkCheck, 'sk_live_'))) {
+        if (
+            ($testPkCheck !== '' && str_starts_with($testPkCheck, 'pk_live_'))
+            || ($testSkCheck !== '' && (str_starts_with($testSkCheck, 'sk_live_') || str_starts_with($testSkCheck, 'rk_live_')))
+        ) {
             throw new \InvalidArgumentException('Cannot save a Live Stripe key in Test (Sandbox) mode.');
         }
 
         $livePkCheck = array_key_exists('stripeLivePublishableKey', $body) ? trim((string)$body['stripeLivePublishableKey']) : '';
         $liveSkCheck = isset($body['stripeLiveSecretKey']) && is_string($body['stripeLiveSecretKey']) ? trim($body['stripeLiveSecretKey']) : '';
-        if (($livePkCheck !== '' && str_starts_with($livePkCheck, 'pk_test_')) || ($liveSkCheck !== '' && str_starts_with($liveSkCheck, 'sk_test_'))) {
+        if (
+            ($livePkCheck !== '' && str_starts_with($livePkCheck, 'pk_test_'))
+            || ($liveSkCheck !== '' && (str_starts_with($liveSkCheck, 'sk_test_') || str_starts_with($liveSkCheck, 'rk_test_')))
+        ) {
             throw new \InvalidArgumentException('Cannot save a Test Stripe key in Live mode.');
         }
 

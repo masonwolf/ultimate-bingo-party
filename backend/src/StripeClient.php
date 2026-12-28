@@ -16,7 +16,7 @@ final class StripeClient
         $cfg = SettingsRepo::getDecryptedStripeConfig($pdo);
         $sk = trim((string)($cfg['stripeSecretKey'] ?? ''));
         $pk = trim((string)($cfg['stripePublishableKey'] ?? ''));
-        return str_starts_with($sk, 'sk_') && str_starts_with($pk, 'pk_');
+        return (str_starts_with($sk, 'sk_') || str_starts_with($sk, 'rk_')) && str_starts_with($pk, 'pk_');
     }
 
     /**
