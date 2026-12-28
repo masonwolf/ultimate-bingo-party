@@ -206,7 +206,7 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
             runCatching { api.getMe() }
                 .onSuccess { me ->
                     if (handoffInProgress) return@onSuccess
-                    if (me.authenticated && me.user != null) {
+                    if (me.authenticated && me.user != null && !me.user.isGuest) {
                         onAuthenticated(me.user)
                     } else {
                         tokenStore.clearToken()
@@ -286,6 +286,30 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 .onFailure { e ->
                     _ui.update { it.copy(busy = false, errorMessage = e.message ?: "Could not start guest mode.") }
+                }
+        }
+    }
+
+    fun registerFromGuest(
+        email: String,
+        username: String,
+        password: String,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            _ui.update { it.copy(busy = true, errorMessage = null) }
+            runCatching { api.register(email, username, password) }
+                .onSuccess { user ->
+                    stopAllSessionLoops()
+                    onSuccess()
+                    showToast("Account created! Welcome, ${user.username}.")
+                    onAuthenticated(user)
+                }
+                .onFailure { e ->
+                    val msg = e.message ?: "Could not create account."
+                    _ui.update { it.copy(busy = false) }
+                    onError(msg)
                 }
         }
     }

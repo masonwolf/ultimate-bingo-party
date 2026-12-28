@@ -152,7 +152,8 @@ class MainActivity : AppCompatActivity() {
                             vm.openStudioInBrowser(libraryId = null) { url ->
                                 openTrustedStudioUrl(ctx, url)
                             }
-                        }
+                        },
+                        onRegisterFromGuest = vm::registerFromGuest
                     )
 
                     AppScreen.CALLER -> LiveCallerScreen(

@@ -43,6 +43,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -99,11 +104,15 @@ fun LibraryPickerScreen(
     onCloseCatalog: () -> Unit,
     onImportPack: (CatalogPackSummary, String, Boolean) -> Unit,
     onSignOut: () -> Unit,
-    onOpenStudio: () -> Unit = {}
+    onOpenStudio: () -> Unit = {},
+    onRegisterFromGuest: (String, String, String, () -> Unit, (String) -> Unit) -> Unit = { _, _, _, _, _ -> }
 ) {
     var pendingEndCode by remember { mutableStateOf<String?>(null) }
     var pendingImportPack by remember { mutableStateOf<CatalogPackSummary?>(null) }
     var pendingSwitchTarget by remember { mutableStateOf<Pair<BingoLibrary, GameSession>?>(null) }
+    var showGuestCreateAccountDialog by remember { mutableStateOf(false) }
+
+    val isGuest = ui.user?.isGuest == true
 
     Scaffold(
         containerColor = BingoColors.Bg,
@@ -112,11 +121,16 @@ fun LibraryPickerScreen(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = BingoColors.Card),
                 title = {
                     Column {
-                        Text("My Bingo Libraries", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = BingoColors.Text)
+                        Text(
+                            if (isGuest) "Free Bingo Libraries" else "My Bingo Libraries",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 17.sp,
+                            color = BingoColors.Text
+                        )
                         Text(
                             when {
                                 cast.connected -> "Casting to ${cast.deviceName}"
-                                ui.user?.isGuest == true -> "Guest · ${ui.hostPlayerName.ifBlank { "Player" }}"
+                                isGuest -> "Guest · ${ui.hostPlayerName.ifBlank { "Player" }}"
                                 else -> "@${ui.user?.username.orEmpty()}"
                             },
                             fontSize = 12.sp,
@@ -204,7 +218,21 @@ fun LibraryPickerScreen(
                 }
             }
 
-            if (ui.user?.isGuest != true) {
+            if (isGuest) {
+                item {
+                    OutlinedButton(
+                        onClick = { showGuestCreateAccountDialog = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(
+                            "Create an account to make your own custom libraries",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            } else {
                 item {
                     OutlinedButton(
                         onClick = onOpenCatalog,
@@ -476,6 +504,121 @@ fun LibraryPickerScreen(
             },
             dismissButton = {
                 TextButton(onClick = { pendingImportPack = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showGuestCreateAccountDialog) {
+        var email by remember { mutableStateOf("") }
+        var username by remember { mutableStateOf("") }
+        var password by remember { mutableStateOf("") }
+        var confirmPassword by remember { mutableStateOf("") }
+        var showPassword by remember { mutableStateOf(false) }
+        var dialogError by remember { mutableStateOf<String?>(null) }
+
+        fun submit() {
+            if (ui.busy) return
+            when {
+                email.isBlank() || username.trim().length < 3 ->
+                    dialogError = "Enter a valid email and username (3+ chars)."
+                password.length < 8 ->
+                    dialogError = "Password must be at least 8 characters."
+                password != confirmPassword ->
+                    dialogError = "Passwords do not match."
+                else -> {
+                    dialogError = null
+                    onRegisterFromGuest(
+                        email.trim(),
+                        username.trim(),
+                        password,
+                        { showGuestCreateAccountDialog = false },
+                        { err -> dialogError = err }
+                    )
+                }
+            }
+        }
+
+        AlertDialog(
+            onDismissRequest = { if (!ui.busy) showGuestCreateAccountDialog = false },
+            title = { Text("Create Account") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Create a free account to build and save your own custom libraries.",
+                        fontSize = 12.5.sp,
+                        color = BingoColors.Muted
+                    )
+                    if (!dialogError.isNullOrBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(BingoColors.Danger.copy(alpha = 0.18f))
+                                .padding(10.dp)
+                        ) {
+                            Text(dialogError!!, color = Color(0xFFFCA5A5), fontSize = 12.5.sp)
+                        }
+                    }
+                    OutlinedTextField(
+                        value = email,
+                        onValueChange = { email = it; dialogError = null },
+                        label = { Text("Email Address") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Email,
+                            imeAction = ImeAction.Next
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = { username = it; dialogError = null },
+                        label = { Text("Username") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it; dialogError = null },
+                        label = { Text("Password (min 8 chars)") },
+                        singleLine = true,
+                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = { PasswordEyeToggle(showPassword) { showPassword = !showPassword } },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            imeAction = ImeAction.Next
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = confirmPassword,
+                        onValueChange = { confirmPassword = it; dialogError = null },
+                        label = { Text("Confirm Password") },
+                        singleLine = true,
+                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = { PasswordEyeToggle(showPassword) { showPassword = !showPassword } },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            imeAction = ImeAction.Done
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { submit() },
+                    enabled = !ui.busy
+                ) {
+                    Text(if (ui.busy) "Creating..." else "Create Account")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showGuestCreateAccountDialog = false },
+                    enabled = !ui.busy
+                ) { Text("Cancel") }
             }
         )
     }

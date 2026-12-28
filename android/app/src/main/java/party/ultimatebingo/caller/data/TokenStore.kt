@@ -16,7 +16,11 @@ class TokenStore(context: Context) {
     private val prefs = context.getSharedPreferences("bingo_studio_caller_prefs", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
 
+    @Volatile
+    private var memoryOnlyToken: String? = null
+
     fun getToken(): String? {
+        memoryOnlyToken?.takeIf { it.isNotBlank() }?.let { return it }
         val raw = prefs.getString(KEY_TOKEN, null)?.takeIf { it.isNotBlank() } ?: return null
         return if (raw.startsWith(ENC_PREFIX)) {
             runCatching { decrypt(raw) }.getOrNull()?.takeIf { it.isNotBlank() }
@@ -32,12 +36,20 @@ class TokenStore(context: Context) {
             clearToken()
             return
         }
+        memoryOnlyToken = null
         runCatching { encrypt(token) }.onSuccess { encrypted ->
             prefs.edit().putString(KEY_TOKEN, encrypted).apply()
         }
     }
 
+    /** Stores a guest token in memory only so reopening the app returns to the logged-out view. */
+    fun saveGuestToken(token: String) {
+        prefs.edit().remove(KEY_TOKEN).apply()
+        memoryOnlyToken = token.takeIf { it.isNotBlank() }
+    }
+
     fun clearToken() {
+        memoryOnlyToken = null
         prefs.edit().remove(KEY_TOKEN).apply()
     }
 

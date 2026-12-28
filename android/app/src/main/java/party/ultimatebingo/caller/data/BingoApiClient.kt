@@ -270,7 +270,7 @@ class BingoApiClient(private val tokenStore: TokenStore) {
         if (env.token.isBlank() || env.user == null) {
             throw ApiException(500, env.error?.takeIf { it.isNotBlank() } ?: "Could not start guest session.")
         }
-        tokenStore.saveToken(env.token)
+        tokenStore.saveGuestToken(env.token)
         return GuestLoginResult(
             user = env.user.copy(isGuest = true),
             guestPlayerName = env.guestPlayerName.ifBlank { playerName.trim().take(15) }

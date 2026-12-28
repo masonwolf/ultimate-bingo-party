@@ -427,7 +427,7 @@ fun AuthScreen(
 
 /** Eye icon (drawn; no extended-icons dependency). Open eye = password visible, slashed eye = masked. */
 @Composable
-private fun PasswordEyeToggle(visible: Boolean, onToggle: () -> Unit) {
+internal fun PasswordEyeToggle(visible: Boolean, onToggle: () -> Unit) {
     val tint = if (visible) Color(0xFF93C5FD) else Color(0xFF94A3B8)
     Box(
         modifier = Modifier
