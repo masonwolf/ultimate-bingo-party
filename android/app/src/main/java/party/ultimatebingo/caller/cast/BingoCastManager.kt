@@ -171,17 +171,17 @@ class BingoCastManager(
 
     private var lastPreloadedLibKey: String = ""
 
-    private fun sendPreloadImagesIfNeeded(library: BingoLibrary) {
+    private fun sendPreloadImagesIfNeeded(library: BingoLibrary, resolveAssetUrl: (String) -> String) {
         val libKey = "${library.id}:${library.items.size}"
         if (libKey == lastPreloadedLibKey) return
         lastPreloadedLibKey = libKey
         val urls = library.items
-            .mapNotNull { it.imageRef?.takeIf(String::isNotBlank)?.let(::resolveAssetUrl) }
+            .mapNotNull { item -> item.imageRef?.takeIf(String::isNotBlank)?.let(resolveAssetUrl) }
             .distinct()
             .take(120)
         urls.chunked(40).forEach { chunk ->
             sendEnvelope("PRELOAD_IMAGES", buildJsonObject {
-                put("urls", buildJsonArray { chunk.forEach { add(JsonPrimitive(it)) } })
+                put("urls", buildJsonArray { chunk.forEach { url -> add(JsonPrimitive(url)) } })
             })
         }
     }
@@ -301,7 +301,7 @@ class BingoCastManager(
             }
         }
         sendEnvelope("STATE_SYNC", payload)
-        sendPreloadImagesIfNeeded(library)
+        sendPreloadImagesIfNeeded(library, resolveAssetUrl)
     }
 
     fun sendDrawUpdate(
