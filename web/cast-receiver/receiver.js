@@ -375,9 +375,13 @@
     timerTransitionRunning = false;
     clearTimerEndFallback();
     if (queuedNextDrawSync) {
-      const nextPayload = queuedNextDrawSync;
+      const next = queuedNextDrawSync;
       queuedNextDrawSync = null;
-      applyStateSyncPayload(nextPayload);
+      if (next.kind === 'DRAW_UPDATE') {
+        applyDrawUpdatePayload(next.payload);
+      } else {
+        applyStateSyncPayload(next.payload);
+      }
     }
   }
 
@@ -1285,6 +1289,67 @@
     }
   }
 
+  function applyDrawUpdatePayload(p) {
+    clearOverlayTimers();
+    state.inStandby = false;
+    state.sessionEndedOutro = false;
+    state.roundSummary = null;
+    renderSessionOutroOverlay(false);
+    state.pauseState = { paused: false, showOverlay: false };
+    if (typeof p.finalDrawCompleted === 'boolean') {
+      state.finalDrawCompleted = p.finalDrawCompleted;
+    } else {
+      state.finalDrawCompleted = false;
+    }
+    if (p.finalDrawCompletedAtMs !== undefined) {
+      state.finalDrawCompletedAtMs = p.finalDrawCompletedAtMs !== null ? Number(p.finalDrawCompletedAtMs) : null;
+    } else {
+      state.finalDrawCompletedAtMs = null;
+    }
+    if (Array.isArray(p.drawnKeys)) {
+      state.drawnKeys = p.drawnKeys.map(String);
+    }
+    state.currentImageUrlOverride = p.currentImageUrl !== undefined ? String(p.currentImageUrl || '') : '';
+    if (p.gameCode !== undefined) state.gameCode = p.gameCode;
+    if (p.joinUrl !== undefined) state.joinUrl = p.joinUrl;
+    if (p.joinUrlShort !== undefined) state.joinUrlShort = p.joinUrlShort;
+    if (typeof p.showQrLobby === 'boolean') state.showQrLobby = p.showQrLobby;
+    if (typeof p.showColumn === 'boolean') state.showColumn = p.showColumn;
+    if (typeof p.waitToShowColumn === 'boolean') state.waitToShowColumn = p.waitToShowColumn;
+    if (typeof p.showLabel === 'boolean') state.showLabel = p.showLabel;
+    if (typeof p.waitToShowLabel === 'boolean') state.waitToShowLabel = p.waitToShowLabel;
+    if (typeof p.showNumber === 'boolean') state.showNumber = p.showNumber;
+    if (typeof p.includeCurrentInHistory === 'boolean') state.includeCurrentInHistory = p.includeCurrentInHistory;
+    if (Array.isArray(p.players)) state.players = p.players;
+    if (p.clearOverlay !== false) state.overlayState = null;
+    renderAll();
+    if (p.autoDrawTimer !== undefined) {
+      applyAutoDrawTimer(p.autoDrawTimer);
+    }
+  }
+
+  function tryQueueNextDrawUntilTimerZero(kind, p) {
+    const incomingKeys = Array.isArray(p.drawnKeys) ? p.drawnKeys.map(String) : [];
+    const isNextDraw = incomingKeys.length === state.drawnKeys.length + 1 && state.drawnKeys.length > 0;
+    const timerStillFinishing = timerTransitionRunning && !p.roundSummary && !(p.pauseState && p.pauseState.paused) && p.autoDrawTimer && p.autoDrawTimer.active && !p.autoDrawTimer.paused;
+    const leftMs = getAutoDrawRemainingMs();
+    if (isNextDraw && timerStillFinishing && leftMs > 40 && leftMs <= 2500) {
+      queuedNextDrawSync = { kind: kind, payload: p };
+      const nextUrl = p.currentImageUrl ? resolveImageUrl(String(p.currentImageUrl)) : '';
+      if (nextUrl && !preloadedImgCache.has(nextUrl)) {
+        const pre = new Image();
+        pre.decoding = 'async';
+        preloadedImgCache.set(nextUrl, pre);
+        pre.onload = function () {
+          if (typeof pre.decode === 'function') pre.decode().catch(function () {});
+        };
+        pre.src = nextUrl;
+      }
+      return true;
+    }
+    return false;
+  }
+
   function handleMessage(rawData, senderId) {
     let msg = rawData;
     if (typeof rawData === 'string') {
@@ -1401,70 +1466,16 @@
     }
 
     if (msg.type === 'STATE_SYNC') {
-      // If a brand-new auto-draw arrives while the current bar is finishing its last ~2s,
-      // pre-decode the new image in the background and wait for the timer's native
-      // `transitionend` event at 0 before swapping the screen!
-      const incomingKeys = Array.isArray(p.drawnKeys) ? p.drawnKeys.map(String) : [];
-      const isNextDraw = incomingKeys.length === state.drawnKeys.length + 1 && state.drawnKeys.length > 0;
-      const timerStillFinishing = timerTransitionRunning && !p.roundSummary && !(p.pauseState && p.pauseState.paused) && p.autoDrawTimer && p.autoDrawTimer.active && !p.autoDrawTimer.paused;
-      const leftMs = getAutoDrawRemainingMs();
-      if (isNextDraw && timerStillFinishing && leftMs > 40 && leftMs <= 2500) {
-        queuedNextDrawSync = p;
-        // Warm-decode the incoming image while the bar finishes sliding to 0
-        const nextUrl = p.currentImageUrl ? resolveImageUrl(String(p.currentImageUrl)) : '';
-        if (nextUrl && !preloadedImgCache.has(nextUrl)) {
-          const pre = new Image();
-          pre.decoding = 'async';
-          preloadedImgCache.set(nextUrl, pre);
-          pre.onload = function () {
-            if (typeof pre.decode === 'function') pre.decode().catch(function () {});
-          };
-          pre.src = nextUrl;
-        }
-        return;
-      }
+      if (tryQueueNextDrawUntilTimerZero('STATE_SYNC', p)) return;
       queuedNextDrawSync = null;
       applyStateSyncPayload(p);
       return;
     }
 
     if (msg.type === 'DRAW_UPDATE') {
-      clearOverlayTimers();
-      state.inStandby = false;
-      state.sessionEndedOutro = false;
-      state.roundSummary = null;
-      renderSessionOutroOverlay(false);
-      state.pauseState = { paused: false, showOverlay: false };
-      if (typeof p.finalDrawCompleted === 'boolean') {
-        state.finalDrawCompleted = p.finalDrawCompleted;
-      } else {
-        state.finalDrawCompleted = false;
-      }
-      if (p.finalDrawCompletedAtMs !== undefined) {
-        state.finalDrawCompletedAtMs = p.finalDrawCompletedAtMs !== null ? Number(p.finalDrawCompletedAtMs) : null;
-      } else {
-        state.finalDrawCompletedAtMs = null;
-      }
-      if (Array.isArray(p.drawnKeys)) {
-        state.drawnKeys = p.drawnKeys.map(String);
-      }
-      state.currentImageUrlOverride = p.currentImageUrl !== undefined ? String(p.currentImageUrl || '') : '';
-      if (p.gameCode !== undefined) state.gameCode = p.gameCode;
-      if (p.joinUrl !== undefined) state.joinUrl = p.joinUrl;
-      if (p.joinUrlShort !== undefined) state.joinUrlShort = p.joinUrlShort;
-      if (typeof p.showQrLobby === 'boolean') state.showQrLobby = p.showQrLobby;
-      if (typeof p.showColumn === 'boolean') state.showColumn = p.showColumn;
-      if (typeof p.waitToShowColumn === 'boolean') state.waitToShowColumn = p.waitToShowColumn;
-      if (typeof p.showLabel === 'boolean') state.showLabel = p.showLabel;
-      if (typeof p.waitToShowLabel === 'boolean') state.waitToShowLabel = p.waitToShowLabel;
-      if (typeof p.showNumber === 'boolean') state.showNumber = p.showNumber;
-      if (typeof p.includeCurrentInHistory === 'boolean') state.includeCurrentInHistory = p.includeCurrentInHistory;
-      if (Array.isArray(p.players)) state.players = p.players;
-      if (p.clearOverlay !== false) state.overlayState = null;
-      if (p.autoDrawTimer !== undefined) {
-        applyAutoDrawTimer(p.autoDrawTimer);
-      }
-      renderAll();
+      if (tryQueueNextDrawUntilTimerZero('DRAW_UPDATE', p)) return;
+      queuedNextDrawSync = null;
+      applyDrawUpdatePayload(p);
       return;
     }
 
