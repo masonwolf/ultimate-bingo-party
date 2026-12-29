@@ -46,7 +46,7 @@ final class LibraryRepo
 
         $seedsByLib = [];
         $seedMetaByLib = [];
-        foreach ($pdo->query("SELECT library_id, seed, has_free_space FROM library_paper_seeds WHERE library_id IN ($inClause) ORDER BY library_id ASC, id ASC")->fetchAll() as $row) {
+        foreach ($pdo->query("SELECT library_id, seed, has_free_space FROM library_paper_seeds WHERE library_id IN ($inClause) AND expired_at IS NULL ORDER BY library_id ASC, id ASC")->fetchAll() as $row) {
             $lid = (int)$row['library_id'];
             $seedInt = (int)$row['seed'];
             $seedsByLib[$lid][] = $seedInt;
@@ -92,7 +92,7 @@ final class LibraryRepo
             ];
         }
 
-        $seedStmt = $pdo->prepare('SELECT seed, has_free_space FROM library_paper_seeds WHERE library_id = :lid ORDER BY id ASC');
+        $seedStmt = $pdo->prepare('SELECT seed, has_free_space FROM library_paper_seeds WHERE library_id = :lid AND expired_at IS NULL ORDER BY id ASC');
         $seedStmt->execute([':lid' => $libraryId]);
         $seeds = [];
         $seedMeta = [];
@@ -180,6 +180,43 @@ final class LibraryRepo
             $slug = substr($base, 0, 72) . '-' . $n;
         }
         return substr($base, 0, 68) . '-' . bin2hex(random_bytes(3));
+    }
+
+    /**
+     * Returns current library and active paper seed quota usage for a user.
+     *
+     * @param array<string, mixed> $user
+     * @return array{librariesUsed: int, librariesMax: int, activePaperSeeds: int, paperSeedsMax: ?int}
+     */
+    public static function getQuotaUsage(PDO $pdo, array $user): array
+    {
+        $uid = (int)$user['id'];
+        if (class_exists('\\BingoStudioPro\\ProStoreRepo') && method_exists('\\BingoStudioPro\\ProStoreRepo', 'getEffectiveMaxLibraries')) {
+            $maxLibs = (int)\BingoStudioPro\ProStoreRepo::getEffectiveMaxLibraries($pdo, $user);
+        } else {
+            $baseLimits = SettingsRepo::getBaseLimits($pdo);
+            $maxLibs = max(1, (int)$baseLimits['maxLibrariesPerUser']);
+        }
+
+        $libStmt = $pdo->prepare('SELECT COUNT(*) FROM libraries WHERE owner_user_id = :uid');
+        $libStmt->execute([':uid' => $uid]);
+        $libsUsed = (int)$libStmt->fetchColumn();
+
+        $seedStmt = $pdo->prepare('SELECT COUNT(*) FROM library_paper_seeds WHERE owner_user_id = :uid AND expired_at IS NULL');
+        $seedStmt->execute([':uid' => $uid]);
+        $activeSeeds = (int)$seedStmt->fetchColumn();
+
+        $paperSeedsMax = null;
+        if (class_exists('\\BingoStudioPro\\ProStoreRepo') && method_exists('\\BingoStudioPro\\ProStoreRepo', 'getEffectivePaperSeedLimit')) {
+            $paperSeedsMax = (int)\BingoStudioPro\ProStoreRepo::getEffectivePaperSeedLimit($pdo, $user, 0);
+        }
+
+        return [
+            'librariesUsed' => $libsUsed,
+            'librariesMax' => $maxLibs,
+            'activePaperSeeds' => $activeSeeds,
+            'paperSeedsMax' => $paperSeedsMax,
+        ];
     }
 
     public static function assertQuota(PDO $pdo, array $user): void
@@ -499,7 +536,7 @@ final class LibraryRepo
 
     /**
      * @param array<int, mixed> $rawSeeds
-     * @return array{added: int, total: int, paperSeeds: array<int, int>, paperSeedMeta: object}
+     * @return array{added: int, total: int, paperSeeds: array<int, int>, paperSeedMeta: object, activePaperSeeds: int, paperSeedsMax: ?int}
      */
     public static function registerPaperSeeds(
         PDO $pdo,
@@ -507,7 +544,8 @@ final class LibraryRepo
         int $libraryId,
         array $rawSeeds,
         ?string $batchLabel = null,
-        bool $hasFreeSpace = true
+        bool $hasFreeSpace = true,
+        ?int $maxActiveSeeds = null
     ): array {
         $chk = $pdo->prepare('SELECT id FROM libraries WHERE id = :id AND owner_user_id = :uid LIMIT 1');
         $chk->execute([':id' => $libraryId, ':uid' => $userId]);
@@ -523,7 +561,32 @@ final class LibraryRepo
             }
         }
         $batch = $batchLabel !== null ? mb_substr(trim($batchLabel), 0, 160) : null;
+        if ($batch === '') {
+            $batch = null;
+        }
         $freeInt = $hasFreeSpace ? 1 : 0;
+
+        if ($maxActiveSeeds !== null && !empty($cleanSeeds)) {
+            $cntStmt = $pdo->prepare('SELECT COUNT(*) FROM library_paper_seeds WHERE owner_user_id = :uid AND expired_at IS NULL');
+            $cntStmt->execute([':uid' => $userId]);
+            $currentActive = (int)$cntStmt->fetchColumn();
+
+            $seedKeys = array_keys($cleanSeeds);
+            $placeholders = implode(',', array_fill(0, count($seedKeys), '?'));
+            $ovStmt = $pdo->prepare(
+                "SELECT COUNT(*) FROM library_paper_seeds WHERE library_id = ? AND owner_user_id = ? AND expired_at IS NULL AND seed IN ($placeholders)"
+            );
+            $ovStmt->execute(array_merge([$libraryId, $userId], $seedKeys));
+            $overlapActive = (int)$ovStmt->fetchColumn();
+
+            $netNew = count($seedKeys) - $overlapActive;
+            if ($currentActive + $netNew > $maxActiveSeeds) {
+                Http::json(403, [
+                    'ok' => false,
+                    'error' => "Active paper seed limit reached ($currentActive / $maxActiveSeeds). Expire an old bundle to free up space.",
+                ]);
+            }
+        }
 
         $added = 0;
         if (!empty($cleanSeeds)) {
@@ -545,7 +608,7 @@ final class LibraryRepo
             }
         }
 
-        $sel = $pdo->prepare('SELECT seed, has_free_space FROM library_paper_seeds WHERE library_id = :lid ORDER BY id ASC');
+        $sel = $pdo->prepare('SELECT seed, has_free_space FROM library_paper_seeds WHERE library_id = :lid AND expired_at IS NULL ORDER BY id ASC');
         $sel->execute([':lid' => $libraryId]);
         $all = [];
         $meta = [];
@@ -555,7 +618,252 @@ final class LibraryRepo
             $meta[(string)$sInt] = ['hasFreeSpace' => !isset($r['has_free_space']) || !empty($r['has_free_space'])];
         }
 
-        return ['added' => $added, 'total' => count($all), 'paperSeeds' => $all, 'paperSeedMeta' => (object)$meta];
+        $activeCntStmt = $pdo->prepare('SELECT COUNT(*) FROM library_paper_seeds WHERE owner_user_id = :uid AND expired_at IS NULL');
+        $activeCntStmt->execute([':uid' => $userId]);
+        $activePaperSeeds = (int)$activeCntStmt->fetchColumn();
+
+        return [
+            'added' => $added,
+            'total' => count($all),
+            'paperSeeds' => $all,
+            'paperSeedMeta' => (object)$meta,
+            'activePaperSeeds' => $activePaperSeeds,
+            'paperSeedsMax' => $maxActiveSeeds,
+        ];
+    }
+
+    /**
+     * Lists paper seed bundles grouped by batch_label for a user-owned library.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function listPaperSeedBundles(PDO $pdo, int $userId, int $libraryId): array
+    {
+        $chk = $pdo->prepare('SELECT id FROM libraries WHERE id = :id AND owner_user_id = :uid LIMIT 1');
+        $chk->execute([':id' => $libraryId, ':uid' => $userId]);
+        if ($chk->fetch() === false) {
+            Http::json(404, ['ok' => false, 'error' => 'Library not found.']);
+        }
+
+        $stmt = $pdo->prepare(
+            "SELECT
+                COALESCE(NULLIF(TRIM(batch_label), ''), '(Unlabeled Batch)') AS display_label,
+                COALESCE(NULLIF(TRIM(batch_label), ''), '') AS raw_label,
+                COUNT(*) AS seed_count,
+                MIN(has_free_space) AS has_free_space,
+                MIN(created_at) AS created_at
+             FROM library_paper_seeds
+             WHERE library_id = :lid AND owner_user_id = :uid AND expired_at IS NULL
+             GROUP BY
+                COALESCE(NULLIF(TRIM(batch_label), ''), '(Unlabeled Batch)'),
+                COALESCE(NULLIF(TRIM(batch_label), ''), '')
+             ORDER BY created_at DESC, display_label ASC"
+        );
+        $stmt->execute([':lid' => $libraryId, ':uid' => $userId]);
+
+        $out = [];
+        foreach ($stmt->fetchAll() as $r) {
+            $out[] = [
+                'batchLabel' => (string)$r['raw_label'],
+                'displayLabel' => (string)$r['display_label'],
+                'seedCount' => (int)$r['seed_count'],
+                'hasFreeSpace' => !empty($r['has_free_space']),
+                'createdAt' => $r['created_at'],
+                'expiredAt' => null,
+                'isExpired' => false,
+            ];
+        }
+        return $out;
+    }
+
+    /**
+     * Returns the exact deterministic seed IDs and metadata for a single paper seed bundle.
+     *
+     * @return array{batchLabel: string, displayLabel: string, hasFreeSpace: bool, seeds: array<int, int>, isExpired: bool}
+     */
+    public static function getPaperSeedBundleSeeds(
+        PDO $pdo,
+        int $userId,
+        int $libraryId,
+        string $batchLabel
+    ): array {
+        $chk = $pdo->prepare('SELECT id FROM libraries WHERE id = :id AND owner_user_id = :uid LIMIT 1');
+        $chk->execute([':id' => $libraryId, ':uid' => $userId]);
+        if ($chk->fetch() === false) {
+            Http::json(404, ['ok' => false, 'error' => 'Library not found.']);
+        }
+
+        $trim = trim($batchLabel);
+        $isUnlabeled = ($trim === '' || $trim === '(Unlabeled Batch)');
+
+        if ($isUnlabeled) {
+            $stmt = $pdo->prepare(
+                "SELECT seed, has_free_space, expired_at
+                 FROM library_paper_seeds
+                 WHERE library_id = :lid AND owner_user_id = :uid
+                   AND (batch_label IS NULL OR TRIM(batch_label) = '')
+                 ORDER BY id ASC"
+            );
+            $stmt->execute([':lid' => $libraryId, ':uid' => $userId]);
+        } else {
+            $stmt = $pdo->prepare(
+                "SELECT seed, has_free_space, expired_at
+                 FROM library_paper_seeds
+                 WHERE library_id = :lid AND owner_user_id = :uid
+                   AND TRIM(batch_label) = :lbl
+                 ORDER BY id ASC"
+            );
+            $stmt->execute([':lid' => $libraryId, ':uid' => $userId, ':lbl' => $trim]);
+        }
+
+        $rows = $stmt->fetchAll();
+        if (empty($rows)) {
+            Http::json(404, ['ok' => false, 'error' => 'Paper seed bundle not found.']);
+        }
+
+        $seeds = [];
+        $hasFreeSpace = true;
+        $allExpired = true;
+        foreach ($rows as $idx => $r) {
+            $seeds[] = (int)$r['seed'];
+            if ($idx === 0) {
+                $hasFreeSpace = !isset($r['has_free_space']) || !empty($r['has_free_space']);
+            }
+            if ($r['expired_at'] === null) {
+                $allExpired = false;
+            }
+        }
+
+        return [
+            'batchLabel' => $isUnlabeled ? '' : $trim,
+            'displayLabel' => $isUnlabeled ? '(Unlabeled Batch)' : $trim,
+            'hasFreeSpace' => $hasFreeSpace,
+            'seeds' => $seeds,
+            'isExpired' => $allExpired,
+        ];
+    }
+
+    /**
+     * Renames an active paper seed bundle for a user-owned library.
+     */
+    public static function renamePaperSeedBundle(
+        PDO $pdo,
+        int $userId,
+        int $libraryId,
+        string $oldLabel,
+        string $newLabel
+    ): int {
+        $chk = $pdo->prepare('SELECT id FROM libraries WHERE id = :id AND owner_user_id = :uid LIMIT 1');
+        $chk->execute([':id' => $libraryId, ':uid' => $userId]);
+        if ($chk->fetch() === false) {
+            Http::json(404, ['ok' => false, 'error' => 'Library not found.']);
+        }
+
+        $oldTrim = trim($oldLabel);
+        $newTrim = mb_substr(trim($newLabel), 0, 160);
+        if ($newTrim === '') {
+            Http::json(400, ['ok' => false, 'error' => 'New bundle label is required.']);
+        }
+
+        if ($oldTrim === '' || $oldTrim === '(Unlabeled Batch)') {
+            $upd = $pdo->prepare(
+                "UPDATE library_paper_seeds
+                 SET batch_label = :newLabel
+                 WHERE library_id = :lid AND owner_user_id = :uid AND expired_at IS NULL
+                   AND (batch_label IS NULL OR TRIM(batch_label) = '')"
+            );
+            $upd->execute([
+                ':newLabel' => $newTrim,
+                ':lid' => $libraryId,
+                ':uid' => $userId,
+            ]);
+        } else {
+            $upd = $pdo->prepare(
+                "UPDATE library_paper_seeds
+                 SET batch_label = :newLabel
+                 WHERE library_id = :lid AND owner_user_id = :uid AND expired_at IS NULL
+                   AND TRIM(batch_label) = :oldLabel"
+            );
+            $upd->execute([
+                ':newLabel' => $newTrim,
+                ':lid' => $libraryId,
+                ':uid' => $userId,
+                ':oldLabel' => $oldTrim,
+            ]);
+        }
+        return $upd->rowCount();
+    }
+
+    /**
+     * Permanently deletes all rows for a single paper seed bundle owned by $userId.
+     * Soft-expire / restore is intentionally unsupported.
+     *
+     * @return array{deletedCount: int, updated: int, expired: bool, activePaperSeeds: int, paperSeedsMax: ?int, paperSeeds: array<int, int>, paperSeedMeta: object}
+     */
+    public static function setPaperSeedBundleExpired(
+        PDO $pdo,
+        int $userId,
+        int $libraryId,
+        string $batchLabel,
+        bool $expired,
+        ?int $maxActiveSeeds = null
+    ): array {
+        if (!$expired) {
+            Http::json(400, [
+                'ok' => false,
+                'error' => 'Expired bundles are permanently deleted and cannot be restored.',
+            ]);
+        }
+
+        $chk = $pdo->prepare('SELECT id FROM libraries WHERE id = :id AND owner_user_id = :uid LIMIT 1');
+        $chk->execute([':id' => $libraryId, ':uid' => $userId]);
+        if ($chk->fetch() === false) {
+            Http::json(404, ['ok' => false, 'error' => 'Library not found.']);
+        }
+
+        $trim = trim($batchLabel);
+        $isUnlabeled = ($trim === '' || $trim === '(Unlabeled Batch)');
+
+        if ($isUnlabeled) {
+            $del = $pdo->prepare(
+                "DELETE FROM library_paper_seeds
+                 WHERE library_id = :lid AND owner_user_id = :uid
+                   AND (batch_label IS NULL OR TRIM(batch_label) = '')"
+            );
+            $del->execute([':lid' => $libraryId, ':uid' => $userId]);
+        } else {
+            $del = $pdo->prepare(
+                "DELETE FROM library_paper_seeds
+                 WHERE library_id = :lid AND owner_user_id = :uid
+                   AND TRIM(batch_label) = :lbl"
+            );
+            $del->execute([':lid' => $libraryId, ':uid' => $userId, ':lbl' => $trim]);
+        }
+        $deletedCount = $del->rowCount();
+
+        $sel = $pdo->prepare('SELECT seed, has_free_space FROM library_paper_seeds WHERE library_id = :lid AND expired_at IS NULL ORDER BY id ASC');
+        $sel->execute([':lid' => $libraryId]);
+        $all = [];
+        $meta = [];
+        foreach ($sel->fetchAll() as $r) {
+            $sInt = (int)$r['seed'];
+            $all[] = $sInt;
+            $meta[(string)$sInt] = ['hasFreeSpace' => !isset($r['has_free_space']) || !empty($r['has_free_space'])];
+        }
+
+        $activeCntStmt = $pdo->prepare('SELECT COUNT(*) FROM library_paper_seeds WHERE owner_user_id = :uid AND expired_at IS NULL');
+        $activeCntStmt->execute([':uid' => $userId]);
+        $activePaperSeeds = (int)$activeCntStmt->fetchColumn();
+
+        return [
+            'deletedCount' => $deletedCount,
+            'updated' => $deletedCount,
+            'expired' => true,
+            'activePaperSeeds' => $activePaperSeeds,
+            'paperSeedsMax' => $maxActiveSeeds,
+            'paperSeeds' => $all,
+            'paperSeedMeta' => (object)$meta,
+        ];
     }
 
     public static function clearPaperSeeds(PDO $pdo, int $userId, int $libraryId): int

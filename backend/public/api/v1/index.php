@@ -698,6 +698,32 @@ try {
         Http::json(200, ['ok' => true, 'libraries' => LibraryRepo::listForUser($pdo, (int)$user['id'])]);
     }
 
+    if ($route === '/libraries/quota' && $method === 'GET') {
+        $user = Auth::requireUser($pdo, false);
+        Http::json(200, array_merge(['ok' => true], LibraryRepo::getQuotaUsage($pdo, $user)));
+    }
+
+    if ($route === '/libraries/paper-seeds/bundles' && $method === 'GET') {
+        $user = Auth::requireUser($pdo, false);
+        $libId = isset($_GET['libraryId']) ? (int)$_GET['libraryId'] : 0;
+        if ($libId <= 0) {
+            Http::json(400, ['ok' => false, 'error' => 'Valid libraryId is required.']);
+        }
+        $bundles = LibraryRepo::listPaperSeedBundles($pdo, (int)$user['id'], $libId);
+        Http::json(200, ['ok' => true, 'libraryId' => $libId, 'bundles' => $bundles]);
+    }
+
+    if ($route === '/libraries/paper-seeds/bundle-seeds' && $method === 'GET') {
+        $user = Auth::requireUser($pdo, false);
+        $libId = isset($_GET['libraryId']) ? (int)$_GET['libraryId'] : 0;
+        $batchLabel = isset($_GET['batchLabel']) ? (string)$_GET['batchLabel'] : '';
+        if ($libId <= 0) {
+            Http::json(400, ['ok' => false, 'error' => 'Valid libraryId is required.']);
+        }
+        $bundle = LibraryRepo::getPaperSeedBundleSeeds($pdo, (int)$user['id'], $libId, $batchLabel);
+        Http::json(200, array_merge(['ok' => true, 'libraryId' => $libId], $bundle));
+    }
+
     if (preg_match('#^/libraries/(\d+)$#', $route, $m) && $method === 'GET') {
         $user = Auth::requireUser($pdo, false);
         $lib = LibraryRepo::getForUser($pdo, (int)$user['id'], (int)$m[1]);
@@ -762,14 +788,50 @@ try {
             Http::json(400, ['ok' => false, 'error' => 'Valid libraryId is required.']);
         }
         $hasFreeSpace = array_key_exists('hasFreeSpace', $body) ? (bool)$body['hasFreeSpace'] : true;
+        $maxActiveSeeds = null;
+        if (class_exists('\\BingoStudioPro\\ProStoreRepo') && method_exists('\\BingoStudioPro\\ProStoreRepo', 'getEffectivePaperSeedLimit')) {
+            $maxActiveSeeds = (int)\BingoStudioPro\ProStoreRepo::getEffectivePaperSeedLimit($pdo, $user, 0);
+        }
         $res = LibraryRepo::registerPaperSeeds(
             $pdo,
             (int)$user['id'],
             $libId,
             $seeds,
             isset($body['batchLabel']) ? (string)$body['batchLabel'] : null,
-            $hasFreeSpace
+            $hasFreeSpace,
+            $maxActiveSeeds
         );
+        SessionRepo::syncPaperSeedsToActiveSessions($pdo, (int)$user['id'], $libId, $res['paperSeeds']);
+        Http::json(200, array_merge(['ok' => true], $res));
+    }
+
+    if ($route === '/libraries/paper-seeds/bundle-label' && $method === 'POST') {
+        $user = Auth::requireUser($pdo, true);
+        $body = Http::readJsonBody();
+        $libId = isset($body['libraryId']) ? (int)$body['libraryId'] : 0;
+        $oldLabel = isset($body['oldLabel']) ? (string)$body['oldLabel'] : '';
+        $newLabel = isset($body['newLabel']) ? (string)$body['newLabel'] : '';
+        if ($libId <= 0) {
+            Http::json(400, ['ok' => false, 'error' => 'Valid libraryId is required.']);
+        }
+        $updated = LibraryRepo::renamePaperSeedBundle($pdo, (int)$user['id'], $libId, $oldLabel, $newLabel);
+        Http::json(200, ['ok' => true, 'updated' => $updated]);
+    }
+
+    if ($route === '/libraries/paper-seeds/bundle-expire' && $method === 'POST') {
+        $user = Auth::requireUser($pdo, true);
+        $body = Http::readJsonBody();
+        $libId = isset($body['libraryId']) ? (int)$body['libraryId'] : 0;
+        $batchLabel = isset($body['batchLabel']) ? (string)$body['batchLabel'] : '';
+        $expired = array_key_exists('expired', $body) ? (bool)$body['expired'] : true;
+        if ($libId <= 0) {
+            Http::json(400, ['ok' => false, 'error' => 'Valid libraryId is required.']);
+        }
+        $maxActiveSeeds = null;
+        if (class_exists('\\BingoStudioPro\\ProStoreRepo') && method_exists('\\BingoStudioPro\\ProStoreRepo', 'getEffectivePaperSeedLimit')) {
+            $maxActiveSeeds = (int)\BingoStudioPro\ProStoreRepo::getEffectivePaperSeedLimit($pdo, $user, 0);
+        }
+        $res = LibraryRepo::setPaperSeedBundleExpired($pdo, (int)$user['id'], $libId, $batchLabel, $expired, $maxActiveSeeds);
         SessionRepo::syncPaperSeedsToActiveSessions($pdo, (int)$user['id'], $libId, $res['paperSeeds']);
         Http::json(200, array_merge(['ok' => true], $res));
     }
