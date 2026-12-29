@@ -828,7 +828,7 @@ try {
             Http::json(400, ['ok' => false, 'error' => 'Valid libraryId is required.']);
         }
         $maxActiveSeeds = null;
-        if (!$expired && class_exists('\\BingoStudioPro\\ProStoreRepo') && method_exists('\\BingoStudioPro\\ProStoreRepo', 'getEffectivePaperSeedLimit')) {
+        if (class_exists('\\BingoStudioPro\\ProStoreRepo') && method_exists('\\BingoStudioPro\\ProStoreRepo', 'getEffectivePaperSeedLimit')) {
             $maxActiveSeeds = (int)\BingoStudioPro\ProStoreRepo::getEffectivePaperSeedLimit($pdo, $user, 0);
         }
         $res = LibraryRepo::setPaperSeedBundleExpired($pdo, (int)$user['id'], $libId, $batchLabel, $expired, $maxActiveSeeds);

@@ -1652,10 +1652,8 @@
 
       const badge = document.createElement('span');
       badge.className = 'save-pill';
-      badge.style.cssText = b.isExpired
-        ? 'font-size:10.5px; padding:1px 6px; opacity:0.75;'
-        : 'font-size:10.5px; padding:1px 6px;';
-      badge.textContent = b.isExpired ? 'Expired' : 'Active';
+      badge.style.cssText = 'font-size:10.5px; padding:1px 6px;';
+      badge.textContent = 'Active';
 
       info.appendChild(name);
       info.appendChild(count);
@@ -1674,48 +1672,45 @@
       btnRedownload.addEventListener('click', () => handleRedownloadBundlePdf(libId, b, btnRedownload));
       actions.appendChild(btnRedownload);
 
-      if (!b.isExpired) {
-        const btnRename = document.createElement('button');
-        btnRename.type = 'button';
-        btnRename.className = 'btn btn-sm';
-        btnRename.style.cssText = 'font-size:11px; padding:2px 8px;';
-        btnRename.textContent = 'Rename';
-        btnRename.addEventListener('click', async () => {
-          const next = window.prompt('Rename paper seed bundle:', b.batchLabel || '');
-          if (next === null) return;
-          const trimmed = next.trim();
-          if (!trimmed) {
-            toast('Bundle label cannot be empty.', 'err');
-            return;
-          }
-          try {
-            await Api.request('/libraries/paper-seeds/bundle-label', {
-              method: 'POST',
-              body: { libraryId: libId, oldLabel: b.batchLabel || '', newLabel: trimmed }
-            });
-            toast('Renamed bundle to "' + trimmed + '".', 'ok');
-            await refreshPaperSeedBundles(libId);
-          } catch (err) {
-            toast(err.message, 'err');
-          }
-        });
-        actions.appendChild(btnRename);
-      }
+      const btnRename = document.createElement('button');
+      btnRename.type = 'button';
+      btnRename.className = 'btn btn-sm';
+      btnRename.style.cssText = 'font-size:11px; padding:2px 8px;';
+      btnRename.textContent = 'Rename';
+      btnRename.addEventListener('click', async () => {
+        const next = window.prompt('Rename paper seed bundle:', b.batchLabel || '');
+        if (next === null) return;
+        const trimmed = next.trim();
+        if (!trimmed) {
+          toast('Bundle label cannot be empty.', 'err');
+          return;
+        }
+        try {
+          await Api.request('/libraries/paper-seeds/bundle-label', {
+            method: 'POST',
+            body: { libraryId: libId, oldLabel: b.batchLabel || '', newLabel: trimmed }
+          });
+          toast('Renamed bundle to "' + trimmed + '".', 'ok');
+          await refreshPaperSeedBundles(libId);
+        } catch (err) {
+          toast(err.message, 'err');
+        }
+      });
+      actions.appendChild(btnRename);
 
-      const btnToggle = document.createElement('button');
-      btnToggle.type = 'button';
-      btnToggle.className = b.isExpired ? 'btn btn-sm' : 'btn btn-sm btn-danger';
-      btnToggle.style.cssText = 'font-size:11px; padding:2px 8px;';
-      btnToggle.textContent = b.isExpired ? 'Restore' : 'Expire';
-      btnToggle.addEventListener('click', async () => {
-        const expiring = !b.isExpired;
-        if (expiring && !window.confirm('Expire bundle "' + b.displayLabel + '" (' + b.seedCount + ' cards)? Expired cards will free up your active paper seed quota until restored.')) {
+      const btnExpire = document.createElement('button');
+      btnExpire.type = 'button';
+      btnExpire.className = 'btn btn-sm btn-danger';
+      btnExpire.style.cssText = 'font-size:11px; padding:2px 8px;';
+      btnExpire.textContent = 'Expire';
+      btnExpire.addEventListener('click', async () => {
+        if (!window.confirm('Permanently expire and delete all ' + b.seedCount + ' cards in "' + b.displayLabel + '"? This frees up quota immediately and cannot be undone. Printed cards from this bundle will no longer verify.')) {
           return;
         }
         try {
           const resp = await Api.request('/libraries/paper-seeds/bundle-expire', {
             method: 'POST',
-            body: { libraryId: libId, batchLabel: b.batchLabel || '', expired: expiring }
+            body: { libraryId: libId, batchLabel: b.batchLabel || '', expired: true }
           });
           const activeLib = getActiveLib();
           if (activeLib && activeLib.id === libId) {
@@ -1726,12 +1721,12 @@
           updatePaperSeedIndicators();
           refreshQuotaUsage();
           await refreshPaperSeedBundles(libId);
-          toast(expiring ? 'Expired bundle "' + b.displayLabel + '".' : 'Restored bundle "' + b.displayLabel + '".', 'ok');
+          toast('Permanently expired bundle "' + b.displayLabel + '" (' + (resp.deletedCount ?? b.seedCount) + ' cards deleted).', 'ok');
         } catch (err) {
           toast(err.message, 'err');
         }
       });
-      actions.appendChild(btnToggle);
+      actions.appendChild(btnExpire);
 
       row.appendChild(actions);
       list.appendChild(row);

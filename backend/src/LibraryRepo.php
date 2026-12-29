@@ -651,16 +651,13 @@ final class LibraryRepo
                 COALESCE(NULLIF(TRIM(batch_label), ''), '') AS raw_label,
                 COUNT(*) AS seed_count,
                 MIN(has_free_space) AS has_free_space,
-                MIN(created_at) AS created_at,
-                MAX(expired_at) AS expired_at,
-                (expired_at IS NOT NULL) AS is_expired
+                MIN(created_at) AS created_at
              FROM library_paper_seeds
-             WHERE library_id = :lid AND owner_user_id = :uid
+             WHERE library_id = :lid AND owner_user_id = :uid AND expired_at IS NULL
              GROUP BY
                 COALESCE(NULLIF(TRIM(batch_label), ''), '(Unlabeled Batch)'),
-                COALESCE(NULLIF(TRIM(batch_label), ''), ''),
-                (expired_at IS NOT NULL)
-             ORDER BY is_expired ASC, created_at DESC, display_label ASC"
+                COALESCE(NULLIF(TRIM(batch_label), ''), '')
+             ORDER BY created_at DESC, display_label ASC"
         );
         $stmt->execute([':lid' => $libraryId, ':uid' => $userId]);
 
@@ -672,8 +669,8 @@ final class LibraryRepo
                 'seedCount' => (int)$r['seed_count'],
                 'hasFreeSpace' => !empty($r['has_free_space']),
                 'createdAt' => $r['created_at'],
-                'expiredAt' => $r['expired_at'],
-                'isExpired' => !empty($r['is_expired']),
+                'expiredAt' => null,
+                'isExpired' => false,
             ];
         }
         return $out;
@@ -798,10 +795,10 @@ final class LibraryRepo
     }
 
     /**
-     * Expires or restores a paper seed bundle for a user-owned library.
-     * Enforces $maxActiveSeeds quota when restoring.
+     * Permanently deletes all rows for a single paper seed bundle owned by $userId.
+     * Soft-expire / restore is intentionally unsupported.
      *
-     * @return array{updated: int, expired: bool, activePaperSeeds: int, paperSeedsMax: ?int, paperSeeds: array<int, int>, paperSeedMeta: object}
+     * @return array{deletedCount: int, updated: int, expired: bool, activePaperSeeds: int, paperSeedsMax: ?int, paperSeeds: array<int, int>, paperSeedMeta: object}
      */
     public static function setPaperSeedBundleExpired(
         PDO $pdo,
@@ -811,6 +808,13 @@ final class LibraryRepo
         bool $expired,
         ?int $maxActiveSeeds = null
     ): array {
+        if (!$expired) {
+            Http::json(400, [
+                'ok' => false,
+                'error' => 'Expired bundles are permanently deleted and cannot be restored.',
+            ]);
+        }
+
         $chk = $pdo->prepare('SELECT id FROM libraries WHERE id = :id AND owner_user_id = :uid LIMIT 1');
         $chk->execute([':id' => $libraryId, ':uid' => $userId]);
         if ($chk->fetch() === false) {
@@ -820,74 +824,22 @@ final class LibraryRepo
         $trim = trim($batchLabel);
         $isUnlabeled = ($trim === '' || $trim === '(Unlabeled Batch)');
 
-        if (!$expired && $maxActiveSeeds !== null) {
-            $cntStmt = $pdo->prepare('SELECT COUNT(*) FROM library_paper_seeds WHERE owner_user_id = :uid AND expired_at IS NULL');
-            $cntStmt->execute([':uid' => $userId]);
-            $currentActive = (int)$cntStmt->fetchColumn();
-
-            if ($isUnlabeled) {
-                $rStmt = $pdo->prepare(
-                    "SELECT COUNT(*) FROM library_paper_seeds
-                     WHERE library_id = :lid AND owner_user_id = :uid AND expired_at IS NOT NULL
-                       AND (batch_label IS NULL OR TRIM(batch_label) = '')"
-                );
-                $rStmt->execute([':lid' => $libraryId, ':uid' => $userId]);
-            } else {
-                $rStmt = $pdo->prepare(
-                    "SELECT COUNT(*) FROM library_paper_seeds
-                     WHERE library_id = :lid AND owner_user_id = :uid AND expired_at IS NOT NULL
-                       AND TRIM(batch_label) = :lbl"
-                );
-                $rStmt->execute([':lid' => $libraryId, ':uid' => $userId, ':lbl' => $trim]);
-            }
-            $toRestore = (int)$rStmt->fetchColumn();
-
-            if ($currentActive + $toRestore > $maxActiveSeeds) {
-                Http::json(403, [
-                    'ok' => false,
-                    'error' => "Active paper seed limit reached ($currentActive / $maxActiveSeeds). Expire another bundle before restoring this one.",
-                ]);
-            }
-        }
-
-        if ($expired) {
-            if ($isUnlabeled) {
-                $upd = $pdo->prepare(
-                    "UPDATE library_paper_seeds
-                     SET expired_at = UTC_TIMESTAMP()
-                     WHERE library_id = :lid AND owner_user_id = :uid AND expired_at IS NULL
-                       AND (batch_label IS NULL OR TRIM(batch_label) = '')"
-                );
-                $upd->execute([':lid' => $libraryId, ':uid' => $userId]);
-            } else {
-                $upd = $pdo->prepare(
-                    "UPDATE library_paper_seeds
-                     SET expired_at = UTC_TIMESTAMP()
-                     WHERE library_id = :lid AND owner_user_id = :uid AND expired_at IS NULL
-                       AND TRIM(batch_label) = :lbl"
-                );
-                $upd->execute([':lid' => $libraryId, ':uid' => $userId, ':lbl' => $trim]);
-            }
+        if ($isUnlabeled) {
+            $del = $pdo->prepare(
+                "DELETE FROM library_paper_seeds
+                 WHERE library_id = :lid AND owner_user_id = :uid
+                   AND (batch_label IS NULL OR TRIM(batch_label) = '')"
+            );
+            $del->execute([':lid' => $libraryId, ':uid' => $userId]);
         } else {
-            if ($isUnlabeled) {
-                $upd = $pdo->prepare(
-                    "UPDATE library_paper_seeds
-                     SET expired_at = NULL
-                     WHERE library_id = :lid AND owner_user_id = :uid AND expired_at IS NOT NULL
-                       AND (batch_label IS NULL OR TRIM(batch_label) = '')"
-                );
-                $upd->execute([':lid' => $libraryId, ':uid' => $userId]);
-            } else {
-                $upd = $pdo->prepare(
-                    "UPDATE library_paper_seeds
-                     SET expired_at = NULL
-                     WHERE library_id = :lid AND owner_user_id = :uid AND expired_at IS NOT NULL
-                       AND TRIM(batch_label) = :lbl"
-                );
-                $upd->execute([':lid' => $libraryId, ':uid' => $userId, ':lbl' => $trim]);
-            }
+            $del = $pdo->prepare(
+                "DELETE FROM library_paper_seeds
+                 WHERE library_id = :lid AND owner_user_id = :uid
+                   AND TRIM(batch_label) = :lbl"
+            );
+            $del->execute([':lid' => $libraryId, ':uid' => $userId, ':lbl' => $trim]);
         }
-        $updated = $upd->rowCount();
+        $deletedCount = $del->rowCount();
 
         $sel = $pdo->prepare('SELECT seed, has_free_space FROM library_paper_seeds WHERE library_id = :lid AND expired_at IS NULL ORDER BY id ASC');
         $sel->execute([':lid' => $libraryId]);
@@ -904,8 +856,9 @@ final class LibraryRepo
         $activePaperSeeds = (int)$activeCntStmt->fetchColumn();
 
         return [
-            'updated' => $updated,
-            'expired' => $expired,
+            'deletedCount' => $deletedCount,
+            'updated' => $deletedCount,
+            'expired' => true,
             'activePaperSeeds' => $activePaperSeeds,
             'paperSeedsMax' => $maxActiveSeeds,
             'paperSeeds' => $all,
