@@ -654,6 +654,8 @@ fun LiveCallerScreen(
                                 fontWeight = FontWeight.Black
                             )
                         }
+                    } else if (ui.roundSummaryMode) {
+                        // Round ended — hide Play-Along Rejoin and End Round buttons completely
                     } else if (ui.timedDrawsEnabled || ui.playAlongEnabled) {
                         if (drawnItems.isEmpty()) {
                             Button(

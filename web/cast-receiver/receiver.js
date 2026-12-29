@@ -68,6 +68,8 @@
     sessionOutroOverlay: document.getElementById('sessionOutroOverlay'),
     sessionOutroQrBox: document.getElementById('sessionOutroQrBox'),
     pauseOverlay: document.getElementById('pauseOverlay'),
+    preloadOverlay: document.getElementById('preloadOverlay'),
+    preloadOverlaySub: document.getElementById('preloadOverlaySub'),
     autoDrawTimerWrap: document.getElementById('autoDrawTimerWrap'),
     autoDrawTimerFill: document.getElementById('autoDrawTimerFill'),
     allDrawnOverlay: document.getElementById('allDrawnOverlay')
@@ -116,7 +118,6 @@
     }
   };
 
-  let lastRenderedDrawKey = null;
   let lastSeenCallKey = null;
 
   function safeCssImageUrl(rawUrl) {
@@ -352,49 +353,152 @@
     }, 250);
   }
 
+  let pendingImgSwapId = 0;
+  let waitingForImageLoad = false;
+  let deferredTimer = null;
+  let deferredTimerSavedAt = 0;
+  let lastTimerRunKey = '';
+  let timerTransitionRunning = false;
+  let queuedNextDrawSync = null;
+  let timerEndFallbackId = null;
+
+  function clearTimerEndFallback() {
+    if (timerEndFallbackId) {
+      clearTimeout(timerEndFallbackId);
+      timerEndFallbackId = null;
+    }
+  }
+
+  function onTimerReachedZero() {
+    if (!timerTransitionRunning) return;
+    timerTransitionRunning = false;
+    clearTimerEndFallback();
+    if (queuedNextDrawSync) {
+      const next = queuedNextDrawSync;
+      queuedNextDrawSync = null;
+      if (next.kind === 'DRAW_UPDATE') {
+        applyDrawUpdatePayload(next.payload);
+      } else {
+        applyStateSyncPayload(next.payload);
+      }
+    }
+  }
+
+  if (dom.autoDrawTimerFill) {
+    dom.autoDrawTimerFill.addEventListener('transitionend', function (e) {
+      if (e.propertyName === 'transform') {
+        onTimerReachedZero();
+      }
+    });
+  }
+
+  function currentTimerDrawKey() {
+    const n = state.drawnKeys.length;
+    return n > 0 ? (String(state.drawnKeys[n - 1]) + ':' + n) : '';
+  }
+
   function applyAutoDrawTimer(timer) {
     if (!dom.autoDrawTimerWrap || !dom.autoDrawTimerFill) return;
     stopAutoDrawRaf();
+    const fill = dom.autoDrawTimerFill;
     if (!timer || !timer.active || !(Number(timer.durationSec) > 0)) {
       autoDrawTimerMeta = { active: false, paused: false, durationMs: 0, remainingMs: 0, startPerfMs: 0, nextAtMs: 0 };
+      lastTimerRunKey = '';
+      deferredTimer = null;
+      timerTransitionRunning = false;
+      clearTimerEndFallback();
       dom.autoDrawTimerWrap.style.display = 'none';
-      dom.autoDrawTimerFill.classList.remove('is-paused');
-      dom.autoDrawTimerFill.style.width = '0%';
+      fill.classList.remove('is-paused');
+      fill.style.transition = 'none';
+      fill.style.transform = 'translate3d(-100%, 0, 0)';
       return;
     }
+
     const durationMs = Number(timer.durationSec) * 1000;
     const remainingMs = Math.max(0, (Number(timer.remainingSec) || 0) * 1000);
     const startFrac = Math.max(0, Math.min(1, remainingMs / durationMs));
-    const startedAt = performance.now();
-    autoDrawTimerMeta = {
-      active: true,
-      paused: Boolean(timer.paused),
-      durationMs: durationMs,
-      remainingMs: remainingMs,
-      startPerfMs: startedAt,
-      nextAtMs: Number(timer.nextAtMs) || 0
-    };
-    dom.autoDrawTimerWrap.style.display = 'block';
-    dom.autoDrawTimerFill.style.width = (startFrac * 100).toFixed(3) + '%';
+    const startPct = ((startFrac - 1) * 100).toFixed(3) + '%';
+    const paused = Boolean(timer.paused);
 
-    if (timer.paused || remainingMs <= 0) {
-      dom.autoDrawTimerFill.classList.add('is-paused');
+    if (paused) {
+      lastTimerRunKey = '';
+      deferredTimer = null;
+      timerTransitionRunning = false;
+      clearTimerEndFallback();
+      autoDrawTimerMeta = {
+        active: true,
+        paused: true,
+        durationMs: durationMs,
+        remainingMs: remainingMs,
+        startPerfMs: performance.now(),
+        nextAtMs: Number(timer.nextAtMs) || 0
+      };
+      dom.autoDrawTimerWrap.style.display = 'block';
+      fill.classList.add('is-paused');
+      fill.style.transition = 'none';
+      fill.style.transform = 'translate3d(' + startPct + ', 0, 0)';
       return;
     }
 
-    dom.autoDrawTimerFill.classList.remove('is-paused');
-    function tick(now) {
-      const elapsed = now - startedAt;
-      const leftMs = Math.max(0, remainingMs - elapsed);
-      const frac = Math.max(0, Math.min(1, leftMs / durationMs));
-      dom.autoDrawTimerFill.style.width = (frac * 100).toFixed(3) + '%';
-      if (leftMs > 0) {
-        autoDrawRafId = requestAnimationFrame(tick);
-      } else {
-        autoDrawRafId = null;
-      }
+    // If a periodic STATE_SYNC / poll arrives for the SAME draw while the GPU transition
+    // is already gliding smoothly to 0, do NOT interrupt or restart the bar!
+    const runKey = currentTimerDrawKey() + '|' + durationMs;
+    if (runKey === lastTimerRunKey && autoDrawTimerMeta.active && !autoDrawTimerMeta.paused) {
+      return;
     }
-    autoDrawRafId = requestAnimationFrame(tick);
+
+    // If a new draw's image is still downloading/decoding, hold the new timer at 0
+    // until commitSwap() actually paints the image on screen!
+    if (waitingForImageLoad) {
+      deferredTimer = timer;
+      deferredTimerSavedAt = performance.now();
+      fill.classList.remove('is-paused');
+      fill.style.transition = 'none';
+      fill.style.transform = 'translate3d(-100%, 0, 0)';
+      return;
+    }
+
+    const startedAt = (timer._receivedAt > 0) ? timer._receivedAt : performance.now();
+    lastTimerRunKey = runKey;
+    const elapsedWaitMs = Math.max(0, performance.now() - startedAt);
+    const effectiveRemainingMs = Math.max(0, remainingMs - elapsedWaitMs);
+    autoDrawTimerMeta = {
+      active: true,
+      paused: false,
+      durationMs: durationMs,
+      remainingMs: effectiveRemainingMs,
+      startPerfMs: performance.now(),
+      nextAtMs: Number(timer.nextAtMs) || 0
+    };
+    dom.autoDrawTimerWrap.style.display = 'block';
+    fill.classList.remove('is-paused');
+    fill.style.transition = 'none';
+    fill.style.transform = 'translate3d(' + startPct + ', 0, 0)';
+
+    if (effectiveRemainingMs <= 0) {
+      fill.style.transform = 'translate3d(-100%, 0, 0)';
+      return;
+    }
+
+    timerTransitionRunning = true;
+    clearTimerEndFallback();
+    autoDrawRafId = requestAnimationFrame(function () {
+      autoDrawRafId = requestAnimationFrame(function () {
+        autoDrawRafId = null;
+        if (lastTimerRunKey !== runKey || !autoDrawTimerMeta.active || autoDrawTimerMeta.paused) return;
+        const actualStart = performance.now();
+        const totalDelayMs = Math.max(0, actualStart - startedAt);
+        // Subtract BOTH image-decode wait AND Chromecast rAF paint delay + 350ms delivery margin
+        // so the CSS transition always finishes at 0.0% BEFORE the next draw arrives.
+        const animMs = Math.max(200, remainingMs - totalDelayMs - 350);
+        autoDrawTimerMeta.startPerfMs = actualStart;
+        autoDrawTimerMeta.remainingMs = animMs;
+        clearTimerEndFallback();
+        timerEndFallbackId = setTimeout(onTimerReachedZero, Math.round(animMs) + 300);
+        fill.style.transition = 'transform ' + Math.round(animMs) + 'ms linear';
+        fill.style.transform = 'translate3d(-100%, 0, 0)';
+      });
+    });
   }
 
   function applyTheme(theme) {
@@ -533,9 +637,61 @@
     renderLobbyPlayers();
   }
 
+  // ==================== IMAGE PRELOADER & INCREMENTAL BOARD CACHE ====================
+  const preloadedImgCache = new Map();
+  let boardCacheSig = '';
+  const boardCellMap = new Map();
+  let lastRenderedImgUrl = '';
+  let lastRecentSig = '';
+
+  function preloadReceiverImages(items) {
+    if (!Array.isArray(items) || items.length === 0) return;
+    // Cap preload at 120 images to protect Chromecast RAM
+    const limit = Math.min(items.length, 120);
+    for (let i = 0; i < limit; i++) {
+      const it = items[i];
+      if (!it) continue;
+      const raw = it.imageUrl || it.imageDataUrl || '';
+      if (!raw) continue;
+      const url = resolveImageUrl(raw);
+      if (!url || preloadedImgCache.has(url)) continue;
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = url;
+      if (typeof img.decode === 'function') {
+        img.decode().catch(function () {});
+      }
+      preloadedImgCache.set(url, img);
+    }
+  }
+
   function renderBoard(items, calledSet, currentKey, colNames) {
     if (!Array.isArray(items) || items.length === 0) {
+      boardCacheSig = '';
+      boardCellMap.clear();
       dom.boardColumns.innerHTML = '<div class="board-empty">Waiting for bingo library…</div>';
+      return;
+    }
+
+    const sigParts = [colNames.join('|'), String(items.length)];
+    for (let i = 0; i < items.length; i++) {
+      sigParts.push(itemKey(items[i]) + ':' + (Number(items[i].column) || 1));
+    }
+    const nextSig = sigParts.join(';');
+
+    if (nextSig === boardCacheSig && boardCellMap.size > 0) {
+      boardCellMap.forEach(function (entry, k) {
+        const shouldCall = calledSet.has(k);
+        const shouldLatest = Boolean(currentKey && k === currentKey);
+        if (shouldCall !== entry.called) {
+          entry.el.classList.toggle('called', shouldCall);
+          entry.called = shouldCall;
+        }
+        if (shouldLatest !== entry.latest) {
+          entry.el.classList.toggle('latest', shouldLatest);
+          entry.latest = shouldLatest;
+        }
+      });
       return;
     }
 
@@ -555,6 +711,7 @@
       if (cols[c].length > maxRows) maxRows = cols[c].length;
     }
 
+    boardCellMap.clear();
     const frag = document.createDocumentFragment();
     for (let c = 0; c < 5; c++) {
       const colNum = c + 1;
@@ -576,12 +733,13 @@
           const it = cols[c][r];
           const k = itemKey(it);
           const isCalled = calledSet.has(k);
-          const isLatest = currentKey && k === currentKey;
+          const isLatest = Boolean(currentKey && k === currentKey);
           cell.className = 'board-cell col-' + colNum + (isCalled ? ' called' : '') + (isLatest ? ' latest' : '');
           const span = document.createElement('span');
           span.className = 'board-cell-text';
           span.textContent = it.label;
           cell.appendChild(span);
+          boardCellMap.set(k, { el: cell, called: isCalled, latest: isLatest });
         } else {
           cell.className = 'board-cell filler';
         }
@@ -592,6 +750,7 @@
       frag.appendChild(colWrap);
     }
 
+    boardCacheSig = nextSig;
     dom.boardColumns.innerHTML = '';
     dom.boardColumns.appendChild(frag);
     fitBoardText();
@@ -603,6 +762,10 @@
       ? drawnItems.slice(0, -1)
       : drawnItems;
     const recent = pool.slice(-5).reverse();
+    const recentSig = (includeCurrent !== false ? '1' : '0') + '|' + recent.map((it) => itemKey(it)).join(';');
+    if (recentSig === lastRecentSig) return;
+    lastRecentSig = recentSig;
+
     const frag = document.createDocumentFragment();
 
     for (let i = 0; i < 5; i++) {
@@ -636,7 +799,7 @@
   function renderPauseOverlay() {
     if (!dom.pauseOverlay) return;
     const ps = state.pauseState;
-    const visible = Boolean(ps && ps.paused && ps.showOverlay && !state.inStandby);
+    const visible = Boolean(ps && ps.paused && ps.showOverlay && !state.inStandby && !state.roundSummary);
     if (!visible) {
       dom.pauseOverlay.style.display = 'none';
       dom.pauseOverlay.style.visibility = 'hidden';
@@ -865,8 +1028,8 @@
     let hideCurrentLabel = false;
     let isWaitingForLabelReveal = false;
     if (!current) {
-      lastRenderedDrawKey = null;
       lastSeenCallKey = null;
+      lastRenderedImgUrl = '';
       currentCallShownAtMs = 0;
       stopLabelRevealTimer();
       stopFinalDrawExpiryTimer();
@@ -889,12 +1052,6 @@
       if (drawKey !== lastSeenCallKey) {
         lastSeenCallKey = drawKey;
         currentCallShownAtMs = Date.now();
-      }
-      if (drawKey !== lastRenderedDrawKey) {
-        lastRenderedDrawKey = drawKey;
-        dom.stageBox.classList.remove('animate-draw');
-        void dom.stageBox.offsetWidth;
-        dom.stageBox.classList.add('animate-draw');
       }
 
       const colNum = Math.max(1, Math.min(5, Number(current.column) || 1));
@@ -930,16 +1087,81 @@
         dom.stageLabel.style.color = '';
         dom.stageLabel.style.textShadow = '';
         dom.stageBackdrop.style.display = 'block';
-        const safeBg = safeCssImageUrl(imgUrl);
-        dom.stageBackdrop.style.backgroundImage = safeBg ? ('url("' + safeBg + '")') : 'none';
         dom.stageImageWrap.style.display = 'flex';
-        dom.stageImage.onerror = applyGradientStage;
-        dom.stageImage.src = imgUrl;
         dom.stageImage.alt = current.label || '';
-        dom.stageImage.classList.toggle('fit-contain', cfg.imageFit === 'contain');
+        dom.stageImage.classList.toggle('fit-contain', (cfg.imageFit || 'contain') !== 'cover');
+        if (imgUrl !== lastRenderedImgUrl) {
+          lastRenderedImgUrl = imgUrl;
+          const swapId = ++pendingImgSwapId;
+          const safeBg = safeCssImageUrl(imgUrl);
+
+          const commitSwap = function () {
+            if (swapId !== pendingImgSwapId) return;
+            waitingForImageLoad = false;
+            dom.stageBackdrop.style.backgroundImage = safeBg ? ('url("' + safeBg + '")') : 'none';
+            dom.stageImage.onerror = applyGradientStage;
+            dom.stageImage.src = imgUrl;
+            dom.stageImage.style.opacity = '1';
+            dom.stageBackdrop.style.opacity = '0.92';
+            dom.stageOverlay.style.opacity = '1';
+            if (deferredTimer) {
+              const t = Object.assign({}, deferredTimer, { _receivedAt: deferredTimerSavedAt });
+              deferredTimer = null;
+              applyAutoDrawTimer(t);
+            }
+          };
+
+          const cached = preloadedImgCache.get(imgUrl);
+          if (cached && cached.complete && cached.naturalWidth > 0) {
+            // Already preloaded & decoded -> commit synchronously with zero blank gap!
+            commitSwap();
+          } else {
+            // Hide the old image AND overlay while decoding so they arrive together
+            dom.stageImage.style.opacity = '0';
+            dom.stageBackdrop.style.opacity = '0';
+            dom.stageOverlay.style.opacity = '0';
+            waitingForImageLoad = true;
+            const loader = new Image();
+            loader.decoding = 'async';
+            loader.onload = function () {
+              preloadedImgCache.set(imgUrl, loader);
+              if (typeof loader.decode === 'function') {
+                loader.decode().then(commitSwap, commitSwap);
+              } else {
+                commitSwap();
+              }
+            };
+            loader.onerror = function () {
+              if (swapId !== pendingImgSwapId) return;
+              waitingForImageLoad = false;
+              dom.stageOverlay.style.opacity = '1';
+              applyGradientStage();
+              if (deferredTimer) {
+                const t = deferredTimer;
+                deferredTimer = null;
+                applyAutoDrawTimer(t);
+              }
+            };
+            loader.src = imgUrl;
+          }
+        } else {
+          waitingForImageLoad = false;
+          dom.stageOverlay.style.opacity = '1';
+        }
       } else {
+        ++pendingImgSwapId;
+        waitingForImageLoad = false;
+        lastRenderedImgUrl = '';
+        dom.stageImage.style.opacity = '1';
+        dom.stageBackdrop.style.opacity = '0.92';
+        dom.stageOverlay.style.opacity = '1';
         dom.stageImage.onerror = null;
         applyGradientStage();
+        if (deferredTimer) {
+          const t = deferredTimer;
+          deferredTimer = null;
+          applyAutoDrawTimer(t);
+        }
       }
 
       dom.stageColumnBadge.className = 'stage-column-badge col-' + colNum;
@@ -1002,6 +1224,134 @@
     } catch (e) {}
   }
 
+  function applyStateSyncPayload(p) {
+    state.inStandby = false;
+    state.sessionEndedOutro = false;
+    renderSessionOutroOverlay(false);
+    state.libraryName = p.libraryName || 'Ultimate Bingo Party';
+    if (typeof p.hasFreeSpace === 'boolean') state.hasFreeSpace = p.hasFreeSpace;
+    if (Array.isArray(p.columnLabels)) state.columnLabels = p.columnLabels;
+    if (Array.isArray(p.columnFullNames)) state.columnFullNames = p.columnFullNames;
+    if (Array.isArray(p.columnColors)) state.columnColors = p.columnColors;
+    if (Array.isArray(p.items)) {
+      state.items = p.items;
+      state.itemByKey = new Map();
+      p.items.forEach((it) => state.itemByKey.set(itemKey(it), it));
+      preloadReceiverImages(p.items);
+    }
+    state.drawnKeys = Array.isArray(p.drawnKeys) ? p.drawnKeys.map(String) : [];
+    state.currentImageUrlOverride = p.currentImageUrl ? String(p.currentImageUrl) : '';
+    state.gameCode = p.gameCode || null;
+    state.joinUrl = p.joinUrl || null;
+    state.joinUrlShort = p.joinUrlShort || null;
+    if (typeof p.showQrLobby === 'boolean') state.showQrLobby = p.showQrLobby;
+    if (typeof p.showColumn === 'boolean') state.showColumn = p.showColumn;
+    if (typeof p.waitToShowColumn === 'boolean') state.waitToShowColumn = p.waitToShowColumn;
+    if (typeof p.showLabel === 'boolean') state.showLabel = p.showLabel;
+    if (typeof p.waitToShowLabel === 'boolean') state.waitToShowLabel = p.waitToShowLabel;
+    if (typeof p.showNumber === 'boolean') state.showNumber = p.showNumber;
+    if (typeof p.includeCurrentInHistory === 'boolean') state.includeCurrentInHistory = p.includeCurrentInHistory;
+    if (Array.isArray(p.players)) state.players = p.players;
+    if (p.roundSummary !== undefined) state.roundSummary = p.roundSummary;
+    if (p.displaySettings && typeof p.displaySettings === 'object') {
+      state.displaySettings = Object.assign({}, state.displaySettings, p.displaySettings);
+      if (typeof p.displaySettings.showColumn === 'boolean') state.showColumn = p.displaySettings.showColumn;
+      if (typeof p.displaySettings.waitToShowColumn === 'boolean') state.waitToShowColumn = p.displaySettings.waitToShowColumn;
+      if (typeof p.displaySettings.showLabel === 'boolean') state.showLabel = p.displaySettings.showLabel;
+      if (typeof p.displaySettings.waitToShowLabel === 'boolean') state.waitToShowLabel = p.displaySettings.waitToShowLabel;
+      if (typeof p.displaySettings.showNumberOnOverlay === 'boolean' && typeof p.showNumber !== 'boolean') state.showNumber = p.displaySettings.showNumberOnOverlay;
+      if (typeof p.displaySettings.includeCurrentInHistory === 'boolean' && typeof p.includeCurrentInHistory !== 'boolean') state.includeCurrentInHistory = p.displaySettings.includeCurrentInHistory;
+    }
+    if (p.overlayState !== undefined) {
+      state.overlayState = p.overlayState;
+    }
+    if (p.pauseState && typeof p.pauseState === 'object') {
+      state.pauseState = {
+        paused: Boolean(p.pauseState.paused),
+        showOverlay: Boolean(p.pauseState.showOverlay)
+      };
+    } else {
+      state.pauseState = { paused: false, showOverlay: false };
+    }
+    if (typeof p.finalDrawCompleted === 'boolean') {
+      state.finalDrawCompleted = p.finalDrawCompleted;
+    } else {
+      state.finalDrawCompleted = false;
+    }
+    if (p.finalDrawCompletedAtMs !== undefined) {
+      state.finalDrawCompletedAtMs = p.finalDrawCompletedAtMs !== null ? Number(p.finalDrawCompletedAtMs) : null;
+    } else {
+      state.finalDrawCompletedAtMs = null;
+    }
+    renderAll();
+    if (p.autoDrawTimer !== undefined) {
+      applyAutoDrawTimer(p.autoDrawTimer);
+    } else if (state.roundSummary || state.drawnKeys.length === 0) {
+      applyAutoDrawTimer(null);
+    }
+  }
+
+  function applyDrawUpdatePayload(p) {
+    clearOverlayTimers();
+    state.inStandby = false;
+    state.sessionEndedOutro = false;
+    state.roundSummary = null;
+    renderSessionOutroOverlay(false);
+    state.pauseState = { paused: false, showOverlay: false };
+    if (typeof p.finalDrawCompleted === 'boolean') {
+      state.finalDrawCompleted = p.finalDrawCompleted;
+    } else {
+      state.finalDrawCompleted = false;
+    }
+    if (p.finalDrawCompletedAtMs !== undefined) {
+      state.finalDrawCompletedAtMs = p.finalDrawCompletedAtMs !== null ? Number(p.finalDrawCompletedAtMs) : null;
+    } else {
+      state.finalDrawCompletedAtMs = null;
+    }
+    if (Array.isArray(p.drawnKeys)) {
+      state.drawnKeys = p.drawnKeys.map(String);
+    }
+    state.currentImageUrlOverride = p.currentImageUrl !== undefined ? String(p.currentImageUrl || '') : '';
+    if (p.gameCode !== undefined) state.gameCode = p.gameCode;
+    if (p.joinUrl !== undefined) state.joinUrl = p.joinUrl;
+    if (p.joinUrlShort !== undefined) state.joinUrlShort = p.joinUrlShort;
+    if (typeof p.showQrLobby === 'boolean') state.showQrLobby = p.showQrLobby;
+    if (typeof p.showColumn === 'boolean') state.showColumn = p.showColumn;
+    if (typeof p.waitToShowColumn === 'boolean') state.waitToShowColumn = p.waitToShowColumn;
+    if (typeof p.showLabel === 'boolean') state.showLabel = p.showLabel;
+    if (typeof p.waitToShowLabel === 'boolean') state.waitToShowLabel = p.waitToShowLabel;
+    if (typeof p.showNumber === 'boolean') state.showNumber = p.showNumber;
+    if (typeof p.includeCurrentInHistory === 'boolean') state.includeCurrentInHistory = p.includeCurrentInHistory;
+    if (Array.isArray(p.players)) state.players = p.players;
+    if (p.clearOverlay !== false) state.overlayState = null;
+    renderAll();
+    if (p.autoDrawTimer !== undefined) {
+      applyAutoDrawTimer(p.autoDrawTimer);
+    }
+  }
+
+  function tryQueueNextDrawUntilTimerZero(kind, p) {
+    const incomingKeys = Array.isArray(p.drawnKeys) ? p.drawnKeys.map(String) : [];
+    const isNextDraw = incomingKeys.length === state.drawnKeys.length + 1 && state.drawnKeys.length > 0;
+    const timerStillFinishing = timerTransitionRunning && !p.roundSummary && !(p.pauseState && p.pauseState.paused) && p.autoDrawTimer && p.autoDrawTimer.active && !p.autoDrawTimer.paused;
+    const leftMs = getAutoDrawRemainingMs();
+    if (isNextDraw && timerStillFinishing && leftMs > 40 && leftMs <= 2500) {
+      queuedNextDrawSync = { kind: kind, payload: p };
+      const nextUrl = p.currentImageUrl ? resolveImageUrl(String(p.currentImageUrl)) : '';
+      if (nextUrl && !preloadedImgCache.has(nextUrl)) {
+        const pre = new Image();
+        pre.decoding = 'async';
+        preloadedImgCache.set(nextUrl, pre);
+        pre.onload = function () {
+          if (typeof pre.decode === 'function') pre.decode().catch(function () {});
+        };
+        pre.src = nextUrl;
+      }
+      return true;
+    }
+    return false;
+  }
+
   function handleMessage(rawData, senderId) {
     let msg = rawData;
     if (typeof rawData === 'string') {
@@ -1052,110 +1402,82 @@
       return;
     }
 
-    if (msg.type === 'STATE_SYNC') {
-      state.inStandby = false;
-      state.sessionEndedOutro = false;
-      renderSessionOutroOverlay(false);
-      state.libraryName = p.libraryName || 'Ultimate Bingo Party';
-      if (typeof p.hasFreeSpace === 'boolean') state.hasFreeSpace = p.hasFreeSpace;
-      if (Array.isArray(p.columnLabels)) state.columnLabels = p.columnLabels;
-      if (Array.isArray(p.columnFullNames)) state.columnFullNames = p.columnFullNames;
-      if (Array.isArray(p.columnColors)) state.columnColors = p.columnColors;
-      if (Array.isArray(p.items)) {
-        state.items = p.items;
-        state.itemByKey = new Map();
-        p.items.forEach((it) => state.itemByKey.set(itemKey(it), it));
+    if (msg.type === 'PRELOAD_IMAGES') {
+      const urls = Array.isArray(p.urls) ? p.urls : [];
+      const toLoad = [];
+      for (let i = 0; i < urls.length && (preloadedImgCache.size + toLoad.length) < 120; i++) {
+        const u = resolveImageUrl(urls[i]);
+        if (!u || preloadedImgCache.has(u) || toLoad.indexOf(u) !== -1) continue;
+        toLoad.push(u);
       }
-      state.drawnKeys = Array.isArray(p.drawnKeys) ? p.drawnKeys.map(String) : [];
-      state.currentImageUrlOverride = p.currentImageUrl ? String(p.currentImageUrl) : '';
-      state.gameCode = p.gameCode || null;
-      state.joinUrl = p.joinUrl || null;
-      state.joinUrlShort = p.joinUrlShort || null;
-      if (typeof p.showQrLobby === 'boolean') state.showQrLobby = p.showQrLobby;
-      if (typeof p.showColumn === 'boolean') state.showColumn = p.showColumn;
-      if (typeof p.waitToShowColumn === 'boolean') state.waitToShowColumn = p.waitToShowColumn;
-      if (typeof p.showLabel === 'boolean') state.showLabel = p.showLabel;
-      if (typeof p.waitToShowLabel === 'boolean') state.waitToShowLabel = p.waitToShowLabel;
-      if (typeof p.showNumber === 'boolean') state.showNumber = p.showNumber;
-      if (typeof p.includeCurrentInHistory === 'boolean') state.includeCurrentInHistory = p.includeCurrentInHistory;
-      if (Array.isArray(p.players)) state.players = p.players;
-      if (p.roundSummary !== undefined) state.roundSummary = p.roundSummary;
-      if (p.displaySettings && typeof p.displaySettings === 'object') {
-        state.displaySettings = Object.assign({}, state.displaySettings, p.displaySettings);
-        if (typeof p.displaySettings.showColumn === 'boolean') state.showColumn = p.displaySettings.showColumn;
-        if (typeof p.displaySettings.waitToShowColumn === 'boolean') state.waitToShowColumn = p.displaySettings.waitToShowColumn;
-        if (typeof p.displaySettings.showLabel === 'boolean') state.showLabel = p.displaySettings.showLabel;
-        if (typeof p.displaySettings.waitToShowLabel === 'boolean') state.waitToShowLabel = p.displaySettings.waitToShowLabel;
-        if (typeof p.displaySettings.showNumberOnOverlay === 'boolean' && typeof p.showNumber !== 'boolean') state.showNumber = p.displaySettings.showNumberOnOverlay;
-        if (typeof p.displaySettings.includeCurrentInHistory === 'boolean' && typeof p.includeCurrentInHistory !== 'boolean') state.includeCurrentInHistory = p.displaySettings.includeCurrentInHistory;
-      }
-      if (p.overlayState !== undefined) {
-        state.overlayState = p.overlayState;
-      }
-      if (p.pauseState && typeof p.pauseState === 'object') {
-        state.pauseState = {
-          paused: Boolean(p.pauseState.paused),
-          showOverlay: Boolean(p.pauseState.showOverlay)
+      if (toLoad.length === 0) return;
+
+      let preloadPending = toLoad.length;
+      let preloadDone = 0;
+      const showPreload = function () {
+        if (!dom.preloadOverlay || state.inStandby) return;
+        dom.preloadOverlay.style.display = 'flex';
+        dom.preloadOverlay.style.visibility = 'visible';
+        dom.preloadOverlay.hidden = false;
+        if (dom.preloadOverlaySub) {
+          dom.preloadOverlaySub.textContent = 'Loading images… ' + preloadDone + ' / ' + toLoad.length;
+        }
+      };
+      const hidePreload = function () {
+        if (!dom.preloadOverlay) return;
+        dom.preloadOverlay.style.display = 'none';
+        dom.preloadOverlay.style.visibility = 'hidden';
+        dom.preloadOverlay.hidden = true;
+      };
+      showPreload();
+      const safetyTimer = setTimeout(hidePreload, 12000);
+      const markOne = function () {
+        preloadDone++;
+        preloadPending--;
+        if (dom.preloadOverlaySub) {
+          dom.preloadOverlaySub.textContent = 'Loading images… ' + preloadDone + ' / ' + toLoad.length;
+        }
+        if (preloadPending <= 0) {
+          clearTimeout(safetyTimer);
+          hidePreload();
+        }
+      };
+
+      for (let i = 0; i < toLoad.length; i++) {
+        const u = toLoad[i];
+        const img = new Image();
+        img.decoding = 'async';
+        preloadedImgCache.set(u, img);
+        let settled = false;
+        const done = function () {
+          if (settled) return;
+          settled = true;
+          markOne();
         };
-      } else {
-        state.pauseState = { paused: false, showOverlay: false };
+        img.onload = function () {
+          if (typeof img.decode === 'function') {
+            img.decode().then(done, done);
+          } else {
+            done();
+          }
+        };
+        img.onerror = done;
+        img.src = u;
       }
-      if (p.autoDrawTimer !== undefined) {
-        applyAutoDrawTimer(p.autoDrawTimer);
-      } else if (state.roundSummary || state.drawnKeys.length === 0) {
-        applyAutoDrawTimer(null);
-      }
-      if (typeof p.finalDrawCompleted === 'boolean') {
-        state.finalDrawCompleted = p.finalDrawCompleted;
-      } else {
-        state.finalDrawCompleted = false;
-      }
-      if (p.finalDrawCompletedAtMs !== undefined) {
-        state.finalDrawCompletedAtMs = p.finalDrawCompletedAtMs !== null ? Number(p.finalDrawCompletedAtMs) : null;
-      } else {
-        state.finalDrawCompletedAtMs = null;
-      }
-      renderAll();
+      return;
+    }
+
+    if (msg.type === 'STATE_SYNC') {
+      if (tryQueueNextDrawUntilTimerZero('STATE_SYNC', p)) return;
+      queuedNextDrawSync = null;
+      applyStateSyncPayload(p);
       return;
     }
 
     if (msg.type === 'DRAW_UPDATE') {
-      clearOverlayTimers();
-      state.inStandby = false;
-      state.sessionEndedOutro = false;
-      state.roundSummary = null;
-      renderSessionOutroOverlay(false);
-      state.pauseState = { paused: false, showOverlay: false };
-      if (typeof p.finalDrawCompleted === 'boolean') {
-        state.finalDrawCompleted = p.finalDrawCompleted;
-      } else {
-        state.finalDrawCompleted = false;
-      }
-      if (p.finalDrawCompletedAtMs !== undefined) {
-        state.finalDrawCompletedAtMs = p.finalDrawCompletedAtMs !== null ? Number(p.finalDrawCompletedAtMs) : null;
-      } else {
-        state.finalDrawCompletedAtMs = null;
-      }
-      if (Array.isArray(p.drawnKeys)) {
-        state.drawnKeys = p.drawnKeys.map(String);
-      }
-      state.currentImageUrlOverride = p.currentImageUrl !== undefined ? String(p.currentImageUrl || '') : '';
-      if (p.gameCode !== undefined) state.gameCode = p.gameCode;
-      if (p.joinUrl !== undefined) state.joinUrl = p.joinUrl;
-      if (p.joinUrlShort !== undefined) state.joinUrlShort = p.joinUrlShort;
-      if (typeof p.showQrLobby === 'boolean') state.showQrLobby = p.showQrLobby;
-      if (typeof p.showColumn === 'boolean') state.showColumn = p.showColumn;
-      if (typeof p.waitToShowColumn === 'boolean') state.waitToShowColumn = p.waitToShowColumn;
-      if (typeof p.showLabel === 'boolean') state.showLabel = p.showLabel;
-      if (typeof p.waitToShowLabel === 'boolean') state.waitToShowLabel = p.waitToShowLabel;
-      if (typeof p.showNumber === 'boolean') state.showNumber = p.showNumber;
-      if (typeof p.includeCurrentInHistory === 'boolean') state.includeCurrentInHistory = p.includeCurrentInHistory;
-      if (Array.isArray(p.players)) state.players = p.players;
-      if (p.clearOverlay !== false) state.overlayState = null;
-      if (p.autoDrawTimer !== undefined) {
-        applyAutoDrawTimer(p.autoDrawTimer);
-      }
-      renderAll();
+      if (tryQueueNextDrawUntilTimerZero('DRAW_UPDATE', p)) return;
+      queuedNextDrawSync = null;
+      applyDrawUpdatePayload(p);
       return;
     }
 

@@ -177,34 +177,34 @@ fun AuthScreen(
                             onClick = { activeTab = AuthTab.SIGN_IN; localError = null },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(8.dp),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 8.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = if (activeTab == AuthTab.SIGN_IN) BingoColors.Primary else Color.Transparent,
                                 contentColor = if (activeTab == AuthTab.SIGN_IN) Color.White else BingoColors.Muted
                             )
-                        ) { Text("Sign In", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1) }
+                        ) { Text("Sign In", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false) }
 
                         Button(
                             onClick = { activeTab = AuthTab.CREATE_ACCOUNT; localError = null },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(8.dp),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 8.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = if (activeTab == AuthTab.CREATE_ACCOUNT) BingoColors.Primary else Color.Transparent,
                                 contentColor = if (activeTab == AuthTab.CREATE_ACCOUNT) Color.White else BingoColors.Muted
                             )
-                        ) { Text("Create Account", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1) }
+                        ) { Text("Sign Up", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false) }
 
                         Button(
                             onClick = { activeTab = AuthTab.GUEST; localError = null },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(8.dp),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 8.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = if (activeTab == AuthTab.GUEST) BingoColors.Primary else Color.Transparent,
                                 contentColor = if (activeTab == AuthTab.GUEST) Color.White else BingoColors.Muted
                             )
-                        ) { Text("Play as Guest", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1) }
+                        ) { Text("Guest", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false) }
                     }
                 }
 
