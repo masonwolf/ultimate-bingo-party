@@ -118,7 +118,6 @@
     }
   };
 
-  let lastRenderedDrawKey = null;
   let lastSeenCallKey = null;
 
   function safeCssImageUrl(rawUrl) {
@@ -1029,7 +1028,6 @@
     let hideCurrentLabel = false;
     let isWaitingForLabelReveal = false;
     if (!current) {
-      lastRenderedDrawKey = null;
       lastSeenCallKey = null;
       lastRenderedImgUrl = '';
       currentCallShownAtMs = 0;
@@ -1054,9 +1052,6 @@
       if (drawKey !== lastSeenCallKey) {
         lastSeenCallKey = drawKey;
         currentCallShownAtMs = Date.now();
-      }
-      if (drawKey !== lastRenderedDrawKey) {
-        lastRenderedDrawKey = drawKey;
       }
 
       const colNum = Math.max(1, Math.min(5, Number(current.column) || 1));
@@ -1099,10 +1094,6 @@
           lastRenderedImgUrl = imgUrl;
           const swapId = ++pendingImgSwapId;
           const safeBg = safeCssImageUrl(imgUrl);
-          // Immediately hide the old image AND overlay while decoding so they arrive together
-          dom.stageImage.style.opacity = '0';
-          dom.stageBackdrop.style.opacity = '0';
-          dom.stageOverlay.style.opacity = '0';
 
           const commitSwap = function () {
             if (swapId !== pendingImgSwapId) return;
@@ -1125,6 +1116,10 @@
             // Already preloaded & decoded -> commit synchronously with zero blank gap!
             commitSwap();
           } else {
+            // Hide the old image AND overlay while decoding so they arrive together
+            dom.stageImage.style.opacity = '0';
+            dom.stageBackdrop.style.opacity = '0';
+            dom.stageOverlay.style.opacity = '0';
             waitingForImageLoad = true;
             const loader = new Image();
             loader.decoding = 'async';
