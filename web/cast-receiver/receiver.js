@@ -68,6 +68,8 @@
     sessionOutroOverlay: document.getElementById('sessionOutroOverlay'),
     sessionOutroQrBox: document.getElementById('sessionOutroQrBox'),
     pauseOverlay: document.getElementById('pauseOverlay'),
+    preloadOverlay: document.getElementById('preloadOverlay'),
+    preloadOverlaySub: document.getElementById('preloadOverlaySub'),
     autoDrawTimerWrap: document.getElementById('autoDrawTimerWrap'),
     autoDrawTimerFill: document.getElementById('autoDrawTimerFill'),
     allDrawnOverlay: document.getElementById('allDrawnOverlay')
@@ -431,23 +433,18 @@
       applyAutoDrawTimerImmediate(timer);
       return;
     }
+    // Always let the previous bar slide smoothly all the way to 0 before starting the next draw's bar!
     const prevLeft = timerTransitionEndAt - performance.now();
     const isFreshReset = (Number(timer.remainingSec) || 0) >= ((Number(timer.durationSec) || 1) * 0.75);
-    // Hold the new draw's timer until BOTH:
-    //   1. the previous bar finishes smoothly to 0 (if < 2.2s left), AND
-    //   2. the new image finishes decoding (imgSwapPending === false)
-    if (imgSwapPending || (isFreshReset && prevLeft > 60 && prevLeft <= 2200)) {
+    if (isFreshReset && prevLeft > 60 && prevLeft <= 2200) {
       pendingTimerAfterSwap = timer;
       clearTimerSafety();
-      // Safety fallback so a slow/hung image host can never freeze the timer bar
-      const waitMs = Math.max(imgSwapPending ? 2500 : 0, (prevLeft > 60 && prevLeft <= 2200) ? Math.ceil(prevLeft) : 0);
       timerSafetyTimeout = setTimeout(function () {
         if (pendingTimerAfterSwap === timer) {
-          imgSwapPending = false;
           pendingTimerAfterSwap = null;
           applyAutoDrawTimerImmediate(timer);
         }
-      }, waitMs);
+      }, Math.ceil(prevLeft));
       return;
     }
     clearTimerSafety();
@@ -1221,16 +1218,65 @@
 
     if (msg.type === 'PRELOAD_IMAGES') {
       const urls = Array.isArray(p.urls) ? p.urls : [];
-      for (let i = 0; i < urls.length && preloadedImgCache.size < 120; i++) {
+      const toLoad = [];
+      for (let i = 0; i < urls.length && (preloadedImgCache.size + toLoad.length) < 120; i++) {
         const u = resolveImageUrl(urls[i]);
-        if (!u || preloadedImgCache.has(u)) continue;
+        if (!u || preloadedImgCache.has(u) || toLoad.indexOf(u) !== -1) continue;
+        toLoad.push(u);
+      }
+      if (toLoad.length === 0) return;
+
+      let preloadPending = toLoad.length;
+      let preloadDone = 0;
+      const showPreload = function () {
+        if (!dom.preloadOverlay || state.inStandby) return;
+        dom.preloadOverlay.style.display = 'flex';
+        dom.preloadOverlay.style.visibility = 'visible';
+        dom.preloadOverlay.hidden = false;
+        if (dom.preloadOverlaySub) {
+          dom.preloadOverlaySub.textContent = 'Loading images… ' + preloadDone + ' / ' + toLoad.length;
+        }
+      };
+      const hidePreload = function () {
+        if (!dom.preloadOverlay) return;
+        dom.preloadOverlay.style.display = 'none';
+        dom.preloadOverlay.style.visibility = 'hidden';
+        dom.preloadOverlay.hidden = true;
+      };
+      showPreload();
+      const safetyTimer = setTimeout(hidePreload, 12000);
+      const markOne = function () {
+        preloadDone++;
+        preloadPending--;
+        if (dom.preloadOverlaySub) {
+          dom.preloadOverlaySub.textContent = 'Loading images… ' + preloadDone + ' / ' + toLoad.length;
+        }
+        if (preloadPending <= 0) {
+          clearTimeout(safetyTimer);
+          hidePreload();
+        }
+      };
+
+      for (let i = 0; i < toLoad.length; i++) {
+        const u = toLoad[i];
         const img = new Image();
         img.decoding = 'async';
-        img.src = u;
-        if (typeof img.decode === 'function') {
-          img.decode().catch(function () {});
-        }
         preloadedImgCache.set(u, img);
+        let settled = false;
+        const done = function () {
+          if (settled) return;
+          settled = true;
+          markOne();
+        };
+        img.onload = function () {
+          if (typeof img.decode === 'function') {
+            img.decode().then(done, done);
+          } else {
+            done();
+          }
+        };
+        img.onerror = done;
+        img.src = u;
       }
       return;
     }
