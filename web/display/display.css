@@ -1573,10 +1573,10 @@ body.theme-light .session-outro-qr-box {
   line-height: 1.4;
 }
 
-@media (max-width: 960px) {
+@media (orientation: portrait) {
   .display-grid {
     grid-template-columns: 1fr;
-    grid-template-rows: 0.9fr 0px 1.3fr;
+    grid-template-rows: 0.9fr 1.3fr;
     gap: 10px;
   }
   .split-divider {

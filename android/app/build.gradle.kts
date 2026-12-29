@@ -35,6 +35,7 @@ android {
             versionNameSuffix = "-stage"
             matchingFallbacks += listOf("debug")
             resValue("string", "app_name", "UBP Stage")
+            buildConfigField("String", "CAST_APP_ID", "\"85CFF561\"")
             buildConfigField("String", "API_BASE_URL", "\"https://stage.ultimatebingo.party/api/v1\"")
             buildConfigField("String", "PLAY_BASE_URL", "\"https://stage.ultimatebingo.party\"")
         }

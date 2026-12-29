@@ -17,7 +17,7 @@ data class UserEntitlements(
 @Serializable
 data class DisplaySettings(
     val theme: String = "dark",
-    val imageFit: String = "cover",
+    val imageFit: String = "contain",
     val boardFontScale: Double = 1.0,
     val showNumberOnOverlay: Boolean = false,
     val includeCurrentInHistory: Boolean = true,

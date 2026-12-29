@@ -29,7 +29,9 @@ final class Config
             $candidates[] = $envPath;
         }
 
-        // 2. Walk up from DOCUMENT_ROOT and __DIR__ to find sibling bingo-secrets/config.php outside public_html
+        // 2. Walk up from DOCUMENT_ROOT and __DIR__ to find sibling config outside public_html
+        $host = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
+        $isStageHost = str_starts_with($host, 'stage.');
         $roots = [];
         if (!empty($_SERVER['DOCUMENT_ROOT'])) {
             $roots[] = (string)$_SERVER['DOCUMENT_ROOT'];
@@ -43,7 +45,11 @@ final class Config
                 if ($parent === '' || $parent === $dir) {
                     break;
                 }
-                $candidates[] = $parent . DIRECTORY_SEPARATOR . 'bingo-secrets' . DIRECTORY_SEPARATOR . 'config.php';
+                if ($isStageHost) {
+                    $candidates[] = $parent . DIRECTORY_SEPARATOR . 'bingo-secrets-stage' . DIRECTORY_SEPARATOR . 'config.php';
+                } else {
+                    $candidates[] = $parent . DIRECTORY_SEPARATOR . 'bingo-secrets' . DIRECTORY_SEPARATOR . 'config.php';
+                }
                 $dir = $parent;
             }
         }

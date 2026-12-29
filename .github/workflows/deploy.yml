@@ -26,7 +26,6 @@ jobs:
           server-dir: ./src/
           exclude: |
             **/.git*
-            **/config.php
 
       - name: Deploy backend public API
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5

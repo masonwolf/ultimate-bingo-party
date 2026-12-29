@@ -103,7 +103,7 @@
     finalDrawCompletedAtMs: null,
     displaySettings: {
       theme: 'dark',
-      imageFit: 'cover',
+      imageFit: 'contain',
       boardFontScale: 1.0,
       showNumberOnOverlay: false,
       includeCurrentInHistory: true,
@@ -961,6 +961,12 @@
         dom.stageLabel.textContent = current.label || '';
         dom.stageLabel.style.display = '';
       }
+
+      const showAnyOverlay =
+        dom.stageColumnBadge.style.display !== 'none' ||
+        dom.stageNumberBadge.style.display !== 'none' ||
+        dom.stageLabel.style.display !== 'none';
+      dom.stageOverlay.style.display = showAnyOverlay ? 'flex' : 'none';
     }
 
     const hideCurrentFromFlashboard = Boolean(current) && !isFinalDrawCompleted && (isWaitingForLabelReveal || !effectiveIncludeCurrent);

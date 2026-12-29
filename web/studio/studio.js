@@ -82,7 +82,7 @@
     lastStudioTab: 'library',
     displayConfig: {
       theme: 'dark',
-      imageFit: 'cover',
+      imageFit: 'contain',
       boardFontScale: 1.0,
       showNumberOnOverlay: false,
       includeCurrentInHistory: true,
@@ -3925,7 +3925,7 @@
   function syncDisplaySettingsUI() {
     const d = state.displayConfig;
     $('dispTheme').value = d.theme || 'dark';
-    $('dispImageFit').value = d.imageFit || 'cover';
+    $('dispImageFit').value = d.imageFit || 'contain';
     const bfs = Math.max(0.5, Math.min(2.0, Number(d.boardFontScale) || 1.0));
     $('dispBoardFontScale').value = String(bfs);
     $('valDispBoardFontScale').textContent = Math.round(bfs * 100) + '%';

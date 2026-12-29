@@ -1091,18 +1091,25 @@ final class SessionRepo
     public static function pruneExpired(PDO $pdo): void
     {
         self::supersedeOlderActiveSessions($pdo);
-        $sel = $pdo->query("SELECT code FROM game_sessions WHERE expires_at <= UTC_TIMESTAMP() OR status = 'ended'");
-        $staleCodes = [];
-        if ($sel !== false) {
+        $staleMap = [];
+        foreach ([
+            "SELECT code FROM game_sessions WHERE status = 'ended'",
+            "SELECT code FROM game_sessions WHERE expires_at <= UTC_TIMESTAMP()",
+        ] as $sql) {
+            $sel = $pdo->query($sql);
+            if ($sel === false) {
+                continue;
+            }
             foreach ($sel->fetchAll() as $r) {
                 $c = self::sanitizeCode((string)($r['code'] ?? ''));
                 if ($c !== null) {
-                    $staleCodes[] = $c;
+                    $staleMap[$c] = true;
                 }
             }
         }
-        $pdo->exec("DELETE FROM game_sessions WHERE expires_at <= UTC_TIMESTAMP() OR status = 'ended'");
-        foreach ($staleCodes as $c) {
+        $pdo->exec("DELETE FROM game_sessions WHERE status = 'ended'");
+        $pdo->exec("DELETE FROM game_sessions WHERE expires_at <= UTC_TIMESTAMP()");
+        foreach (array_keys($staleMap) as $c) {
             self::deleteLiveHeartbeat($c);
             self::markDisplayEnded($c);
         }
@@ -1132,17 +1139,19 @@ final class SessionRepo
      */
     private static function getSeedCounts(PDO $pdo, int $sessionId, int $roundNumber = 1): array
     {
-        $stmt = $pdo->prepare(
-            "SELECT
-                SUM(CASE WHEN source = 'paper' THEN 1 ELSE 0 END) AS paper_cnt,
-                SUM(CASE WHEN source = 'mobile' THEN 1 ELSE 0 END) AS mobile_cnt
-             FROM session_issued_seeds
-             WHERE session_id = :sid AND (source = 'paper' OR round_number = :rnd)"
+        $rnd = max(1, $roundNumber);
+        $paperStmt = $pdo->prepare(
+            "SELECT COUNT(*) FROM session_issued_seeds WHERE session_id = :sid AND source = 'paper'"
         );
-        $stmt->execute([':sid' => $sessionId, ':rnd' => max(1, $roundNumber)]);
-        $r = $stmt->fetch();
-        $paper = (int)($r['paper_cnt'] ?? 0);
-        $mobile = (int)($r['mobile_cnt'] ?? 0);
+        $paperStmt->execute([':sid' => $sessionId]);
+        $paper = (int)$paperStmt->fetchColumn();
+
+        $mobileStmt = $pdo->prepare(
+            "SELECT COUNT(*) FROM session_issued_seeds WHERE session_id = :sid AND round_number = :rnd AND source = 'mobile'"
+        );
+        $mobileStmt->execute([':sid' => $sessionId, ':rnd' => $rnd]);
+        $mobile = (int)$mobileStmt->fetchColumn();
+
         return ['paper' => $paper, 'mobile' => $mobile, 'total' => $paper + $mobile];
     }
 
@@ -2328,8 +2337,12 @@ final class SessionRepo
         }
 
         $roundNumber = max(1, (int)($row['round_number'] ?? 1));
-        $seedStmt = $pdo->prepare("SELECT seed, source, issued_at FROM session_issued_seeds WHERE session_id = :sid AND (source = 'paper' OR round_number = :rnd)");
-        $seedStmt->execute([':sid' => (int)$row['id'], ':rnd' => $roundNumber]);
+        $seedStmt = $pdo->prepare(
+            "SELECT seed, source, issued_at FROM session_issued_seeds WHERE session_id = :sid1 AND source = 'paper'
+             UNION ALL
+             SELECT seed, source, issued_at FROM session_issued_seeds WHERE session_id = :sid2 AND round_number = :rnd AND source <> 'paper'"
+        );
+        $seedStmt->execute([':sid1' => (int)$row['id'], ':sid2' => (int)$row['id'], ':rnd' => $roundNumber]);
         $issuedMap = [];
         $paper = 0;
         $mobile = 0;

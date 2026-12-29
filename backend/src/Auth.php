@@ -572,7 +572,7 @@ final class Auth
     {
         $in = is_array($raw) ? $raw : [];
         $theme = in_array(($in['theme'] ?? 'dark'), ['dark', 'light', 'hall'], true) ? (string)$in['theme'] : 'dark';
-        $imageFit = in_array(($in['imageFit'] ?? 'cover'), ['cover', 'contain'], true) ? (string)$in['imageFit'] : 'cover';
+        $imageFit = in_array(($in['imageFit'] ?? 'contain'), ['cover', 'contain'], true) ? (string)$in['imageFit'] : 'contain';
         $bfs = isset($in['boardFontScale']) ? (float)$in['boardFontScale'] : 1.0;
         $bfs = max(0.5, min(2.0, round($bfs, 2)));
         $speed = isset($in['bingoFlashSpeed']) ? (float)$in['bingoFlashSpeed'] : 0.65;

@@ -33,7 +33,7 @@ final class LibraryRepo
         $inClause = implode(',', $libIds);
 
         $itemsByLib = [];
-        foreach ($pdo->query("SELECT * FROM library_items WHERE library_id IN ($inClause) ORDER BY sort_order ASC, id ASC")->fetchAll() as $row) {
+        foreach ($pdo->query("SELECT * FROM library_items WHERE library_id IN ($inClause) ORDER BY library_id ASC, sort_order ASC, id ASC")->fetchAll() as $row) {
             $lid = (int)$row['library_id'];
             $itemsByLib[$lid][] = [
                 'id' => (int)$row['id'],
@@ -46,7 +46,7 @@ final class LibraryRepo
 
         $seedsByLib = [];
         $seedMetaByLib = [];
-        foreach ($pdo->query("SELECT library_id, seed, has_free_space FROM library_paper_seeds WHERE library_id IN ($inClause) ORDER BY id ASC")->fetchAll() as $row) {
+        foreach ($pdo->query("SELECT library_id, seed, has_free_space FROM library_paper_seeds WHERE library_id IN ($inClause) ORDER BY library_id ASC, id ASC")->fetchAll() as $row) {
             $lid = (int)$row['library_id'];
             $seedInt = (int)$row['seed'];
             $seedsByLib[$lid][] = $seedInt;
@@ -530,10 +530,10 @@ final class LibraryRepo
             $pdo->beginTransaction();
             try {
                 $ins = $pdo->prepare(
-                    'INSERT IGNORE INTO library_paper_seeds (library_id, seed, batch_label, has_free_space) VALUES (:lid, :seed, :batch, :free)'
+                    'INSERT IGNORE INTO library_paper_seeds (library_id, owner_user_id, seed, batch_label, has_free_space) VALUES (:lid, :uid, :seed, :batch, :free)'
                 );
                 foreach (array_keys($cleanSeeds) as $seed) {
-                    $ins->execute([':lid' => $libraryId, ':seed' => $seed, ':batch' => $batch, ':free' => $freeInt]);
+                    $ins->execute([':lid' => $libraryId, ':uid' => $userId, ':seed' => $seed, ':batch' => $batch, ':free' => $freeInt]);
                     $added += $ins->rowCount();
                 }
                 $pdo->commit();
