@@ -80,6 +80,9 @@ html, body {
   border-radius: 999px;
   background: #f8fafc;
   box-shadow: 0 0 12px rgba(248, 250, 252, 0.45);
+  transform-origin: left center;
+  transform: scaleX(0);
+  will-change: transform;
 }
 
 body.theme-hall .auto-draw-timer-fill {
@@ -305,8 +308,7 @@ body.theme-light .tv-code-val { background: #1e3a8a; color: #ffffff; }
   background-position: center;
   filter: blur(16px) brightness(0.42);
   opacity: 0.92;
-  transform: translate3d(0, 0, 0) scale(1.08);
-  will-change: transform;
+  transform: scale(1.08);
 }
 
 .stage-image-wrap {

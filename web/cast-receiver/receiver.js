@@ -352,14 +352,18 @@
     }, 250);
   }
 
+  let pendingImgSwapId = 0;
+
   function applyAutoDrawTimer(timer) {
     if (!dom.autoDrawTimerWrap || !dom.autoDrawTimerFill) return;
     stopAutoDrawRaf();
+    const fill = dom.autoDrawTimerFill;
     if (!timer || !timer.active || !(Number(timer.durationSec) > 0)) {
       autoDrawTimerMeta = { active: false, paused: false, durationMs: 0, remainingMs: 0, startPerfMs: 0, nextAtMs: 0 };
       dom.autoDrawTimerWrap.style.display = 'none';
-      dom.autoDrawTimerFill.classList.remove('is-paused');
-      dom.autoDrawTimerFill.style.width = '0%';
+      fill.classList.remove('is-paused');
+      fill.style.transition = 'none';
+      fill.style.transform = 'scaleX(0)';
       return;
     }
     const durationMs = Number(timer.durationSec) * 1000;
@@ -375,26 +379,19 @@
       nextAtMs: Number(timer.nextAtMs) || 0
     };
     dom.autoDrawTimerWrap.style.display = 'block';
-    dom.autoDrawTimerFill.style.width = (startFrac * 100).toFixed(3) + '%';
+    fill.style.transition = 'none';
+    fill.style.transform = 'scaleX(' + startFrac.toFixed(4) + ')';
 
     if (timer.paused || remainingMs <= 0) {
-      dom.autoDrawTimerFill.classList.add('is-paused');
+      fill.classList.add('is-paused');
       return;
     }
 
-    dom.autoDrawTimerFill.classList.remove('is-paused');
-    function tick(now) {
-      const elapsed = now - startedAt;
-      const leftMs = Math.max(0, remainingMs - elapsed);
-      const frac = Math.max(0, Math.min(1, leftMs / durationMs));
-      dom.autoDrawTimerFill.style.width = (frac * 100).toFixed(3) + '%';
-      if (leftMs > 0) {
-        autoDrawRafId = requestAnimationFrame(tick);
-      } else {
-        autoDrawRafId = null;
-      }
-    }
-    autoDrawRafId = requestAnimationFrame(tick);
+    fill.classList.remove('is-paused');
+    // Force style flush once so the GPU compositor animates scaleX smoothly with zero JS per frame
+    void fill.offsetWidth;
+    fill.style.transition = 'transform ' + Math.round(remainingMs) + 'ms linear';
+    fill.style.transform = 'scaleX(0)';
   }
 
   function applyTheme(theme) {
@@ -952,9 +949,6 @@
       }
       if (drawKey !== lastRenderedDrawKey) {
         lastRenderedDrawKey = drawKey;
-        dom.stageBox.classList.remove('animate-draw');
-        void dom.stageBox.offsetWidth;
-        dom.stageBox.classList.add('animate-draw');
       }
 
       const colNum = Math.max(1, Math.min(5, Number(current.column) || 1));
@@ -991,17 +985,55 @@
         dom.stageLabel.style.textShadow = '';
         dom.stageBackdrop.style.display = 'block';
         dom.stageImageWrap.style.display = 'flex';
-        if (imgUrl !== lastRenderedImgUrl) {
-          lastRenderedImgUrl = imgUrl;
-          const safeBg = safeCssImageUrl(imgUrl);
-          dom.stageBackdrop.style.backgroundImage = safeBg ? ('url("' + safeBg + '")') : 'none';
-          dom.stageImage.onerror = applyGradientStage;
-          dom.stageImage.src = imgUrl;
-        }
         dom.stageImage.alt = current.label || '';
         dom.stageImage.classList.toggle('fit-contain', (cfg.imageFit || 'contain') !== 'cover');
+        if (imgUrl !== lastRenderedImgUrl) {
+          lastRenderedImgUrl = imgUrl;
+          const swapId = ++pendingImgSwapId;
+          const safeBg = safeCssImageUrl(imgUrl);
+          // Immediately hide the old image so it never flashes back during decode
+          dom.stageImage.style.opacity = '0';
+          dom.stageBackdrop.style.opacity = '0';
+
+          const commitSwap = function () {
+            if (swapId !== pendingImgSwapId) return;
+            dom.stageBackdrop.style.backgroundImage = safeBg ? ('url("' + safeBg + '")') : 'none';
+            dom.stageImage.onerror = applyGradientStage;
+            dom.stageImage.src = imgUrl;
+            dom.stageImage.style.opacity = '1';
+            dom.stageBackdrop.style.opacity = '0.92';
+          };
+
+          const cached = preloadedImgCache.get(imgUrl);
+          if (cached && cached.complete && cached.naturalWidth > 0) {
+            if (typeof cached.decode === 'function') {
+              cached.decode().then(commitSwap, commitSwap);
+            } else {
+              commitSwap();
+            }
+          } else {
+            const loader = new Image();
+            loader.decoding = 'async';
+            loader.onload = function () {
+              preloadedImgCache.set(imgUrl, loader);
+              if (typeof loader.decode === 'function') {
+                loader.decode().then(commitSwap, commitSwap);
+              } else {
+                commitSwap();
+              }
+            };
+            loader.onerror = function () {
+              if (swapId !== pendingImgSwapId) return;
+              applyGradientStage();
+            };
+            loader.src = imgUrl;
+          }
+        }
       } else {
+        ++pendingImgSwapId;
         lastRenderedImgUrl = '';
+        dom.stageImage.style.opacity = '1';
+        dom.stageBackdrop.style.opacity = '0.92';
         dom.stageImage.onerror = null;
         applyGradientStage();
       }
