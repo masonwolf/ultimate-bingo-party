@@ -169,6 +169,23 @@ class BingoCastManager(
         }
     }
 
+    private var lastPreloadedLibKey: String = ""
+
+    private fun sendPreloadImagesIfNeeded(library: BingoLibrary) {
+        val libKey = "${library.id}:${library.items.size}"
+        if (libKey == lastPreloadedLibKey) return
+        lastPreloadedLibKey = libKey
+        val urls = library.items
+            .mapNotNull { it.imageRef?.takeIf(String::isNotBlank)?.let(::resolveAssetUrl) }
+            .distinct()
+            .take(120)
+        urls.chunked(40).forEach { chunk ->
+            sendEnvelope("PRELOAD_IMAGES", buildJsonObject {
+                put("urls", buildJsonArray { chunk.forEach { add(JsonPrimitive(it)) } })
+            })
+        }
+    }
+
     fun sendStateSync(
         library: BingoLibrary,
         drawnKeys: List<String>,
@@ -284,6 +301,7 @@ class BingoCastManager(
             }
         }
         sendEnvelope("STATE_SYNC", payload)
+        sendPreloadImagesIfNeeded(library)
     }
 
     fun sendDrawUpdate(

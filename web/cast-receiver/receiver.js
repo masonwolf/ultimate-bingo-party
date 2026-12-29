@@ -991,9 +991,10 @@
           lastRenderedImgUrl = imgUrl;
           const swapId = ++pendingImgSwapId;
           const safeBg = safeCssImageUrl(imgUrl);
-          // Immediately hide the old image so it never flashes back during decode
+          // Immediately hide the old image AND overlay while decoding so they arrive together
           dom.stageImage.style.opacity = '0';
           dom.stageBackdrop.style.opacity = '0';
+          dom.stageOverlay.style.opacity = '0';
 
           const commitSwap = function () {
             if (swapId !== pendingImgSwapId) return;
@@ -1002,15 +1003,13 @@
             dom.stageImage.src = imgUrl;
             dom.stageImage.style.opacity = '1';
             dom.stageBackdrop.style.opacity = '0.92';
+            dom.stageOverlay.style.opacity = '1';
           };
 
           const cached = preloadedImgCache.get(imgUrl);
           if (cached && cached.complete && cached.naturalWidth > 0) {
-            if (typeof cached.decode === 'function') {
-              cached.decode().then(commitSwap, commitSwap);
-            } else {
-              commitSwap();
-            }
+            // Already preloaded & decoded -> commit synchronously with zero blank gap!
+            commitSwap();
           } else {
             const loader = new Image();
             loader.decoding = 'async';
@@ -1024,16 +1023,20 @@
             };
             loader.onerror = function () {
               if (swapId !== pendingImgSwapId) return;
+              dom.stageOverlay.style.opacity = '1';
               applyGradientStage();
             };
             loader.src = imgUrl;
           }
+        } else {
+          dom.stageOverlay.style.opacity = '1';
         }
       } else {
         ++pendingImgSwapId;
         lastRenderedImgUrl = '';
         dom.stageImage.style.opacity = '1';
         dom.stageBackdrop.style.opacity = '0.92';
+        dom.stageOverlay.style.opacity = '1';
         dom.stageImage.onerror = null;
         applyGradientStage();
       }
@@ -1145,6 +1148,22 @@
 
     if (msg.type === 'AUTO_DRAW_TIMER') {
       applyAutoDrawTimer(p);
+      return;
+    }
+
+    if (msg.type === 'PRELOAD_IMAGES') {
+      const urls = Array.isArray(p.urls) ? p.urls : [];
+      for (let i = 0; i < urls.length && preloadedImgCache.size < 120; i++) {
+        const u = resolveImageUrl(urls[i]);
+        if (!u || preloadedImgCache.has(u)) continue;
+        const img = new Image();
+        img.decoding = 'async';
+        img.src = u;
+        if (typeof img.decode === 'function') {
+          img.decode().catch(function () {});
+        }
+        preloadedImgCache.set(u, img);
+      }
       return;
     }
 

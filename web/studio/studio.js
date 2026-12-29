@@ -797,6 +797,30 @@
     }
   }
 
+  let lastPreloadedCastLibKey = '';
+
+  function sendCastPreloadImages(lib, force) {
+    if (!Cast || !Cast.isConnected() || !lib || !Array.isArray(lib.items)) return;
+    const libKey = String(lib.id || '') + ':' + lib.items.length;
+    if (!force && libKey === lastPreloadedCastLibKey) return;
+    lastPreloadedCastLibKey = libKey;
+
+    const seen = new Set();
+    const urls = [];
+    for (let i = 0; i < lib.items.length; i++) {
+      const raw = lib.items[i] && lib.items[i].imageRef;
+      if (!raw) continue;
+      const u = resolveAssetUrl(raw);
+      if (!u || seen.has(u)) continue;
+      seen.add(u);
+      urls.push(u);
+    }
+    // Chunk into batches of 40 URLs so every message stays far below Cast's 64 KB limit
+    for (let i = 0; i < urls.length; i += 40) {
+      Cast.sendMessage('PRELOAD_IMAGES', { urls: urls.slice(i, i + 40) });
+    }
+  }
+
   function configureCastSender() {
     if (!Cast) return;
     const appId = getEffectiveCastAppId();
@@ -804,6 +828,7 @@
       onStateChange: updateCastButtonUi,
       onReadyForSync: () => {
         Cast.sendMessage('STATE_SYNC', buildCastStateSyncPayload());
+        sendCastPreloadImages(getActiveLib(), true);
       },
       onError: (msg) => toast(msg, 'err')
     });
@@ -1308,6 +1333,7 @@
     sync.send('STATE_UPDATE', buildDisplayPayload());
     if (Cast && Cast.isConnected()) {
       Cast.sendMessage('STATE_SYNC', buildCastStateSyncPayload());
+      sendCastPreloadImages(getActiveLib(), false);
     }
   }
 
