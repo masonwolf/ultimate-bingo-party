@@ -841,7 +841,8 @@
         if (w && w.linesText) {
           const right = document.createElement('span');
           right.className = 'round-summary-meta';
-          right.textContent = String(w.linesText);
+          const rawLt = String(w.linesText).trim();
+          right.textContent = rawLt.indexOf(',') !== -1 ? 'Multiple' : rawLt;
           li.appendChild(right);
         }
         frag.appendChild(li);
@@ -950,14 +951,21 @@
       dom.resultOverlay.style.setProperty('--flash-speed', speedSec + 's');
       dom.resultOverlay.style.setProperty('--overlay-color', cfg.bingoColor || '#fbbf24');
       dom.resultOverlayTitle.textContent = (cfg.bingoMessage || 'BINGO').trim() || 'BINGO';
+      const formatLineLabel = (raw) => {
+        const s = String(raw || '').trim();
+        if (!s) return '';
+        return s.indexOf(',') !== -1 ? 'Multiple' : s;
+      };
       if (winCards.length > 1) {
         dom.resultOverlayDetail.textContent = winCards.map((wc, i) => {
           const num = wc && wc.cardNumber ? wc.cardNumber : (i + 1);
-          const lt = wc && wc.linesText ? String(wc.linesText).trim() : '';
+          const lt = wc && wc.linesText ? formatLineLabel(wc.linesText) : '';
           return 'Card ' + num + (lt ? (': ' + lt) : '');
         }).join(' · ');
       } else {
-        dom.resultOverlayDetail.textContent = ov.detailText || (ov.linesText ? (ov.seed ? ('Card #' + ov.seed + ' · ' + ov.linesText) : ov.linesText) : (ov.seed ? ('Card #' + ov.seed) : ''));
+        const lineLbl = formatLineLabel(ov.linesText);
+        const detailLbl = ov.detailText ? String(ov.detailText).replace(/:\s*[^·]+,[^·]+/g, ': Multiple').replace(/·\s*[^·]+,[^·]+/g, '· Multiple') : '';
+        dom.resultOverlayDetail.textContent = detailLbl || (lineLbl ? (ov.seed ? ('Card #' + ov.seed + ' · ' + lineLbl) : lineLbl) : (ov.seed ? ('Card #' + ov.seed) : ''));
       }
     } else {
       dom.resultOverlay.classList.add('is-no-bingo');

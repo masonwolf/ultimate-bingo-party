@@ -1379,7 +1379,7 @@ fun LiveCallerScreen(
                                         Text(
                                             when {
                                                 !vr.isRegistered -> "This seed is not in the registered paper or phone card ledger."
-                                                isWin -> "Winning line(s): ${vr.winningLines.joinToString(", ") { it.name }}"
+                                                isWin -> "Winning line(s): ${if (vr.winningLines.size > 1) "Multiple" else vr.winningLines.firstOrNull()?.name.orEmpty()}"
                                                 else -> "${vr.totalMatched} of 25 spaces matched so far."
                                             },
                                             fontSize = 12.5.sp,

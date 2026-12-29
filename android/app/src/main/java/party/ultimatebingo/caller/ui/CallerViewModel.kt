@@ -2064,7 +2064,7 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                         }.getOrNull()
                         if (vr != null && vr.hasBingo) {
                             val cardNum = (allPlayerSeeds.indexOf(seed).takeIf { it >= 0 } ?: winningResults.size) + 1
-                            val cardLines = vr.winningLines.joinToString(", ") { it.name }
+                            val cardLines = if (vr.winningLines.size > 1) "Multiple" else vr.winningLines.firstOrNull()?.name.orEmpty()
                             winningResults.add(
                                 vr to WinningCardPayload(
                                     seed = vr.seed,
