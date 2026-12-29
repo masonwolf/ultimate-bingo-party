@@ -3767,7 +3767,7 @@
       $('verdictDetail').textContent = 'Card #' + seed + " wasn't found in this game's printed or phone cards.";
     } else if (check.hasBingo) {
       $('verdictTitle').textContent = '🎉 BINGO! Card #' + seed + srcTag;
-      $('verdictDetail').textContent = 'Winning line(s): ' + check.winningLines.map((l) => l.name).join(', ');
+      $('verdictDetail').textContent = 'Winning line(s): ' + (check.winningLines.length > 1 ? 'Multiple' : check.winningLines.map((l) => l.name).join(', '));
     } else {
       $('verdictTitle').textContent = '❌ No Bingo — Card #' + seed + srcTag;
       $('verdictDetail').textContent = check.matchedCount + ' of 25 spaces matched so far.';
@@ -3806,7 +3806,7 @@
         type: validWin ? 'bingo' : 'no-bingo',
         status: validWin ? 'bingo' : 'no-bingo',
         seed: seed,
-        linesText: validWin ? check.winningLines.map((l) => l.name).join(', ') : '',
+        linesText: validWin ? (check.winningLines.length > 1 ? 'Multiple' : check.winningLines.map((l) => l.name).join(', ')) : '',
         detailText: !isRegistered ? ('Card #' + seed + ' is not registered') : ('Card #' + seed),
         ts: Date.now()
       };

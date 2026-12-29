@@ -781,7 +781,8 @@
         if (w && w.linesText) {
           const right = document.createElement('span');
           right.className = 'round-summary-meta';
-          right.textContent = String(w.linesText);
+          const rawLt = String(w.linesText).trim();
+          right.textContent = rawLt.indexOf(',') !== -1 ? 'Multiple' : rawLt;
           li.appendChild(right);
         }
         frag.appendChild(li);
@@ -895,14 +896,21 @@
       dom.resultOverlay.style.setProperty('--overlay-color', color);
       dom.resultOverlay.style.setProperty('--flash-speed', speedSec + 's');
       dom.resultOverlayTitle.textContent = msg;
+      const formatLineLabel = function (raw) {
+        const s = String(raw || '').trim();
+        if (!s) return '';
+        return s.indexOf(',') !== -1 ? 'Multiple' : s;
+      };
       if (winCards.length > 1) {
         dom.resultOverlayDetail.textContent = winCards.map(function (wc, i) {
           const num = wc && wc.cardNumber ? wc.cardNumber : (i + 1);
-          const lt = wc && wc.linesText ? String(wc.linesText).trim() : '';
+          const lt = wc && wc.linesText ? formatLineLabel(wc.linesText) : '';
           return 'Card ' + num + (lt ? (': ' + lt) : '');
         }).join(' · ');
       } else {
-        dom.resultOverlayDetail.textContent = overlayState.detailText || (overlayState.seed ? ('Card #' + overlayState.seed) : '');
+        const rawDetail = overlayState.detailText ? String(overlayState.detailText) : '';
+        const cleanDetail = rawDetail ? rawDetail.replace(/:\s*[^·]+,[^·]+/g, ': Multiple').replace(/·\s*[^·]+,[^·]+/g, '· Multiple') : '';
+        dom.resultOverlayDetail.textContent = cleanDetail || (overlayState.seed ? ('Card #' + overlayState.seed) : '');
       }
       dom.resultOverlayHints.innerHTML =
         'Press <kbd>+</kbd> to continue current game · Press <kbd>X</kbd> to reset game · <kbd>Esc</kbd> to dismiss';

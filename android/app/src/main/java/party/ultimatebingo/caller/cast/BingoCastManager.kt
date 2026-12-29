@@ -276,14 +276,15 @@ class BingoCastManager(
                 )
             )
             if (overlay != null) {
+                val overlayLinesText = if (overlay.winningLines.size > 1) "Multiple" else overlay.winningLines.firstOrNull()?.name.orEmpty()
                 put("overlayState", buildJsonObject {
                     put("status", if (overlay.hasBingo) "bingo" else "no-bingo")
                     put("seed", overlay.seed)
-                    put("linesText", overlay.winningLines.joinToString(", ") { it.name })
+                    put("linesText", overlayLinesText)
                     put(
                         "detailText",
                         if (!overlay.isRegistered) "Card #${overlay.seed} is not registered"
-                        else if (overlay.hasBingo) "Card #${overlay.seed} · ${overlay.winningLines.joinToString(", ") { it.name }}"
+                        else if (overlay.hasBingo) "Card #${overlay.seed} · $overlayLinesText"
                         else "Card #${overlay.seed}"
                     )
                 })
@@ -410,7 +411,7 @@ class BingoCastManager(
                 put("status", if (result.hasBingo) "bingo" else "no-bingo")
                 if (!playerName.isNullOrBlank()) put("playerName", playerName)
                 put("seed", result.seed)
-                val joinedLines = result.winningLines.joinToString(", ") { it.name }
+                val joinedLines = if (result.winningLines.size > 1) "Multiple" else result.winningLines.firstOrNull()?.name.orEmpty()
                 put("linesText", joinedLines)
                 if (winningCards.isNotEmpty()) {
                     put("winningCards", buildJsonArray {
