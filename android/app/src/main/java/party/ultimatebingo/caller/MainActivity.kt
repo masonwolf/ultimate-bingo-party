@@ -228,14 +228,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openTrustedStudioUrl(ctx: Context, rawUrl: String) {
+        val trustedBase = BuildConfig.PLAY_BASE_URL.trimEnd('/')
+        val trustedHost = runCatching { Uri.parse(trustedBase).host }.getOrNull() ?: "ultimatebingo.party"
         val parsed = runCatching { Uri.parse(rawUrl) }.getOrNull()
         val safeUri = if (parsed != null &&
             parsed.scheme.equals("https", ignoreCase = true) &&
-            parsed.host.equals("ultimatebingo.party", ignoreCase = true)
+            parsed.host.equals(trustedHost, ignoreCase = true)
         ) {
             parsed
         } else {
-            Uri.parse("https://ultimatebingo.party/studio/")
+            Uri.parse("$trustedBase/studio/")
         }
         runCatching {
             ctx.startActivity(Intent(Intent.ACTION_VIEW, safeUri))
@@ -254,7 +256,8 @@ class MainActivity : AppCompatActivity() {
         if (intent?.action != Intent.ACTION_VIEW) return null
         val uri = intent.data ?: return null
         if (!uri.scheme.equals("https", ignoreCase = true)) return null
-        if (!uri.host.equals("ultimatebingo.party", ignoreCase = true)) return null
+        val trustedHost = runCatching { Uri.parse(BuildConfig.PLAY_BASE_URL).host }.getOrNull() ?: "ultimatebingo.party"
+        if (!uri.host.equals(trustedHost, ignoreCase = true)) return null
         val path = uri.path ?: return null
         val isCallerPath = path == "/caller" || path.startsWith("/caller/")
         if (!isCallerPath) return null
