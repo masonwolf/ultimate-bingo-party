@@ -353,13 +353,16 @@
   }
 
   let pendingImgSwapId = 0;
+  let pendingTimerAfterSwap = null;
+  let timerTransitionEndAt = 0;
 
-  function applyAutoDrawTimer(timer) {
+  function applyAutoDrawTimerImmediate(timer) {
     if (!dom.autoDrawTimerWrap || !dom.autoDrawTimerFill) return;
     stopAutoDrawRaf();
     const fill = dom.autoDrawTimerFill;
     if (!timer || !timer.active || !(Number(timer.durationSec) > 0)) {
       autoDrawTimerMeta = { active: false, paused: false, durationMs: 0, remainingMs: 0, startPerfMs: 0, nextAtMs: 0 };
+      timerTransitionEndAt = 0;
       dom.autoDrawTimerWrap.style.display = 'none';
       fill.classList.remove('is-paused');
       fill.style.transition = 'none';
@@ -383,6 +386,7 @@
     fill.style.transform = 'scaleX(' + startFrac.toFixed(4) + ')';
 
     if (timer.paused || remainingMs <= 0) {
+      timerTransitionEndAt = 0;
       fill.classList.add('is-paused');
       return;
     }
@@ -390,8 +394,34 @@
     fill.classList.remove('is-paused');
     // Force style flush once so the GPU compositor animates scaleX smoothly with zero JS per frame
     void fill.offsetWidth;
+    timerTransitionEndAt = startedAt + remainingMs;
     fill.style.transition = 'transform ' + Math.round(remainingMs) + 'ms linear';
     fill.style.transform = 'scaleX(0)';
+  }
+
+  function applyAutoDrawTimer(timer) {
+    // If paused or clearing timer, apply immediately
+    if (!timer || !timer.active || timer.paused) {
+      pendingTimerAfterSwap = null;
+      applyAutoDrawTimerImmediate(timer);
+      return;
+    }
+    // If a new full-ish draw timer arrives while the previous bar still has < 2200ms left,
+    // queue it so the previous bar smoothly finishes right at 0 instead of freezing early!
+    const prevLeft = timerTransitionEndAt - performance.now();
+    const isFreshReset = (Number(timer.remainingSec) || 0) >= ((Number(timer.durationSec) || 1) * 0.75);
+    if (isFreshReset && prevLeft > 60 && prevLeft <= 2200) {
+      pendingTimerAfterSwap = timer;
+      setTimeout(function () {
+        if (pendingTimerAfterSwap === timer) {
+          pendingTimerAfterSwap = null;
+          applyAutoDrawTimerImmediate(timer);
+        }
+      }, Math.ceil(prevLeft));
+      return;
+    }
+    pendingTimerAfterSwap = null;
+    applyAutoDrawTimerImmediate(timer);
   }
 
   function applyTheme(theme) {
@@ -1004,6 +1034,11 @@
             dom.stageImage.style.opacity = '1';
             dom.stageBackdrop.style.opacity = '0.92';
             dom.stageOverlay.style.opacity = '1';
+            if (pendingTimerAfterSwap && (timerTransitionEndAt - performance.now()) <= 60) {
+              const t = pendingTimerAfterSwap;
+              pendingTimerAfterSwap = null;
+              applyAutoDrawTimerImmediate(t);
+            }
           };
 
           const cached = preloadedImgCache.get(imgUrl);
