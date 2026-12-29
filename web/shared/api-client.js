@@ -27,10 +27,14 @@
     }
     const resp = await fetch(API_BASE + route, o);
     const data = await resp.json().catch(function () {
-      return { ok: false, error: 'Server returned invalid response (HTTP ' + resp.status + ').' };
+      console.error('[UBP API] Invalid JSON response for', route, 'HTTP', resp.status);
+      return { ok: false, error: "We couldn't complete your request right now. Please try again in a moment." };
     });
     if (!resp.ok || !data.ok) {
-      const err = new Error((data && data.error) || ('Request failed (HTTP ' + resp.status + ')'));
+      const err = new Error((data && data.error) || "We couldn't complete your request right now. Please try again in a moment.");
+      if (!data || !data.error) {
+        console.error('[UBP API] Request failed for', route, 'HTTP', resp.status);
+      }
       err.status = resp.status;
       err.data = data;
       throw err;
