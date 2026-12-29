@@ -37,7 +37,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:scheme="https"
-                    android:host="ultimatebingo.party"
+                    android:host="${appHost}"
                     android:pathPrefix="/caller" />
             </intent-filter>
         </activity>

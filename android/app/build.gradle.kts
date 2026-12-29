@@ -26,6 +26,7 @@ android {
     buildTypes {
         debug {
             // Hard-coded production backend URL (no manual server URL field in app UI)
+            manifestPlaceholders["appHost"] = "ultimatebingo.party"
             buildConfigField("String", "API_BASE_URL", "\"https://ultimatebingo.party/api/v1\"")
             buildConfigField("String", "PLAY_BASE_URL", "\"https://ultimatebingo.party\"")
         }
@@ -34,6 +35,7 @@ android {
             applicationIdSuffix = ".stage"
             versionNameSuffix = "-stage"
             matchingFallbacks += listOf("debug")
+            manifestPlaceholders["appHost"] = "stage.ultimatebingo.party"
             resValue("string", "app_name", "UBP Stage")
             buildConfigField("String", "CAST_APP_ID", "\"85CFF561\"")
             buildConfigField("String", "API_BASE_URL", "\"https://stage.ultimatebingo.party/api/v1\"")
@@ -48,6 +50,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            manifestPlaceholders["appHost"] = "ultimatebingo.party"
             buildConfigField("String", "API_BASE_URL", "\"https://ultimatebingo.party/api/v1\"")
             buildConfigField("String", "PLAY_BASE_URL", "\"https://ultimatebingo.party\"")
         }

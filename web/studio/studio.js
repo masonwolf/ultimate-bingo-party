@@ -56,9 +56,12 @@
     const fallbackUrl = window.location.origin + basePath + '/studio/?tab=caller'
       + (cleanId ? ('&libraryId=' + cleanId) : '')
       + '&webCaller=1';
-    const androidPkg = (window.BingoBranding && window.BingoBranding.current && window.BingoBranding.current.androidPackageName)
+    let androidPkg = (window.BingoBranding && window.BingoBranding.current && window.BingoBranding.current.androidPackageName)
       ? window.BingoBranding.current.androidPackageName
       : 'party.ultimatebingo.caller';
+    if (/^stage\./i.test(window.location.hostname || '') && !androidPkg.endsWith('.stage')) {
+      androidPkg = androidPkg + '.stage';
+    }
     const intentUrl = 'intent://' + hostPath
       + '#Intent;scheme=https;package=' + encodeURIComponent(androidPkg) + ';S.browser_fallback_url='
       + encodeURIComponent(fallbackUrl) + ';end';
