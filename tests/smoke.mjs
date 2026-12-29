@@ -209,6 +209,8 @@ async function run() {
     '/settings/display',
     '/catalog',
     '/libraries',
+    '/libraries/quota',
+    '/libraries/paper-seeds/bundles',
     '/sessions',
     '/pro/store',
     '/pro/subscription',
@@ -226,6 +228,8 @@ async function run() {
     '/libraries/save',
     '/libraries/delete',
     '/libraries/paper-seeds/register',
+    '/libraries/paper-seeds/bundle-label',
+    '/libraries/paper-seeds/bundle-expire',
     '/sessions/publish',
     '/pro/subscription/portal',
     '/pro/subscription/cancel',
@@ -280,6 +284,17 @@ async function run() {
         await expectStatus('GET /settings/display (authed)', `${API}/settings/display`, 200, { headers: authHeaders }, requireJson);
         await expectStatus('GET /catalog (authed)', `${API}/catalog`, 200, { headers: authHeaders }, requireJson);
         await expectStatus('GET /libraries (authed)', `${API}/libraries`, 200, { headers: authHeaders }, requireJson);
+        await expectStatus('GET /libraries/quota (authed)', `${API}/libraries/quota`, 200, { headers: authHeaders }, (r) => {
+          const err = requireJson(r);
+          if (err) return err;
+          if (typeof r.json.librariesUsed !== 'number' || typeof r.json.librariesMax !== 'number') {
+            return 'expected numeric librariesUsed and librariesMax';
+          }
+          if (typeof r.json.activePaperSeeds !== 'number') {
+            return 'expected numeric activePaperSeeds';
+          }
+          return null;
+        });
 
         // Library Management: create 25-item library
         const saved = await expectStatus('POST /libraries/save (create 25-item lib)', `${API}/libraries/save`, [200, 201], {
@@ -340,13 +355,43 @@ async function run() {
           }, requireJson);
           if (dup?.json?.library?.id) createdLibIds.push(dup.json.library.id);
 
-          // Paper seeds: Pro registers & clears; Free gets 403
+          // Paper seeds: Pro registers, lists/renames/expires bundles, verifies quota drop, & clears; Free gets 403
           if (loginIsPro) {
-            await expectStatus('POST /libraries/paper-seeds/register (Pro)', `${API}/libraries/paper-seeds/register`, 200, {
+            const regSeedRes = await expectStatus('POST /libraries/paper-seeds/register (Pro)', `${API}/libraries/paper-seeds/register`, 200, {
               method: 'POST',
               headers: authHeaders,
               body: JSON.stringify({ libraryId: libId, seeds: [100101, 100102], batchLabel: 'CI Smoke Batch', hasFreeSpace: true }),
             }, requireJson);
+            const activeBeforeExpire = Number(regSeedRes?.json?.activePaperSeeds ?? -1);
+
+            await expectStatus('GET /libraries/paper-seeds/bundles (Pro)', `${API}/libraries/paper-seeds/bundles?libraryId=${libId}`, 200, {
+              headers: authHeaders,
+            }, (r) => {
+              const err = requireJson(r);
+              if (err) return err;
+              if (!Array.isArray(r.json.bundles) || r.json.bundles.length < 1) return 'expected at least 1 bundle';
+              return null;
+            });
+
+            await expectStatus('POST /libraries/paper-seeds/bundle-label (Pro)', `${API}/libraries/paper-seeds/bundle-label`, 200, {
+              method: 'POST',
+              headers: authHeaders,
+              body: JSON.stringify({ libraryId: libId, oldLabel: 'CI Smoke Batch', newLabel: 'CI Smoke Renamed' }),
+            }, (r) => requireJson(r) || (Number(r.json.updated) < 1 ? 'expected updated >= 1' : null));
+
+            const expRes = await expectStatus('POST /libraries/paper-seeds/bundle-expire (Pro)', `${API}/libraries/paper-seeds/bundle-expire`, 200, {
+              method: 'POST',
+              headers: authHeaders,
+              body: JSON.stringify({ libraryId: libId, batchLabel: 'CI Smoke Renamed', expired: true }),
+            }, requireJson);
+
+            const activeAfterExpire = Number(expRes?.json?.activePaperSeeds ?? -1);
+            if (activeBeforeExpire >= 2 && activeAfterExpire >= 0 && activeAfterExpire < activeBeforeExpire) {
+              ok('activePaperSeeds dropped after bundle expire', `${activeBeforeExpire} -> ${activeAfterExpire}`);
+            } else {
+              fail('activePaperSeeds did not drop after expire', `before=${activeBeforeExpire} after=${activeAfterExpire}`);
+            }
+
             await expectStatus('POST /libraries/paper-seeds/clear (Pro)', `${API}/libraries/paper-seeds/clear`, 200, {
               method: 'POST',
               headers: authHeaders,

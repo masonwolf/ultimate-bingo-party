@@ -1450,6 +1450,164 @@
     applyColumnColorsCss(lib);
   }
 
+  let lastBundleLibId = null;
+
+  async function refreshQuotaUsage() {
+    const bar = $('studioQuotaBar');
+    const settingsBar = $('settingsQuotaBar');
+    if (!bar && !settingsBar) return;
+    if (!state.user) {
+      if (bar) bar.style.display = 'none';
+      if (settingsBar) settingsBar.style.display = 'none';
+      return;
+    }
+    try {
+      const q = await Api.request('/libraries/quota');
+      const libsText = q.librariesUsed + ' / ' + q.librariesMax + ' libraries';
+      const showSeeds = (q.paperSeedsMax !== null && q.paperSeedsMax !== undefined && q.paperSeedsMax > 0) || q.activePaperSeeds > 0;
+      const text = showSeeds
+        ? (libsText + ' · ' + q.activePaperSeeds + (q.paperSeedsMax !== null && q.paperSeedsMax !== undefined ? (' / ' + q.paperSeedsMax) : '') + ' active paper seeds')
+        : libsText;
+      if (bar) {
+        bar.textContent = text;
+        bar.style.display = '';
+      }
+      if (settingsBar) {
+        settingsBar.textContent = 'Usage: ' + text;
+        settingsBar.style.display = '';
+      }
+    } catch (_err) {
+      // Non-blocking UI helper
+    }
+  }
+
+  async function refreshPaperSeedBundles(forceLibId) {
+    const wrap = $('paperSeedBundlesWrap');
+    if (!wrap) return;
+    const lib = getActiveLib();
+    const libId = forceLibId || (lib ? lib.id : null);
+    if (!libId || !state.user) {
+      wrap.style.display = 'none';
+      wrap.innerHTML = '';
+      lastBundleLibId = null;
+      return;
+    }
+    if (!isProUser() && (!lib || !lib.paperSeeds || lib.paperSeeds.length === 0)) {
+      wrap.style.display = 'none';
+      wrap.innerHTML = '';
+      lastBundleLibId = libId;
+      return;
+    }
+    try {
+      const res = await Api.request('/libraries/paper-seeds/bundles?libraryId=' + encodeURIComponent(String(libId)));
+      if ((getActiveLib() && getActiveLib().id) !== libId) return;
+      lastBundleLibId = libId;
+      const bundles = Array.isArray(res.bundles) ? res.bundles : [];
+      if (bundles.length === 0) {
+        wrap.style.display = 'none';
+        wrap.innerHTML = '';
+        return;
+      }
+      wrap.style.display = '';
+      wrap.innerHTML = '';
+      const list = document.createElement('div');
+      list.style.cssText = 'display:flex; flex-direction:column; gap:6px; margin-top:4px;';
+      bundles.forEach((b) => {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:6px 8px; border:1px solid rgba(148,163,184,0.22); border-radius:6px; font-size:12px;';
+
+        const name = document.createElement('span');
+        name.style.cssText = 'font-weight:600; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
+        name.title = b.displayLabel;
+        name.textContent = b.displayLabel;
+
+        const count = document.createElement('span');
+        count.className = 'card-desc';
+        count.style.margin = '0';
+        count.textContent = b.seedCount + ' card' + (b.seedCount === 1 ? '' : 's');
+
+        const badge = document.createElement('span');
+        badge.className = 'save-pill';
+        badge.style.cssText = b.isExpired
+          ? 'font-size:10.5px; padding:1px 6px; opacity:0.8;'
+          : 'font-size:10.5px; padding:1px 6px;';
+        badge.textContent = b.isExpired ? 'Expired' : 'Active';
+
+        const spacer = document.createElement('span');
+        spacer.style.flex = '1';
+
+        row.appendChild(name);
+        row.appendChild(count);
+        row.appendChild(badge);
+        row.appendChild(spacer);
+
+        if (!b.isExpired) {
+          const btnRename = document.createElement('button');
+          btnRename.type = 'button';
+          btnRename.className = 'btn btn-sm';
+          btnRename.style.cssText = 'font-size:11px; padding:2px 8px;';
+          btnRename.textContent = 'Rename';
+          btnRename.addEventListener('click', async () => {
+            const next = window.prompt('Rename paper seed bundle:', b.batchLabel || '');
+            if (next === null) return;
+            const trimmed = next.trim();
+            if (!trimmed) {
+              toast('Bundle label cannot be empty.', 'err');
+              return;
+            }
+            try {
+              await Api.request('/libraries/paper-seeds/bundle-label', {
+                method: 'POST',
+                body: { libraryId: libId, oldLabel: b.batchLabel || '', newLabel: trimmed }
+              });
+              toast('Renamed bundle to "' + trimmed + '".', 'ok');
+              await refreshPaperSeedBundles(libId);
+            } catch (err) {
+              toast(err.message, 'err');
+            }
+          });
+          row.appendChild(btnRename);
+        }
+
+        const btnToggle = document.createElement('button');
+        btnToggle.type = 'button';
+        btnToggle.className = b.isExpired ? 'btn btn-sm' : 'btn btn-sm btn-danger';
+        btnToggle.style.cssText = 'font-size:11px; padding:2px 8px;';
+        btnToggle.textContent = b.isExpired ? 'Restore' : 'Expire';
+        btnToggle.addEventListener('click', async () => {
+          const expiring = !b.isExpired;
+          if (expiring && !window.confirm('Expire bundle "' + b.displayLabel + '" (' + b.seedCount + ' cards)? Expired cards will free up your active paper seed quota until restored.')) {
+            return;
+          }
+          try {
+            const resp = await Api.request('/libraries/paper-seeds/bundle-expire', {
+              method: 'POST',
+              body: { libraryId: libId, batchLabel: b.batchLabel || '', expired: expiring }
+            });
+            const activeLib = getActiveLib();
+            if (activeLib && activeLib.id === libId) {
+              activeLib.paperSeeds = resp.paperSeeds || [];
+              activeLib.paperSeedMeta = resp.paperSeedMeta || activeLib.paperSeedMeta || {};
+              activeLib.paperSeedCount = activeLib.paperSeeds.length;
+            }
+            updatePaperSeedIndicators();
+            refreshQuotaUsage();
+            await refreshPaperSeedBundles(libId);
+            toast(expiring ? 'Expired bundle "' + b.displayLabel + '".' : 'Restored bundle "' + b.displayLabel + '".', 'ok');
+          } catch (err) {
+            toast(err.message, 'err');
+          }
+        });
+        row.appendChild(btnToggle);
+
+        list.appendChild(row);
+      });
+      wrap.appendChild(list);
+    } catch (_err) {
+      wrap.style.display = 'none';
+    }
+  }
+
   function updatePaperSeedIndicators() {
     const lib = getActiveLib();
     const cnt = lib ? (lib.paperSeeds ? lib.paperSeeds.length : 0) : 0;
@@ -1463,6 +1621,9 @@
     }
     $('registeredSeedsBadge').textContent = cnt + ' paper seed' + (cnt === 1 ? '' : 's') + ' registered';
     $('btnClearPaperSeeds').style.display = cnt > 0 ? 'inline-flex' : 'none';
+    if (lib && lib.id !== lastBundleLibId) {
+      refreshPaperSeedBundles(lib.id);
+    }
   }
 
   function renderLibrarySelectOptions() {
@@ -2105,14 +2266,18 @@
       $('pdfProgressFill').style.width = '100%';
       $('pdfProgressText').textContent = 'Registering ' + seeds.length + ' paper seeds (' + freeLabel + ')…';
 
+      const customBatchLabel = $('pdfBatchLabel') ? ($('pdfBatchLabel').value || '').trim() : '';
+      const batchLabel = customBatchLabel || filename;
       const regRes = await Api.request('/libraries/paper-seeds/register', {
         method: 'POST',
-        body: { libraryId: lib.id, seeds: seeds, batchLabel: filename, hasFreeSpace: includeFreeSpace }
+        body: { libraryId: lib.id, seeds: seeds, batchLabel: batchLabel, hasFreeSpace: includeFreeSpace }
       });
       lib.paperSeeds = regRes.paperSeeds || [];
       lib.paperSeedMeta = regRes.paperSeedMeta || lib.paperSeedMeta || {};
       lib.paperSeedCount = lib.paperSeeds.length;
       updatePaperSeedIndicators();
+      refreshQuotaUsage();
+      refreshPaperSeedBundles(lib.id);
       $('pdfProgressText').textContent = 'Done! Downloaded ' + filename + ' (' + freeLabel + ') & registered ' + seeds.length + ' paper seeds.';
       toast('Generated ' + cardCount + ' cards (' + freeLabel + ', ' + res.pageCount + ' pages) & registered paper seeds!', 'ok');
     } catch (err) {
@@ -2653,6 +2818,7 @@
     renderLibraryTab();
     syncDesignerControls();
     renderCallerTab();
+    refreshQuotaUsage();
     sync.send('PING', { ts: Date.now() });
     broadcastDisplayState();
     await refreshActiveSessionLedger();
@@ -4038,6 +4204,7 @@
     renderLibraryTab();
     syncDesignerControls();
     renderCallerTab();
+    refreshQuotaUsage();
     sync.send('PING', { ts: Date.now() });
     broadcastDisplayState();
 
@@ -4466,6 +4633,7 @@
     renderLibraryTab();
     syncDesignerControls();
     renderCallerTab();
+    refreshQuotaUsage();
     sync.send('PING', { ts: Date.now() });
     broadcastDisplayState();
   });
@@ -4654,6 +4822,7 @@
       renderLibraryTab();
       syncDesignerControls();
       renderCallerTab();
+      refreshQuotaUsage();
       toast('Deleted library "' + lib.name + '"', 'ok');
     } catch (err) {
       toast(err.message, 'err');
@@ -5647,6 +5816,8 @@
       lib.paperSeeds = [];
       lib.paperSeedCount = 0;
       updatePaperSeedIndicators();
+      refreshQuotaUsage();
+      refreshPaperSeedBundles(lib.id);
       toast('Cleared registered paper seeds.', 'ok');
     } catch (err) {
       toast(err.message, 'err');
