@@ -97,7 +97,7 @@ try {
             (string)($body['password'] ?? ''),
             $requireVerify
         );
-        $user = Auth::publicUser($row);
+        $user = Auth::publicUser($row, $pdo);
 
         if ($requireVerify && ($row['role'] ?? 'user') !== 'owner') {
             $branding = SettingsRepo::getPublicBranding($pdo);
@@ -201,7 +201,7 @@ try {
             ]);
         }
         $csrf = Auth::establishWebSession((int)$row['id']);
-        $pubUser = Auth::publicUser($row);
+        $pubUser = Auth::publicUser($row, $pdo);
         Http::json(200, [
             'ok' => true,
             'user' => $pubUser,
@@ -229,7 +229,7 @@ try {
         $deviceName = (string)($body['deviceName'] ?? 'Android Guest');
         $guestRow = Auth::ensureGuestProfile($pdo);
         $issued = Auth::issueGuestApiToken($pdo, (int)$guestRow['id'], $deviceName);
-        $pubGuest = Auth::publicUser($guestRow);
+        $pubGuest = Auth::publicUser($guestRow, $pdo);
         $pubGuest['isGuest'] = true;
         $pubGuest['canSellCards'] = false;
         $pubGuest['entitlements']['canSellDigitalCards'] = false;
@@ -317,7 +317,7 @@ try {
             'token' => $issued['token'],
             'tokenId' => $issued['tokenId'],
             'deviceName' => $issued['deviceName'],
-            'user' => Auth::publicUser($row),
+            'user' => Auth::publicUser($row, $pdo),
         ]);
     }
 
@@ -327,7 +327,7 @@ try {
         $code = (string)($body['code'] ?? '');
         $res = Auth::verifyAndConsumeTwoFactorChallenge($pdo, $challengeToken, $code);
         $userRow = $res['user'];
-        $pubUser = Auth::publicUser($userRow);
+        $pubUser = Auth::publicUser($userRow, $pdo);
         if ($res['channel'] === 'api') {
             $issued = Auth::issueApiToken($pdo, (int)$userRow['id'], $res['deviceName'] ?? 'Android Caller');
             Http::json(200, [
@@ -425,7 +425,7 @@ try {
         Http::json(200, [
             'ok' => true,
             'recoveryCodes' => $recoveryCodes,
-            'user' => Auth::publicUser($row),
+            'user' => Auth::publicUser($row, $pdo),
         ]);
     }
 

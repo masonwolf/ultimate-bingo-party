@@ -229,7 +229,7 @@ final class AdminRepo
         }
 
         return [
-            'user' => Auth::publicUser($row),
+            'user' => Auth::publicUser($row, $pdo),
             'stats' => [
                 'gamesPlayed' => (int)$sRow['games_played'],
                 'totalRounds' => (int)$sRow['total_rounds'],
@@ -282,7 +282,7 @@ final class AdminRepo
             Http::json(404, ['ok' => false, 'error' => 'Library not found.']);
         }
 
-        $targetUser = Auth::publicUser($userRow);
+        $targetUser = Auth::publicUser($userRow, $pdo);
         // Allow curated relative image paths when an admin edits a library for tech support
         $targetUser['role'] = 'owner';
 
@@ -424,7 +424,7 @@ final class AdminRepo
 
         $sel->execute([':id' => $targetId]);
         $fresh = $sel->fetch();
-        return Auth::publicUser($fresh);
+        return Auth::publicUser($fresh, $pdo);
     }
 
     /**
