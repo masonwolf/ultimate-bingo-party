@@ -3020,6 +3020,7 @@ private fun PlayAlongPlayerView(
 
     // ==================== BLOCKING POST-BINGO MODAL OVERLAY ====================
     ui.postBingoWinner?.let { win ->
+        val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
         Dialog(
             onDismissRequest = {},
             properties = DialogProperties(
@@ -3032,7 +3033,7 @@ private fun PlayAlongPlayerView(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color(0xD9020617))
-                    .padding(24.dp),
+                    .padding(horizontal = 24.dp, vertical = if (isLandscape) 12.dp else 24.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Card(
@@ -3045,13 +3046,14 @@ private fun PlayAlongPlayerView(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 28.dp),
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 24.dp, vertical = if (isLandscape) 18.dp else 28.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                        verticalArrangement = Arrangement.spacedBy(if (isLandscape) 10.dp else 14.dp)
                     ) {
                         Text(
                             "🎉 BINGO!",
-                            fontSize = 36.sp,
+                            fontSize = if (isLandscape) 30.sp else 36.sp,
                             fontWeight = FontWeight.Black,
                             color = Color(0xFFECFDF5),
                             textAlign = TextAlign.Center
@@ -3059,7 +3061,7 @@ private fun PlayAlongPlayerView(
                         Text(
                             if (win.winningCards.size > 1) "${win.playerName.uppercase()} — ${win.winningCards.size} Winning Cards!"
                             else win.playerName.uppercase(),
-                            fontSize = 24.sp,
+                            fontSize = if (isLandscape) 20.sp else 24.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = Color(0xFFFDE68A),
                             textAlign = TextAlign.Center
@@ -3073,26 +3075,54 @@ private fun PlayAlongPlayerView(
                                 textAlign = TextAlign.Center
                             )
                         }
-                        Spacer(Modifier.height(6.dp))
-                        Button(
-                            onClick = onKeepPlayingAfterBingo,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
-                        ) {
-                            Text("▶ Continue Playing", fontSize = 17.sp, fontWeight = FontWeight.Black)
-                        }
-                        Button(
-                            onClick = onEndRoundWithTrophy,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706))
-                        ) {
-                            Text("End Round", fontSize = 17.sp, fontWeight = FontWeight.Black)
+                        Spacer(Modifier.height(if (isLandscape) 2.dp else 6.dp))
+                        if (isLandscape) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Button(
+                                    onClick = onKeepPlayingAfterBingo,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(50.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
+                                ) {
+                                    Text("▶ Continue Playing", fontSize = 16.sp, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false)
+                                }
+                                Button(
+                                    onClick = onEndRoundWithTrophy,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(50.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706))
+                                ) {
+                                    Text("End Round", fontSize = 16.sp, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false)
+                                }
+                            }
+                        } else {
+                            Button(
+                                onClick = onKeepPlayingAfterBingo,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(54.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
+                            ) {
+                                Text("▶ Continue Playing", fontSize = 17.sp, fontWeight = FontWeight.Black)
+                            }
+                            Button(
+                                onClick = onEndRoundWithTrophy,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(54.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706))
+                            ) {
+                                Text("End Round", fontSize = 17.sp, fontWeight = FontWeight.Black)
+                            }
                         }
                     }
                 }
