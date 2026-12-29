@@ -1542,6 +1542,18 @@
     }
   }
 
+  function sanitizePdfFilename(rawName, fallbackName) {
+    const cleaned = String(rawName || '')
+      .replace(/\.pdf$/i, '')
+      .replace(/[\x00-\x1f\x7f]/g, '')
+      .replace(/[\/\\<>:"|?*]/g, '-')
+      .replace(/\.{2,}/g, '-')
+      .replace(/[^a-zA-Z0-9._-]+/g, '-')
+      .replace(/^[._-]+|[._-]+$/g, '')
+      .slice(0, 120);
+    return (cleaned || String(fallbackName || 'bingo-cards').replace(/\.pdf$/i, '') || 'bingo-cards') + '.pdf';
+  }
+
   async function handleRedownloadBundlePdf(libId, bundle, triggerBtn) {
     if (!isProUser()) {
       openProUpgradeModal();
@@ -1594,10 +1606,8 @@
         }
       });
       const rawName = (bundle.batchLabel || '').trim();
-      const baseSlug = rawName
-        ? rawName.replace(/\.pdf$/i, '').replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '')
-        : ((lib.slug || 'bingo') + '-' + seeds.length + '-cards');
-      const filename = (baseSlug || 'bingo-cards') + '.pdf';
+      const defaultName = (lib.slug || 'bingo') + '-' + seeds.length + '-cards';
+      const filename = sanitizePdfFilename(rawName, defaultName);
       const url = URL.createObjectURL(pdfRes.blob);
       const a = document.createElement('a');
       a.href = url;
@@ -2431,7 +2441,9 @@
       });
 
       const freeSlug = includeFreeSpace ? 'with-free-space' : 'no-free-space';
-      const filename = (lib.slug || 'bingo') + '-' + freeSlug + '-' + cardCount + '-cards.pdf';
+      const defaultFilename = (lib.slug || 'bingo') + '-' + freeSlug + '-' + cardCount + '-cards.pdf';
+      const customBatchLabel = $('pdfBatchLabel') ? ($('pdfBatchLabel').value || '').trim() : '';
+      const filename = customBatchLabel ? sanitizePdfFilename(customBatchLabel, defaultFilename) : defaultFilename;
       const url = URL.createObjectURL(res.blob);
       const a = document.createElement('a');
       a.href = url;
@@ -2446,7 +2458,6 @@
       $('pdfProgressFill').style.width = '100%';
       $('pdfProgressText').textContent = 'Registering ' + seeds.length + ' paper seeds (' + freeLabel + ')…';
 
-      const customBatchLabel = $('pdfBatchLabel') ? ($('pdfBatchLabel').value || '').trim() : '';
       const batchLabel = customBatchLabel || filename;
       const regRes = await Api.request('/libraries/paper-seeds/register', {
         method: 'POST',
