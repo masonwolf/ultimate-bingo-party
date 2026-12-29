@@ -103,6 +103,10 @@ try {
             $branding = SettingsRepo::getPublicBranding($pdo);
             $siteName = (string)($branding['siteName'] ?: 'Ultimate Bingo Party');
             $domain = preg_replace('/^https?:\/\//i', '', rtrim((string)($branding['primaryDomain'] ?: 'ultimatebingo.party'), '/')) ?? 'ultimatebingo.party';
+            $reqHost = preg_replace('/:\d+$/', '', strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? ''))));
+            if ($reqHost !== '' && str_starts_with($reqHost, 'stage.')) {
+                $domain = $reqHost;
+            }
             $rawToken = Auth::createEmailVerificationToken($pdo, (int)$row['id']);
             $verifyUrl = 'https://' . $domain . '/studio/?verifyEmailToken=' . rawurlencode($rawToken);
             $safeName = htmlspecialchars((string)$row['username'], ENT_QUOTES, 'UTF-8');
@@ -526,6 +530,10 @@ try {
             $branding = SettingsRepo::getPublicBranding($pdo);
             $siteName = (string)($branding['siteName'] ?: 'Ultimate Bingo Party');
             $domain = preg_replace('/^https?:\/\//i', '', rtrim((string)($branding['primaryDomain'] ?: 'ultimatebingo.party'), '/')) ?? 'ultimatebingo.party';
+            $reqHost = preg_replace('/:\d+$/', '', strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? ''))));
+            if ($reqHost !== '' && str_starts_with($reqHost, 'stage.')) {
+                $domain = $reqHost;
+            }
             $rawToken = Auth::createEmailVerificationToken($pdo, (int)$user['id']);
             $verifyUrl = 'https://' . $domain . '/studio/?verifyEmailToken=' . rawurlencode($rawToken);
             $safeName = htmlspecialchars((string)($user['username'] ?? ''), ENT_QUOTES, 'UTF-8');
@@ -1285,6 +1293,10 @@ try {
         $branding = SettingsRepo::getPublicBranding($pdo);
         $siteName = (string)($branding['siteName'] ?: 'Ultimate Bingo Party');
         $domain = preg_replace('/^https?:\/\//i', '', rtrim((string)($branding['primaryDomain'] ?: 'ultimatebingo.party'), '/')) ?? 'ultimatebingo.party';
+        $reqHost = preg_replace('/:\d+$/', '', strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? ''))));
+        if ($reqHost !== '' && str_starts_with($reqHost, 'stage.')) {
+            $domain = $reqHost;
+        }
         $resetUrl = 'https://' . $domain . '/studio/?resetToken=' . rawurlencode($rawToken);
         $safeUser = htmlspecialchars((string)$target['username'], ENT_QUOTES, 'UTF-8');
         $safeSite = htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8');
