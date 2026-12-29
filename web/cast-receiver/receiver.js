@@ -355,101 +355,85 @@
   }
 
   let pendingImgSwapId = 0;
-  let imgSwapPending = false;
-  let pendingTimerAfterSwap = null;
-  let timerTransitionEndAt = 0;
-  let timerSafetyTimeout = null;
+  let lastTimerRunKey = '';
 
-  function clearTimerSafety() {
-    if (timerSafetyTimeout) {
-      clearTimeout(timerSafetyTimeout);
-      timerSafetyTimeout = null;
-    }
+  function currentTimerDrawKey() {
+    const n = state.drawnKeys.length;
+    return n > 0 ? (String(state.drawnKeys[n - 1]) + ':' + n) : '';
   }
 
-  function flushPendingTimerIfReady() {
-    if (!pendingTimerAfterSwap) return;
-    if (imgSwapPending) return;
-    const prevLeft = timerTransitionEndAt - performance.now();
-    if (prevLeft > 60 && prevLeft <= 2200) {
-      clearTimerSafety();
-      timerSafetyTimeout = setTimeout(flushPendingTimerIfReady, Math.ceil(prevLeft));
-      return;
-    }
-    clearTimerSafety();
-    const t = pendingTimerAfterSwap;
-    pendingTimerAfterSwap = null;
-    applyAutoDrawTimerImmediate(t);
-  }
-
-  function applyAutoDrawTimerImmediate(timer) {
+  function applyAutoDrawTimer(timer) {
     if (!dom.autoDrawTimerWrap || !dom.autoDrawTimerFill) return;
     stopAutoDrawRaf();
     const fill = dom.autoDrawTimerFill;
     if (!timer || !timer.active || !(Number(timer.durationSec) > 0)) {
       autoDrawTimerMeta = { active: false, paused: false, durationMs: 0, remainingMs: 0, startPerfMs: 0, nextAtMs: 0 };
-      timerTransitionEndAt = 0;
+      lastTimerRunKey = '';
       dom.autoDrawTimerWrap.style.display = 'none';
       fill.classList.remove('is-paused');
       fill.style.transition = 'none';
       fill.style.transform = 'scaleX(0)';
       return;
     }
+
     const durationMs = Number(timer.durationSec) * 1000;
     const remainingMs = Math.max(0, (Number(timer.remainingSec) || 0) * 1000);
     const startFrac = Math.max(0, Math.min(1, remainingMs / durationMs));
+    const paused = Boolean(timer.paused);
+
+    if (paused) {
+      lastTimerRunKey = '';
+      autoDrawTimerMeta = {
+        active: true,
+        paused: true,
+        durationMs: durationMs,
+        remainingMs: remainingMs,
+        startPerfMs: performance.now(),
+        nextAtMs: Number(timer.nextAtMs) || 0
+      };
+      dom.autoDrawTimerWrap.style.display = 'block';
+      fill.classList.add('is-paused');
+      fill.style.transition = 'none';
+      fill.style.transform = 'scaleX(' + startFrac.toFixed(4) + ')';
+      return;
+    }
+
+    // If a periodic STATE_SYNC / poll arrives for the SAME draw while the GPU transition
+    // is already gliding smoothly to 0, do NOT interrupt or restart the bar!
+    const runKey = currentTimerDrawKey() + '|' + durationMs;
+    if (runKey === lastTimerRunKey && autoDrawTimerMeta.active && !autoDrawTimerMeta.paused) {
+      return;
+    }
+
     const startedAt = performance.now();
+    lastTimerRunKey = runKey;
     autoDrawTimerMeta = {
       active: true,
-      paused: Boolean(timer.paused),
+      paused: false,
       durationMs: durationMs,
       remainingMs: remainingMs,
       startPerfMs: startedAt,
       nextAtMs: Number(timer.nextAtMs) || 0
     };
     dom.autoDrawTimerWrap.style.display = 'block';
+    fill.classList.remove('is-paused');
     fill.style.transition = 'none';
     fill.style.transform = 'scaleX(' + startFrac.toFixed(4) + ')';
 
-    if (timer.paused || remainingMs <= 0) {
-      timerTransitionEndAt = 0;
-      fill.classList.add('is-paused');
+    if (remainingMs <= 0) {
       return;
     }
 
-    fill.classList.remove('is-paused');
-    // Force style flush once so the GPU compositor animates scaleX smoothly with zero JS per frame
-    void fill.offsetWidth;
-    timerTransitionEndAt = startedAt + remainingMs;
-    fill.style.transition = 'transform ' + Math.round(remainingMs) + 'ms linear';
-    fill.style.transform = 'scaleX(0)';
-  }
-
-  function applyAutoDrawTimer(timer) {
-    // If paused or clearing timer, apply immediately
-    if (!timer || !timer.active || timer.paused) {
-      clearTimerSafety();
-      pendingTimerAfterSwap = null;
-      applyAutoDrawTimerImmediate(timer);
-      return;
-    }
-    // Always let the previous bar slide smoothly all the way to 0 before starting the next draw's bar!
-    const prevLeft = timerTransitionEndAt - performance.now();
-    const isFreshReset = (Number(timer.remainingSec) || 0) >= ((Number(timer.durationSec) || 1) * 0.75);
-    if (isFreshReset && prevLeft > 60 && prevLeft <= 2200) {
-      pendingTimerAfterSwap = timer;
-      clearTimerSafety();
-      timerSafetyTimeout = setTimeout(function () {
-        if (pendingTimerAfterSwap === timer) {
-          pendingTimerAfterSwap = null;
-          applyAutoDrawTimerImmediate(timer);
-        }
-      }, Math.ceil(prevLeft));
-      return;
-    }
-    clearTimerSafety();
-    pendingTimerAfterSwap = null;
-    applyAutoDrawTimerImmediate(timer);
+    // Account for ~300ms HTTP + Cast delivery latency so the bar lands cleanly at 0 right as the next draw arrives
+    const animMs = Math.max(200, remainingMs - 300);
+    autoDrawRafId = requestAnimationFrame(function () {
+      autoDrawRafId = requestAnimationFrame(function () {
+        autoDrawRafId = null;
+        if (lastTimerRunKey !== runKey || !autoDrawTimerMeta.active || autoDrawTimerMeta.paused) return;
+        fill.style.transition = 'transform ' + Math.round(animMs) + 'ms linear';
+        fill.style.transform = 'scaleX(0)';
+      });
+    });
   }
 
   function applyTheme(theme) {
@@ -1048,7 +1032,6 @@
         if (imgUrl !== lastRenderedImgUrl) {
           lastRenderedImgUrl = imgUrl;
           const swapId = ++pendingImgSwapId;
-          imgSwapPending = true;
           const safeBg = safeCssImageUrl(imgUrl);
           // Immediately hide the old image AND overlay while decoding so they arrive together
           dom.stageImage.style.opacity = '0';
@@ -1057,14 +1040,12 @@
 
           const commitSwap = function () {
             if (swapId !== pendingImgSwapId) return;
-            imgSwapPending = false;
             dom.stageBackdrop.style.backgroundImage = safeBg ? ('url("' + safeBg + '")') : 'none';
             dom.stageImage.onerror = applyGradientStage;
             dom.stageImage.src = imgUrl;
             dom.stageImage.style.opacity = '1';
             dom.stageBackdrop.style.opacity = '0.92';
             dom.stageOverlay.style.opacity = '1';
-            flushPendingTimerIfReady();
           };
 
           const cached = preloadedImgCache.get(imgUrl);
@@ -1084,10 +1065,8 @@
             };
             loader.onerror = function () {
               if (swapId !== pendingImgSwapId) return;
-              imgSwapPending = false;
               dom.stageOverlay.style.opacity = '1';
               applyGradientStage();
-              flushPendingTimerIfReady();
             };
             loader.src = imgUrl;
           }
@@ -1096,14 +1075,12 @@
         }
       } else {
         ++pendingImgSwapId;
-        imgSwapPending = false;
         lastRenderedImgUrl = '';
         dom.stageImage.style.opacity = '1';
         dom.stageBackdrop.style.opacity = '0.92';
         dom.stageOverlay.style.opacity = '1';
         dom.stageImage.onerror = null;
         applyGradientStage();
-        flushPendingTimerIfReady();
       }
 
       dom.stageColumnBadge.className = 'stage-column-badge col-' + colNum;
