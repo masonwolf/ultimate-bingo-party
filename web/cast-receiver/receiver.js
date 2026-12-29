@@ -357,6 +357,7 @@
   let pendingImgSwapId = 0;
   let waitingForImageLoad = false;
   let deferredTimer = null;
+  let deferredTimerSavedAt = 0;
   let lastTimerRunKey = '';
 
   function currentTimerDrawKey() {
@@ -413,6 +414,7 @@
     // until commitSwap() actually paints the image on screen!
     if (waitingForImageLoad) {
       deferredTimer = timer;
+      deferredTimerSavedAt = performance.now();
       fill.classList.remove('is-paused');
       fill.style.transition = 'none';
       fill.style.transform = 'scaleX(0)';
@@ -421,11 +423,13 @@
 
     const startedAt = performance.now();
     lastTimerRunKey = runKey;
+    const elapsedWaitMs = (timer._waitedMs > 0) ? timer._waitedMs : 0;
+    const effectiveRemainingMs = Math.max(0, remainingMs - elapsedWaitMs);
     autoDrawTimerMeta = {
       active: true,
       paused: false,
       durationMs: durationMs,
-      remainingMs: remainingMs,
+      remainingMs: effectiveRemainingMs,
       startPerfMs: startedAt,
       nextAtMs: Number(timer.nextAtMs) || 0
     };
@@ -434,12 +438,13 @@
     fill.style.transition = 'none';
     fill.style.transform = 'scaleX(' + startFrac.toFixed(4) + ')';
 
-    if (remainingMs <= 0) {
+    if (effectiveRemainingMs <= 0) {
       return;
     }
 
-    // Account for ~300ms HTTP + Cast delivery latency so the bar lands cleanly at 0 right as the next draw arrives
-    const animMs = Math.max(200, remainingMs - 300);
+    // Account for ~300ms HTTP + Cast delivery latency AND any image-load wait so the bar
+    // sweeps smoothly from 100% and lands right at 0 as the next draw arrives
+    const animMs = Math.max(200, effectiveRemainingMs - 300);
     autoDrawRafId = requestAnimationFrame(function () {
       autoDrawRafId = requestAnimationFrame(function () {
         autoDrawRafId = null;
@@ -1062,7 +1067,7 @@
             dom.stageBackdrop.style.opacity = '0.92';
             dom.stageOverlay.style.opacity = '1';
             if (deferredTimer) {
-              const t = deferredTimer;
+              const t = Object.assign({}, deferredTimer, { _waitedMs: Math.max(0, performance.now() - deferredTimerSavedAt) });
               deferredTimer = null;
               applyAutoDrawTimer(t);
             }
