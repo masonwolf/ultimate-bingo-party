@@ -117,7 +117,8 @@ data class CallerUiState(
     val timerNextAtMs: Long? = null,
     val timerRemainingMs: Long? = null,
     val finalDrawCompleted: Boolean = false,
-    val finalDrawCompletedAtMs: Long? = null
+    val finalDrawCompletedAtMs: Long? = null,
+    val shouldExitApp: Boolean = false
 )
 
 class CallerViewModel(application: Application) : AndroidViewModel(application) {
@@ -144,6 +145,8 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
     private var claimQueueJob: Job? = null
     private var autoDrawJob: Job? = null
     private var settingsSaveJob: Job? = null
+    private var guestExpiryJob: Job? = null
+    private var pendingAutoStartGuest: Boolean = false
 
     private var wasCastConnected: Boolean = false
     private var autoDrawWasRunningBeforeClaim: Boolean = false
@@ -239,12 +242,49 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
             runCatching { api.playAsGuest(cleanName) }
                 .onSuccess { res ->
                     tokenStore.saveHostPlayerName(res.guestPlayerName)
+                    pendingAutoStartGuest = true
+                    startGuestExpiryTimer()
                     _ui.update { it.copy(hostPlayerName = res.guestPlayerName) }
                     onAuthenticated(res.user.copy(isGuest = true))
                 }
                 .onFailure { e ->
                     _ui.update { it.copy(busy = false, errorMessage = e.message ?: "Could not start guest mode.") }
                 }
+        }
+    }
+
+    private fun startGuestExpiryTimer() {
+        guestExpiryJob?.cancel()
+        guestExpiryJob = viewModelScope.launch {
+            delay(60L * 60L * 1000L) // 1 hour guest session limit
+            if (_ui.value.user?.isGuest == true) {
+                val activeCode = _ui.value.activeSession?.code
+                val endedRoundNumber = _ui.value.roundNumber
+                val endedWinners = _ui.value.roundWinners
+                val castConnected = castManager.state.value.connected
+                if (activeCode != null) {
+                    runCatching { api.endSession(activeCode) }
+                }
+                if (castConnected) {
+                    castManager.sendRoundSummary(endedRoundNumber, endedWinners, sessionEnded = true)
+                }
+                exitGuestApp(sendCastStandby = !castConnected)
+            }
+        }
+    }
+
+    private fun exitGuestApp(sendCastStandby: Boolean = true) {
+        guestExpiryJob?.cancel()
+        guestExpiryJob = null
+        pendingAutoStartGuest = false
+        stopAllSessionLoops()
+        if (sendCastStandby) {
+            castManager.sendStandby()
+        }
+        viewModelScope.launch {
+            runCatching { api.revokeCurrentToken() }
+            tokenStore.clearToken()
+            _ui.update { it.copy(shouldExitApp = true) }
         }
     }
 
@@ -259,6 +299,9 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
             _ui.update { it.copy(busy = true, errorMessage = null) }
             runCatching { api.register(email, username, password) }
                 .onSuccess { user ->
+                    guestExpiryJob?.cancel()
+                    guestExpiryJob = null
+                    pendingAutoStartGuest = false
                     stopAllSessionLoops()
                     onSuccess()
                     showToast("Account created! Welcome, ${user.username}.")
@@ -449,11 +492,22 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                             showToast("Selected library not found.")
                         }
                     }
+                } else if (pendingAutoStartGuest && _ui.value.user?.isGuest == true && libs.isNotEmpty()) {
+                    pendingAutoStartGuest = false
+                    val defaultLib = libs.firstOrNull { it.items.size >= 24 } ?: libs.first()
+                    openLibrary(defaultLib)
+                    if (_ui.value.activeSession == null) {
+                        publishGameCode(forceNewCode = false)
+                    }
                 }
             } catch (e: ApiException) {
                 if (e.statusCode == 401) {
-                    tokenStore.clearToken()
-                    _ui.update { CallerUiState(screen = AppScreen.AUTH, errorMessage = "Session expired. Please sign in again.") }
+                    if (_ui.value.user?.isGuest == true) {
+                        exitGuestApp(sendCastStandby = true)
+                    } else {
+                        tokenStore.clearToken()
+                        _ui.update { CallerUiState(screen = AppScreen.AUTH, errorMessage = "Session expired. Please sign in again.") }
+                    }
                 } else {
                     _ui.update { it.copy(busy = false, errorMessage = e.message) }
                 }
@@ -1923,7 +1977,8 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
             .onFailure { err ->
-                if (err is ApiException && (err.statusCode == 404 || err.statusCode == 410) && _ui.value.activeSession?.code == code) {
+                if (err is ApiException && (err.statusCode == 404 || err.statusCode == 410 || err.statusCode == 401) && _ui.value.activeSession?.code == code) {
+                    val isGuest = _ui.value.user?.isGuest == true
                     val endedRoundNumber = _ui.value.roundNumber
                     val endedWinners = _ui.value.roundWinners
                     val castConnected = castManager.state.value.connected
@@ -1955,7 +2010,11 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                     } else {
                         pushFullCastSync()
                     }
-                    showToast("Game $code has ended.")
+                    if (isGuest) {
+                        exitGuestApp(sendCastStandby = false)
+                    } else {
+                        showToast("Game $code has ended.")
+                    }
                 }
             }
     }
@@ -2551,9 +2610,19 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                             pushFullCastSync()
                         }
                     }
-                    showToast("Ended Game Code $code.")
+                    if (_ui.value.user?.isGuest == true) {
+                        exitGuestApp(sendCastStandby = false)
+                    } else {
+                        showToast("Ended Game Code $code.")
+                    }
                 }
-                .onFailure { e -> showToast(e.message ?: "Could not end session.") }
+                .onFailure { e ->
+                    if (_ui.value.user?.isGuest == true && e is ApiException && (e.statusCode == 401 || e.statusCode == 404 || e.statusCode == 410)) {
+                        exitGuestApp(sendCastStandby = true)
+                    } else {
+                        showToast(e.message ?: "Could not end session.")
+                    }
+                }
         }
     }
 
@@ -2673,6 +2742,7 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
 
     override fun onCleared() {
         super.onCleared()
+        guestExpiryJob?.cancel()
         stopAllSessionLoops()
         castManager.destroy()
     }

@@ -115,6 +115,12 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
+                LaunchedEffect(ui.shouldExitApp) {
+                    if (ui.shouldExitApp) {
+                        finishAndRemoveTask()
+                    }
+                }
+
                 when (ui.screen) {
                     AppScreen.SPLASH -> Box(
                         modifier = Modifier
