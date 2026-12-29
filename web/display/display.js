@@ -1151,7 +1151,7 @@
         };
         dom.stageImage.src = current.imageDataUrl;
         dom.stageImage.alt = current.label || '';
-        dom.stageImage.classList.toggle('fit-contain', cfg.imageFit === 'contain');
+        dom.stageImage.classList.toggle('fit-contain', (cfg.imageFit || 'contain') !== 'cover');
       } else {
         dom.stageImage.onerror = null;
         applyTextOnlyGradientStage();

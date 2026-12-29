@@ -164,6 +164,12 @@ async function run() {
       const sampleItems = makeSampleItems(30);
       await lPage.evaluate((items) => {
         const ch = new BroadcastChannel('bingo-studio-v2-sync');
+        const currentItem = {
+          number: 1,
+          label: 'Hidden Delayed Movie',
+          column: 1,
+          imageDataUrl: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyMDAiIGhlaWdodD0iMzAwIj48cmVjdCB3aWR0aD0iMjAwIiBoZWlnaHQ9IjMwMCIgZmlsbD0iIzI1NjNlYiIvPjwvc3ZnPg==',
+        };
         ch.postMessage({
           __bingoSync: true,
           id: 'ci-disp-1',
@@ -171,15 +177,9 @@ async function run() {
           type: 'STATE_UPDATE',
           payload: {
             libraryName: 'CI Silk Test',
-            items,
-            drawnItems: [
-              {
-                number: 1,
-                label: 'Hidden Delayed Movie',
-                column: 1,
-                imageDataUrl: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyMDAiIGhlaWdodD0iMzAwIj48cmVjdCB3aWR0aD0iMjAwIiBoZWlnaHQ9IjMwMCIgZmlsbD0iIzI1NjNlYiIvPjwvc3ZnPg==',
-              },
-            ],
+            allItems: items,
+            currentItem,
+            drawnItems: [currentItem],
             showQrLobby: false,
             callReveal: {
               showColumn: true,
@@ -189,7 +189,7 @@ async function run() {
               showNumber: false,
               includeCurrentInHistory: false,
             },
-            displaySettings: { theme: 'dark' },
+            displayConfig: { theme: 'dark' },
           },
           ts: Date.now(),
         });
