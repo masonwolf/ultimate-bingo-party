@@ -4465,12 +4465,25 @@
             method: 'POST',
             body: { token: handoffToken }
           });
-          Api.setCsrfToken(redeemed.csrfToken || null);
-          state.user = redeemed.user || null;
           const resolvedLibId = parseInt(redeemed.libraryId, 10) || handoffLibParam;
           if (resolvedLibId > 0) {
             pendingHandoffLibId = resolvedLibId;
           }
+          if (redeemed.requires2fa && redeemed.challengeToken) {
+            state.pending2faChallengeToken = redeemed.challengeToken;
+            document.body.classList.add('auth-locked');
+            $('studioShell').style.display = 'none';
+            $('authGate').style.display = 'flex';
+            $('authModeTabs').style.display = 'none';
+            $('loginForm').style.display = 'none';
+            $('registerForm').style.display = 'none';
+            $('studio2faVerifyForm').style.display = 'flex';
+            $('studio2faCodeInput').value = '';
+            setTimeout(() => $('studio2faCodeInput').focus(), 50);
+            return;
+          }
+          Api.setCsrfToken(redeemed.csrfToken || null);
+          state.user = redeemed.user || null;
           // Fetch cast/ad config cleanly without overriding the newly established session
           try {
             const me = await Api.request('/auth/me');

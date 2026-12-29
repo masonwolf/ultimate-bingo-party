@@ -249,8 +249,13 @@ try {
         $rawLibId = isset($body['libraryId']) ? (int)$body['libraryId'] : 0;
         $libraryId = $rawLibId > 0 ? $rawLibId : null;
         $rawToken = Auth::createWebHandoffToken($pdo, (int)$user['id'], $libraryId);
-        $branding = SettingsRepo::getPublicBranding($pdo);
-        $domain = preg_replace('/^https?:\/\//i', '', rtrim((string)($branding['primaryDomain'] ?: 'ultimatebingo.party'), '/')) ?? 'ultimatebingo.party';
+        $reqHost = preg_replace('/:\d+$/', '', strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? ''))));
+        if ($reqHost !== '' && str_starts_with($reqHost, 'stage.')) {
+            $domain = $reqHost;
+        } else {
+            $branding = SettingsRepo::getPublicBranding($pdo);
+            $domain = preg_replace('/^https?:\/\//i', '', rtrim((string)($branding['primaryDomain'] ?: 'ultimatebingo.party'), '/')) ?? 'ultimatebingo.party';
+        }
         $url = 'https://' . $domain . '/studio/?handoff=' . rawurlencode($rawToken)
             . ($libraryId !== null ? '&lib=' . $libraryId : '');
         Http::json(200, ['ok' => true, 'url' => $url]);
@@ -259,6 +264,14 @@ try {
     if ($route === '/auth/redeem-handoff' && $method === 'POST') {
         $body = Http::readJsonBody();
         $res = Auth::redeemWebHandoffToken($pdo, (string)($body['token'] ?? ''));
+        if (!empty($res['requires2fa'])) {
+            Http::json(200, [
+                'ok' => true,
+                'requires2fa' => true,
+                'challengeToken' => $res['challengeToken'],
+                'libraryId' => $res['libraryId'],
+            ]);
+        }
         Http::json(200, [
             'ok' => true,
             'user' => $res['user'],

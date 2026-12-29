@@ -1055,6 +1055,20 @@ final class Auth
             }
 
             $userId = (int)$row['id'];
+            $libraryId = isset($row['library_id']) && $row['library_id'] !== null && (int)$row['library_id'] > 0
+                ? (int)$row['library_id']
+                : null;
+
+            if (self::isAdmin($row) && !empty($row['totp_enabled'])) {
+                $pdo->commit();
+                $challengeToken = self::createTwoFactorChallenge($pdo, $userId, 'web', null);
+                return [
+                    'requires2fa' => true,
+                    'challengeToken' => $challengeToken,
+                    'libraryId' => $libraryId,
+                ];
+            }
+
             $updLogin = $pdo->prepare('UPDATE users SET last_login_at = UTC_TIMESTAMP() WHERE id = :id');
             $updLogin->execute([':id' => $userId]);
             $row['last_login_at'] = gmdate('Y-m-d H:i:s');
@@ -1062,9 +1076,6 @@ final class Auth
             $pdo->commit();
 
             $csrf = self::establishWebSession($userId);
-            $libraryId = isset($row['library_id']) && $row['library_id'] !== null && (int)$row['library_id'] > 0
-                ? (int)$row['library_id']
-                : null;
 
             return [
                 'user' => self::publicUser($row, $pdo),
