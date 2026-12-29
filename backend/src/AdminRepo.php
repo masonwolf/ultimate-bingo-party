@@ -87,8 +87,49 @@ final class AdminRepo
     /**
      * @return array<int, array<string, mixed>>
      */
-    public static function listUsers(PDO $pdo): array
+    /**
+     * @param array<string, mixed> $opts
+     * @return array{users: array<int, array<string, mixed>>, pagination: array{page: int, pageSize: int, total: int, totalPages: int}}
+     */
+    public static function listUsers(PDO $pdo, array $opts = []): array
     {
+        $q = trim((string)($opts['q'] ?? ''));
+        $filter = strtolower(trim((string)($opts['filter'] ?? 'all')));
+        $page = max(1, (int)($opts['page'] ?? 1));
+        $pageSize = max(5, min(100, (int)($opts['pageSize'] ?? 25)));
+        $offset = ($page - 1) * $pageSize;
+
+        $where = [];
+        $params = [];
+
+        if ($q !== '') {
+            $where[] = '(LOWER(u.email) LIKE :q OR LOWER(u.username) LIKE :q)';
+            $params[':q'] = '%' . strtolower($q) . '%';
+        }
+
+        if ($filter === 'admin') {
+            $where[] = "u.role IN ('owner', 'admin')";
+        } elseif ($filter === 'pro') {
+            $where[] = "(u.role = 'owner' OR u.plan = 'pro')";
+        } elseif ($filter === 'free') {
+            $where[] = "(u.role <> 'owner' AND (u.plan IS NULL OR u.plan <> 'pro'))";
+        } elseif ($filter === 'card-authorized' || $filter === 'seller') {
+            $where[] = 'u.can_sell_cards = 1';
+        } elseif ($filter === 'live') {
+            $where[] = "EXISTS (SELECT 1 FROM game_sessions gs WHERE gs.host_user_id = u.id AND gs.status = 'active' AND gs.expires_at > UTC_TIMESTAMP())";
+        }
+
+        $whereSql = count($where) > 0 ? ('WHERE ' . implode(' AND ', $where)) : '';
+
+        $countStmt = $pdo->prepare("SELECT COUNT(*) FROM users u {$whereSql}");
+        $countStmt->execute($params);
+        $total = (int)$countStmt->fetchColumn();
+        $totalPages = max(1, (int)ceil($total / $pageSize));
+        if ($page > $totalPages) {
+            $page = $totalPages;
+            $offset = ($page - 1) * $pageSize;
+        }
+
         $sql = "
             SELECT
                 u.id,
@@ -108,46 +149,62 @@ final class AdminRepo
                 (SELECT COUNT(*) FROM game_sessions gs WHERE gs.host_user_id = u.id AND gs.status = 'active' AND gs.expires_at > UTC_TIMESTAMP()) AS active_session_count,
                 (SELECT COUNT(*) FROM user_api_tokens t WHERE t.user_id = u.id AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > UTC_TIMESTAMP())) AS active_token_count
             FROM users u
+            {$whereSql}
             ORDER BY (u.role = 'owner') DESC, (u.role = 'admin') DESC, u.created_at DESC
+            LIMIT :limit OFFSET :offset
         ";
-        $rows = $pdo->query($sql)->fetchAll();
+        $stmt = $pdo->prepare($sql);
+        foreach ($params as $k => $v) {
+            $stmt->bindValue($k, $v, PDO::PARAM_STR);
+        }
+        $stmt->bindValue(':limit', $pageSize, PDO::PARAM_INT);
+        $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+        $stmt->execute();
+        $rows = $stmt->fetchAll();
 
-        // Batch-fetch latest active session per user
+        // Batch-fetch latest active session only for users on this page
         $activeByUser = [];
-        $sessRows = $pdo->query(
-            "SELECT
-                gs.host_user_id,
-                gs.code,
-                gs.started,
-                gs.round_number,
-                gs.drawn_keys_json,
-                l.name AS library_name,
-                (SELECT COUNT(*) FROM session_players sp WHERE sp.session_id = gs.id AND sp.left_at IS NULL) AS player_count
-             FROM game_sessions gs
-             INNER JOIN libraries l ON l.id = gs.library_id
-             WHERE gs.status = 'active' AND gs.expires_at > UTC_TIMESTAMP()
-             ORDER BY gs.updated_at DESC"
-        )->fetchAll();
-        foreach ($sessRows as $sr) {
-            $uid = (int)$sr['host_user_id'];
-            if (isset($activeByUser[$uid])) {
-                continue;
-            }
-            $drawn = [];
-            if (!empty($sr['drawn_keys_json']) && is_string($sr['drawn_keys_json'])) {
-                $d = json_decode($sr['drawn_keys_json'], true);
-                if (is_array($d)) {
-                    $drawn = $d;
+        $pageUserIds = array_map(static fn($r) => (int)$r['id'], $rows);
+        if (count($pageUserIds) > 0) {
+            $placeholders = implode(',', array_fill(0, count($pageUserIds), '?'));
+            $sessStmt = $pdo->prepare(
+                "SELECT
+                    gs.host_user_id,
+                    gs.code,
+                    gs.started,
+                    gs.round_number,
+                    gs.drawn_keys_json,
+                    l.name AS library_name,
+                    (SELECT COUNT(*) FROM session_players sp WHERE sp.session_id = gs.id AND sp.left_at IS NULL) AS player_count
+                 FROM game_sessions gs
+                 INNER JOIN libraries l ON l.id = gs.library_id
+                 WHERE gs.status = 'active'
+                   AND gs.expires_at > UTC_TIMESTAMP()
+                   AND gs.host_user_id IN ({$placeholders})
+                 ORDER BY gs.updated_at DESC"
+            );
+            $sessStmt->execute($pageUserIds);
+            foreach ($sessStmt->fetchAll() as $sr) {
+                $uid = (int)$sr['host_user_id'];
+                if (isset($activeByUser[$uid])) {
+                    continue;
                 }
+                $drawn = [];
+                if (!empty($sr['drawn_keys_json']) && is_string($sr['drawn_keys_json'])) {
+                    $d = json_decode($sr['drawn_keys_json'], true);
+                    if (is_array($d)) {
+                        $drawn = $d;
+                    }
+                }
+                $activeByUser[$uid] = [
+                    'code' => (string)$sr['code'],
+                    'libraryName' => (string)$sr['library_name'],
+                    'roundNumber' => (int)($sr['round_number'] ?? 1),
+                    'drawnCount' => count($drawn),
+                    'playerCount' => (int)($sr['player_count'] ?? 0),
+                    'started' => !empty($sr['started']),
+                ];
             }
-            $activeByUser[$uid] = [
-                'code' => (string)$sr['code'],
-                'libraryName' => (string)$sr['library_name'],
-                'roundNumber' => (int)($sr['round_number'] ?? 1),
-                'drawnCount' => count($drawn),
-                'playerCount' => (int)($sr['player_count'] ?? 0),
-                'started' => !empty($sr['started']),
-            ];
         }
 
         $out = [];
@@ -175,7 +232,15 @@ final class AdminRepo
                 'createdAt' => $r['created_at'],
             ];
         }
-        return $out;
+        return [
+            'users' => $out,
+            'pagination' => [
+                'page' => $page,
+                'pageSize' => $pageSize,
+                'total' => $total,
+                'totalPages' => $totalPages,
+            ],
+        ];
     }
 
     /**
@@ -472,6 +537,41 @@ final class AdminRepo
             Http::json(400, ['ok' => false, 'error' => 'Owner accounts cannot be deleted through the API.']);
         }
 
+        $cancelledSubs = 0;
+        try {
+            $tblCheck = $pdo->query("SHOW TABLES LIKE 'pro_subscriptions'");
+            if ($tblCheck && $tblCheck->fetchColumn() !== false) {
+                $subStmt = $pdo->prepare(
+                    "SELECT stripe_subscription_id
+                     FROM pro_subscriptions
+                     WHERE user_id = :uid
+                       AND stripe_subscription_id IS NOT NULL
+                       AND stripe_subscription_id <> ''
+                       AND status IN ('active', 'trialing', 'past_due')"
+                );
+                $subStmt->execute([':uid' => $targetId]);
+                $subIds = $subStmt->fetchAll(PDO::FETCH_COLUMN);
+                if (is_array($subIds) && count($subIds) > 0 && StripeClient::isConfigured($pdo)) {
+                    foreach ($subIds as $subId) {
+                        $subIdStr = trim((string)$subId);
+                        if ($subIdStr === '') {
+                            continue;
+                        }
+                        try {
+                            StripeClient::cancelSubscriptionImmediately($pdo, $subIdStr);
+                            $cancelledSubs++;
+                        } catch (\Throwable $se) {
+                            error_log('[bingo-studio] admin user_delete stripe cancel failed for user ' . $targetId . ' sub ' . $subIdStr . ': ' . $se->getMessage());
+                        }
+                    }
+                }
+                $delSub = $pdo->prepare('DELETE FROM pro_subscriptions WHERE user_id = :uid');
+                $delSub->execute([':uid' => $targetId]);
+            }
+        } catch (\Throwable $e) {
+            error_log('[bingo-studio] admin user_delete pro_subscriptions cleanup warning: ' . $e->getMessage());
+        }
+
         $del = $pdo->prepare('DELETE FROM users WHERE id = :id');
         $del->execute([':id' => $targetId]);
 
@@ -479,6 +579,7 @@ final class AdminRepo
             'deletedUserId' => $targetId,
             'username' => (string)$target['username'],
             'email' => (string)$target['email'],
+            'cancelledSubscriptions' => $cancelledSubs,
         ]);
     }
 

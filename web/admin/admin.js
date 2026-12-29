@@ -44,6 +44,11 @@
     recoveryCodes: [],
     users: [],
     userFilter: 'all',
+    userSearch: '',
+    userPage: 1,
+    userPageSize: 25,
+    userTotal: 0,
+    userTotalPages: 1,
     selectedUserDetail: null,
     packs: [],
     activePack: null,
@@ -248,10 +253,30 @@
   }
 
   // ==================== TAB 1: USERS ====================
+  let userSearchDebounceTimer = null;
+
+  async function loadUsersList() {
+    const params = new URLSearchParams();
+    params.set('filter', state.userFilter || 'all');
+    params.set('page', String(state.userPage || 1));
+    params.set('pageSize', String(state.userPageSize || 25));
+    const q = (state.userSearch || '').trim();
+    if (q) params.set('q', q);
+
+    const us = await api('/admin/users?' + params.toString());
+    state.users = us.users || [];
+    const pg = us.pagination || {};
+    state.userPage = Number(pg.page) || 1;
+    state.userPageSize = Number(pg.pageSize) || state.userPageSize || 25;
+    state.userTotal = Number(pg.total) || state.users.length;
+    state.userTotalPages = Math.max(1, Number(pg.totalPages) || 1);
+    renderUsersTable();
+  }
+
   async function loadOverviewAndUsers() {
-    const [ov, us] = await Promise.all([
+    const [ov] = await Promise.all([
       api('/admin/overview'),
-      api('/admin/users')
+      loadUsersList()
     ]);
     syncProTiersUi();
     const o = ov.overview || {};
@@ -262,22 +287,42 @@
     $('statTokensSub').textContent = (o.activeApiTokens || 0) + ' Android tokens active';
     $('statTotalGames').textContent = String(o.totalGamesPlayed || 0);
     $('statLibrariesSub').textContent = (o.librariesTotal || 0) + ' libraries created';
+  }
 
-    state.users = us.users || [];
-    renderUsersTable();
+  function confirmDeleteUser(u, onDeleted) {
+    openConfirm(
+      '⚠️ Permanently Delete User?',
+      'This will permanently delete @' + u.username + ' (' + u.email + '), including ALL their custom libraries, paper card seeds, active sessions, and app tokens. Any active Pro subscription will be cancelled immediately. This action CANNOT be undone.',
+      'Permanently Delete',
+      async () => {
+        await api('/admin/users/delete', { method: 'POST', body: { userId: u.id } });
+        toast('Deleted user ' + u.username + ' (' + u.email + ')', 'ok');
+        if (typeof onDeleted === 'function') await onDeleted();
+      },
+      true
+    );
   }
 
   function renderUsersTable() {
     const showProCol = proTiersEnabled();
-    const q = ($('userSearchInput').value || '').trim().toLowerCase();
-    const list = state.users.filter((u) => {
-      const isPro = u.role === 'owner' || u.plan === 'pro';
-      if (showProCol && state.userFilter === 'pro' && !isPro) return false;
-      if (showProCol && state.userFilter === 'free' && isPro) return false;
-      if (state.userFilter === 'live' && !u.activeSession) return false;
-      if (q && !u.username.toLowerCase().includes(q) && !u.email.toLowerCase().includes(q)) return false;
-      return true;
-    });
+    const list = state.users || [];
+
+    const total = state.userTotal || 0;
+    const page = state.userPage || 1;
+    const pageSize = state.userPageSize || 25;
+    const totalPages = Math.max(1, state.userTotalPages || 1);
+    const startIdx = total === 0 ? 0 : ((page - 1) * pageSize + 1);
+    const endIdx = total === 0 ? 0 : Math.min(total, startIdx + list.length - 1);
+    if ($('usersPageSummary')) {
+      $('usersPageSummary').textContent = total === 0
+        ? 'Showing 0 users'
+        : ('Showing ' + startIdx + '–' + endIdx + ' of ' + total + ' user' + (total === 1 ? '' : 's'));
+    }
+    if ($('usersPageIndicator')) {
+      $('usersPageIndicator').textContent = 'Page ' + page + ' of ' + totalPages;
+    }
+    if ($('btnUsersPrevPage')) $('btnUsersPrevPage').disabled = page <= 1;
+    if ($('btnUsersNextPage')) $('btnUsersNextPage').disabled = page >= totalPages;
 
     const tbody = $('usersTableBody');
     if (list.length === 0) {
@@ -289,6 +334,7 @@
     list.forEach((u) => {
       const isOwner = u.role === 'owner';
       const isAdmin = u.role === 'admin';
+      const isSelf = state.actor && Number(state.actor.id) === Number(u.id);
       const isPro = isOwner || u.plan === 'pro';
       const canSell = Boolean(u.canSellCards);
       const roleClass = isOwner ? 'pill-owner' : (isAdmin ? 'pill-admin' : 'pill-user');
@@ -310,6 +356,10 @@
         '<span class="toggle-slider"></span>' +
         '<span class="switch-lbl">' + (canSell ? 'Yes' : 'No') + '</span></label></td>';
 
+      const deleteBtnHtml = (!isOwner && !isSelf)
+        ? '<button class="btn btn-sm btn-danger btn-delete-user" type="button" title="Permanently delete user">🗑</button>'
+        : '';
+
       const tr = document.createElement('tr');
       tr.innerHTML =
         '<td><button class="user-link" type="button">' + esc(u.username) + '</button>' +
@@ -323,10 +373,17 @@
         '<td><div class="row-actions">' +
           '<button class="btn btn-sm btn-send-reset" type="button"' + (state.settings && state.settings.emailConfigured ? '' : ' disabled') + ' title="' + (state.settings && state.settings.emailConfigured ? 'Send password reset link' : 'Configure Email Gateway in Settings') + '">🔑 Send Reset</button>' +
           '<button class="btn btn-sm btn-primary btn-details" type="button">Details →</button>' +
+          deleteBtnHtml +
         '</div></td>';
 
       tr.querySelector('.user-link').addEventListener('click', () => openUserDetail(u.id));
       tr.querySelector('.btn-details').addEventListener('click', () => openUserDetail(u.id));
+      const delBtn = tr.querySelector('.btn-delete-user');
+      if (delBtn) {
+        delBtn.addEventListener('click', () => {
+          confirmDeleteUser(u, loadOverviewAndUsers);
+        });
+      }
       const resetBtn = tr.querySelector('.btn-send-reset');
       resetBtn.addEventListener('click', () => {
         openConfirm(
@@ -440,6 +497,11 @@
       suspBtn.style.display = 'inline-flex';
       suspBtn.textContent = u.status === 'active' ? 'Suspend' : 'Unsuspend';
       suspBtn.className = 'btn btn-sm ' + (u.status === 'active' ? 'btn-danger' : 'btn-success');
+    }
+
+    const delDetailBtn = $('btnDetailDeleteUser');
+    if (delDetailBtn) {
+      delDetailBtn.style.display = (isOwner || isSelf) ? 'none' : 'inline-flex';
     }
 
     const detailResetBtn = $('btnDetailResetPw');
@@ -560,6 +622,20 @@
       suspending
     );
   });
+
+  const _btnDetailDeleteUser = $('btnDetailDeleteUser');
+  if (_btnDetailDeleteUser) {
+    _btnDetailDeleteUser.addEventListener('click', () => {
+      const d = state.selectedUserDetail;
+      if (!d || !d.user) return;
+      confirmDeleteUser(d.user, async () => {
+        state.selectedUserDetail = null;
+        $('userDetailView').style.display = 'none';
+        $('usersListView').style.display = 'block';
+        await loadOverviewAndUsers();
+      });
+    });
+  }
 
   $('btnDetailResetPw').addEventListener('click', () => {
     const d = state.selectedUserDetail;
@@ -1787,12 +1863,47 @@
   document.querySelectorAll('.chip[data-filter]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.userFilter = btn.dataset.filter;
+      state.userPage = 1;
       document.querySelectorAll('.chip[data-filter]').forEach((b) => b.classList.toggle('active', b === btn));
-      renderUsersTable();
+      loadUsersList().catch((err) => toast(err.message, 'err'));
     });
   });
 
-  $('userSearchInput').addEventListener('input', renderUsersTable);
+  $('userSearchInput').addEventListener('input', () => {
+    state.userSearch = ($('userSearchInput').value || '').trim();
+    state.userPage = 1;
+    clearTimeout(userSearchDebounceTimer);
+    userSearchDebounceTimer = setTimeout(() => {
+      loadUsersList().catch((err) => toast(err.message, 'err'));
+    }, 250);
+  });
+
+  if ($('usersPageSizeSelect')) {
+    $('usersPageSizeSelect').addEventListener('change', () => {
+      state.userPageSize = parseInt($('usersPageSizeSelect').value, 10) || 25;
+      state.userPage = 1;
+      loadUsersList().catch((err) => toast(err.message, 'err'));
+    });
+  }
+
+  if ($('btnUsersPrevPage')) {
+    $('btnUsersPrevPage').addEventListener('click', () => {
+      if (state.userPage > 1) {
+        state.userPage -= 1;
+        loadUsersList().catch((err) => toast(err.message, 'err'));
+      }
+    });
+  }
+
+  if ($('btnUsersNextPage')) {
+    $('btnUsersNextPage').addEventListener('click', () => {
+      if (state.userPage < state.userTotalPages) {
+        state.userPage += 1;
+        loadUsersList().catch((err) => toast(err.message, 'err'));
+      }
+    });
+  }
+
   $('btnRefreshUsers').addEventListener('click', () => loadOverviewAndUsers().then(() => toast('Refreshed', 'ok')).catch((err) => toast(err.message, 'err')));
 
   async function startAdmin2faSetup() {

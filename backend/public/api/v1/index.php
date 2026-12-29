@@ -1306,7 +1306,13 @@ try {
 
     if ($route === '/admin/users' && $method === 'GET') {
         Auth::requireAdmin($pdo, false);
-        Http::json(200, ['ok' => true, 'users' => AdminRepo::listUsers($pdo)]);
+        $res = AdminRepo::listUsers($pdo, [
+            'q' => (string)($_GET['q'] ?? ''),
+            'filter' => (string)($_GET['filter'] ?? 'all'),
+            'page' => (int)($_GET['page'] ?? 1),
+            'pageSize' => (int)($_GET['pageSize'] ?? 25),
+        ]);
+        Http::json(200, array_merge(['ok' => true], $res));
     }
 
     if (preg_match('#^/admin/users/(\d+)$#', $route, $m) && $method === 'GET') {
