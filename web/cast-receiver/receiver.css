@@ -303,9 +303,10 @@ body.theme-light .tv-code-val { background: #1e3a8a; color: #ffffff; }
   left: -24px;
   background-size: cover;
   background-position: center;
-  filter: blur(26px) brightness(0.42);
+  filter: blur(16px) brightness(0.42);
   opacity: 0.92;
-  transform: scale(1.08);
+  transform: translate3d(0, 0, 0) scale(1.08);
+  will-change: transform;
 }
 
 .stage-image-wrap {

@@ -533,9 +533,61 @@
     renderLobbyPlayers();
   }
 
+  // ==================== IMAGE PRELOADER & INCREMENTAL BOARD CACHE ====================
+  const preloadedImgCache = new Map();
+  let boardCacheSig = '';
+  const boardCellMap = new Map();
+  let lastRenderedImgUrl = '';
+  let lastRecentSig = '';
+
+  function preloadReceiverImages(items) {
+    if (!Array.isArray(items) || items.length === 0) return;
+    // Cap preload at 120 images to protect Chromecast RAM
+    const limit = Math.min(items.length, 120);
+    for (let i = 0; i < limit; i++) {
+      const it = items[i];
+      if (!it) continue;
+      const raw = it.imageUrl || it.imageDataUrl || '';
+      if (!raw) continue;
+      const url = resolveImageUrl(raw);
+      if (!url || preloadedImgCache.has(url)) continue;
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = url;
+      if (typeof img.decode === 'function') {
+        img.decode().catch(function () {});
+      }
+      preloadedImgCache.set(url, img);
+    }
+  }
+
   function renderBoard(items, calledSet, currentKey, colNames) {
     if (!Array.isArray(items) || items.length === 0) {
+      boardCacheSig = '';
+      boardCellMap.clear();
       dom.boardColumns.innerHTML = '<div class="board-empty">Waiting for bingo library…</div>';
+      return;
+    }
+
+    const sigParts = [colNames.join('|'), String(items.length)];
+    for (let i = 0; i < items.length; i++) {
+      sigParts.push(itemKey(items[i]) + ':' + (Number(items[i].column) || 1));
+    }
+    const nextSig = sigParts.join(';');
+
+    if (nextSig === boardCacheSig && boardCellMap.size > 0) {
+      boardCellMap.forEach(function (entry, k) {
+        const shouldCall = calledSet.has(k);
+        const shouldLatest = Boolean(currentKey && k === currentKey);
+        if (shouldCall !== entry.called) {
+          entry.el.classList.toggle('called', shouldCall);
+          entry.called = shouldCall;
+        }
+        if (shouldLatest !== entry.latest) {
+          entry.el.classList.toggle('latest', shouldLatest);
+          entry.latest = shouldLatest;
+        }
+      });
       return;
     }
 
@@ -555,6 +607,7 @@
       if (cols[c].length > maxRows) maxRows = cols[c].length;
     }
 
+    boardCellMap.clear();
     const frag = document.createDocumentFragment();
     for (let c = 0; c < 5; c++) {
       const colNum = c + 1;
@@ -576,12 +629,13 @@
           const it = cols[c][r];
           const k = itemKey(it);
           const isCalled = calledSet.has(k);
-          const isLatest = currentKey && k === currentKey;
+          const isLatest = Boolean(currentKey && k === currentKey);
           cell.className = 'board-cell col-' + colNum + (isCalled ? ' called' : '') + (isLatest ? ' latest' : '');
           const span = document.createElement('span');
           span.className = 'board-cell-text';
           span.textContent = it.label;
           cell.appendChild(span);
+          boardCellMap.set(k, { el: cell, called: isCalled, latest: isLatest });
         } else {
           cell.className = 'board-cell filler';
         }
@@ -592,6 +646,7 @@
       frag.appendChild(colWrap);
     }
 
+    boardCacheSig = nextSig;
     dom.boardColumns.innerHTML = '';
     dom.boardColumns.appendChild(frag);
     fitBoardText();
@@ -603,6 +658,10 @@
       ? drawnItems.slice(0, -1)
       : drawnItems;
     const recent = pool.slice(-5).reverse();
+    const recentSig = (includeCurrent !== false ? '1' : '0') + '|' + recent.map((it) => itemKey(it)).join(';');
+    if (recentSig === lastRecentSig) return;
+    lastRecentSig = recentSig;
+
     const frag = document.createDocumentFragment();
 
     for (let i = 0; i < 5; i++) {
@@ -867,6 +926,7 @@
     if (!current) {
       lastRenderedDrawKey = null;
       lastSeenCallKey = null;
+      lastRenderedImgUrl = '';
       currentCallShownAtMs = 0;
       stopLabelRevealTimer();
       stopFinalDrawExpiryTimer();
@@ -930,14 +990,18 @@
         dom.stageLabel.style.color = '';
         dom.stageLabel.style.textShadow = '';
         dom.stageBackdrop.style.display = 'block';
-        const safeBg = safeCssImageUrl(imgUrl);
-        dom.stageBackdrop.style.backgroundImage = safeBg ? ('url("' + safeBg + '")') : 'none';
         dom.stageImageWrap.style.display = 'flex';
-        dom.stageImage.onerror = applyGradientStage;
-        dom.stageImage.src = imgUrl;
+        if (imgUrl !== lastRenderedImgUrl) {
+          lastRenderedImgUrl = imgUrl;
+          const safeBg = safeCssImageUrl(imgUrl);
+          dom.stageBackdrop.style.backgroundImage = safeBg ? ('url("' + safeBg + '")') : 'none';
+          dom.stageImage.onerror = applyGradientStage;
+          dom.stageImage.src = imgUrl;
+        }
         dom.stageImage.alt = current.label || '';
-        dom.stageImage.classList.toggle('fit-contain', cfg.imageFit === 'contain');
+        dom.stageImage.classList.toggle('fit-contain', (cfg.imageFit || 'contain') !== 'cover');
       } else {
+        lastRenderedImgUrl = '';
         dom.stageImage.onerror = null;
         applyGradientStage();
       }
@@ -1065,6 +1129,7 @@
         state.items = p.items;
         state.itemByKey = new Map();
         p.items.forEach((it) => state.itemByKey.set(itemKey(it), it));
+        preloadReceiverImages(p.items);
       }
       state.drawnKeys = Array.isArray(p.drawnKeys) ? p.drawnKeys.map(String) : [];
       state.currentImageUrlOverride = p.currentImageUrl ? String(p.currentImageUrl) : '';
