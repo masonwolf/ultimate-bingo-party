@@ -142,6 +142,100 @@ final class StripeClient
     }
 
     /**
+     * Creates a Stripe Billing Portal session so a subscriber can manage cards,
+     * invoices, and cancellation directly on Stripe.
+     *
+     * @return array<string, mixed>
+     */
+    public static function createBillingPortalSession(PDO $pdo, string $customerId, string $returnUrl): array
+    {
+        if (!self::isConfigured($pdo)) {
+            throw new \RuntimeException('Stripe billing is not configured on this server yet.');
+        }
+        $cfg = SettingsRepo::getDecryptedStripeConfig($pdo);
+        $secretKey = trim((string)$cfg['stripeSecretKey']);
+
+        $ch = curl_init('https://api.stripe.com/v1/billing_portal/sessions');
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => http_build_query([
+                'customer' => $customerId,
+                'return_url' => $returnUrl,
+            ]),
+            CURLOPT_HTTPHEADER => [
+                'Authorization: Bearer ' . $secretKey,
+                'Content-Type: application/x-www-form-urlencoded',
+            ],
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 20,
+            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_SSL_VERIFYPEER => true,
+        ]);
+        $resp = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $err = curl_error($ch);
+        curl_close($ch);
+
+        if ($resp === false) {
+            throw new \RuntimeException('Stripe API request failed: ' . $err);
+        }
+        $decoded = json_decode((string)$resp, true);
+        if ($code < 200 || $code >= 300 || !is_array($decoded)) {
+            $msg = is_array($decoded) && isset($decoded['error']['message'])
+                ? (string)$decoded['error']['message']
+                : ('HTTP ' . $code);
+            throw new \RuntimeException('Stripe Billing Portal error: ' . $msg);
+        }
+        return $decoded;
+    }
+
+    /**
+     * Schedules a Stripe subscription to cancel at the end of the current paid period.
+     *
+     * @return array<string, mixed>
+     */
+    public static function cancelSubscriptionAtPeriodEnd(PDO $pdo, string $subscriptionId): array
+    {
+        if (!self::isConfigured($pdo)) {
+            throw new \RuntimeException('Stripe billing is not configured on this server yet.');
+        }
+        $cfg = SettingsRepo::getDecryptedStripeConfig($pdo);
+        $secretKey = trim((string)$cfg['stripeSecretKey']);
+
+        $ch = curl_init('https://api.stripe.com/v1/subscriptions/' . rawurlencode($subscriptionId));
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => http_build_query([
+                'cancel_at_period_end' => 'true',
+            ]),
+            CURLOPT_HTTPHEADER => [
+                'Authorization: Bearer ' . $secretKey,
+                'Content-Type: application/x-www-form-urlencoded',
+            ],
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 20,
+            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_SSL_VERIFYPEER => true,
+        ]);
+        $resp = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $err = curl_error($ch);
+        curl_close($ch);
+
+        if ($resp === false) {
+            throw new \RuntimeException('Stripe API request failed: ' . $err);
+        }
+        $decoded = json_decode((string)$resp, true);
+        if ($code < 200 || $code >= 300 || !is_array($decoded)) {
+            $msg = is_array($decoded) && isset($decoded['error']['message'])
+                ? (string)$decoded['error']['message']
+                : ('HTTP ' . $code);
+            throw new \RuntimeException('Stripe cancellation error: ' . $msg);
+        }
+        return $decoded;
+    }
+
+    /**
      * Verifies Stripe-Signature HMAC-SHA256 webhook header with 300s timestamp tolerance.
      */
     public static function verifyWebhookSignature(string $rawBody, string $sigHeader, string $webhookSecret): bool
