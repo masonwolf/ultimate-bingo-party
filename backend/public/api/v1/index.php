@@ -713,6 +713,17 @@ try {
         Http::json(200, ['ok' => true, 'libraryId' => $libId, 'bundles' => $bundles]);
     }
 
+    if ($route === '/libraries/paper-seeds/bundle-seeds' && $method === 'GET') {
+        $user = Auth::requireUser($pdo, false);
+        $libId = isset($_GET['libraryId']) ? (int)$_GET['libraryId'] : 0;
+        $batchLabel = isset($_GET['batchLabel']) ? (string)$_GET['batchLabel'] : '';
+        if ($libId <= 0) {
+            Http::json(400, ['ok' => false, 'error' => 'Valid libraryId is required.']);
+        }
+        $bundle = LibraryRepo::getPaperSeedBundleSeeds($pdo, (int)$user['id'], $libId, $batchLabel);
+        Http::json(200, array_merge(['ok' => true, 'libraryId' => $libId], $bundle));
+    }
+
     if (preg_match('#^/libraries/(\d+)$#', $route, $m) && $method === 'GET') {
         $user = Auth::requireUser($pdo, false);
         $lib = LibraryRepo::getForUser($pdo, (int)$user['id'], (int)$m[1]);

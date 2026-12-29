@@ -680,6 +680,73 @@ final class LibraryRepo
     }
 
     /**
+     * Returns the exact deterministic seed IDs and metadata for a single paper seed bundle.
+     *
+     * @return array{batchLabel: string, displayLabel: string, hasFreeSpace: bool, seeds: array<int, int>, isExpired: bool}
+     */
+    public static function getPaperSeedBundleSeeds(
+        PDO $pdo,
+        int $userId,
+        int $libraryId,
+        string $batchLabel
+    ): array {
+        $chk = $pdo->prepare('SELECT id FROM libraries WHERE id = :id AND owner_user_id = :uid LIMIT 1');
+        $chk->execute([':id' => $libraryId, ':uid' => $userId]);
+        if ($chk->fetch() === false) {
+            Http::json(404, ['ok' => false, 'error' => 'Library not found.']);
+        }
+
+        $trim = trim($batchLabel);
+        $isUnlabeled = ($trim === '' || $trim === '(Unlabeled Batch)');
+
+        if ($isUnlabeled) {
+            $stmt = $pdo->prepare(
+                "SELECT seed, has_free_space, expired_at
+                 FROM library_paper_seeds
+                 WHERE library_id = :lid AND owner_user_id = :uid
+                   AND (batch_label IS NULL OR TRIM(batch_label) = '')
+                 ORDER BY id ASC"
+            );
+            $stmt->execute([':lid' => $libraryId, ':uid' => $userId]);
+        } else {
+            $stmt = $pdo->prepare(
+                "SELECT seed, has_free_space, expired_at
+                 FROM library_paper_seeds
+                 WHERE library_id = :lid AND owner_user_id = :uid
+                   AND TRIM(batch_label) = :lbl
+                 ORDER BY id ASC"
+            );
+            $stmt->execute([':lid' => $libraryId, ':uid' => $userId, ':lbl' => $trim]);
+        }
+
+        $rows = $stmt->fetchAll();
+        if (empty($rows)) {
+            Http::json(404, ['ok' => false, 'error' => 'Paper seed bundle not found.']);
+        }
+
+        $seeds = [];
+        $hasFreeSpace = true;
+        $allExpired = true;
+        foreach ($rows as $idx => $r) {
+            $seeds[] = (int)$r['seed'];
+            if ($idx === 0) {
+                $hasFreeSpace = !isset($r['has_free_space']) || !empty($r['has_free_space']);
+            }
+            if ($r['expired_at'] === null) {
+                $allExpired = false;
+            }
+        }
+
+        return [
+            'batchLabel' => $isUnlabeled ? '' : $trim,
+            'displayLabel' => $isUnlabeled ? '(Unlabeled Batch)' : $trim,
+            'hasFreeSpace' => $hasFreeSpace,
+            'seeds' => $seeds,
+            'isExpired' => $allExpired,
+        ];
+    }
+
+    /**
      * Renames an active paper seed bundle for a user-owned library.
      */
     public static function renamePaperSeedBundle(

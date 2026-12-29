@@ -211,6 +211,7 @@ async function run() {
     '/libraries',
     '/libraries/quota',
     '/libraries/paper-seeds/bundles',
+    '/libraries/paper-seeds/bundle-seeds',
     '/sessions',
     '/pro/store',
     '/pro/subscription',
@@ -378,6 +379,16 @@ async function run() {
               headers: authHeaders,
               body: JSON.stringify({ libraryId: libId, oldLabel: 'CI Smoke Batch', newLabel: 'CI Smoke Renamed' }),
             }, (r) => requireJson(r) || (Number(r.json.updated) < 1 ? 'expected updated >= 1' : null));
+
+            await expectStatus('GET /libraries/paper-seeds/bundle-seeds (Pro)', `${API}/libraries/paper-seeds/bundle-seeds?libraryId=${libId}&batchLabel=${encodeURIComponent('CI Smoke Renamed')}`, 200, {
+              headers: authHeaders,
+            }, (r) => {
+              const err = requireJson(r);
+              if (err) return err;
+              if (!Array.isArray(r.json.seeds) || r.json.seeds.length !== 2) return `expected 2 seeds, got ${JSON.stringify(r.json.seeds)}`;
+              if (!r.json.seeds.includes(100101) || !r.json.seeds.includes(100102)) return `unexpected seed IDs: ${JSON.stringify(r.json.seeds)}`;
+              return null;
+            });
 
             const expRes = await expectStatus('POST /libraries/paper-seeds/bundle-expire (Pro)', `${API}/libraries/paper-seeds/bundle-expire`, 200, {
               method: 'POST',
