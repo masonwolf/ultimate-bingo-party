@@ -128,12 +128,9 @@ class MainActivity : AppCompatActivity() {
                     AppScreen.AUTH -> AuthScreen(
                         busy = ui.busy,
                         errorMessage = ui.errorMessage,
-                        pending2faChallengeToken = ui.pending2faChallengeToken,
                         onSignIn = vm::signIn,
                         onRegister = vm::register,
-                        onPlayAsGuest = vm::playAsGuest,
-                        onSubmit2fa = vm::submitTwoFactorCode,
-                        onCancel2fa = vm::cancelTwoFactor
+                        onPlayAsGuest = vm::playAsGuest
                     )
 
                     AppScreen.LIBRARIES -> LibraryPickerScreen(

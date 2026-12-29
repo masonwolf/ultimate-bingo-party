@@ -417,6 +417,13 @@ final class Auth
         if (($user['role'] ?? 'user') !== 'owner') {
             Http::json(403, ['ok' => false, 'error' => 'Owner administrator access required.']);
         }
+        $ctx = self::context($pdo);
+        if (($ctx['authMode'] ?? '') !== 'session') {
+            Http::json(403, [
+                'ok' => false,
+                'error' => 'Admin console access requires signing in on the web portal with 2-Factor Authentication.',
+            ]);
+        }
         if (empty($user['totpEnabled'])) {
             Http::json(403, [
                 'ok' => false,
@@ -1111,11 +1118,6 @@ final class Auth
             if (($row['status'] ?? '') !== 'active') {
                 $pdo->commit();
                 Http::json(403, ['ok' => false, 'error' => 'This account has been suspended. Please contact the administrator.']);
-            }
-
-            if (self::isAdmin($row) && empty($row['totp_enabled'])) {
-                $pdo->commit();
-                Http::json(403, ['ok' => false, 'error' => 'Your admin account requires 2-Factor Authentication setup first.']);
             }
 
             $userId = (int)$row['id'];

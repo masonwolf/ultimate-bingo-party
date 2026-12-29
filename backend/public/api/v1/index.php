@@ -296,21 +296,6 @@ try {
         $login = (string)($body['login'] ?? ($body['username'] ?? ($body['email'] ?? '')));
         $deviceName = (string)($body['deviceName'] ?? 'Android Caller');
         $row = Auth::verifyCredentials($pdo, $login, (string)($body['password'] ?? ''));
-        if (Auth::isAdmin($row) && !empty($row['totp_enabled'])) {
-            $challengeToken = Auth::createTwoFactorChallenge($pdo, (int)$row['id'], 'api', $deviceName);
-            Http::json(200, [
-                'ok' => true,
-                'requires2fa' => true,
-                'challengeToken' => $challengeToken,
-            ]);
-        }
-        if (Auth::isAdmin($row) && empty($row['totp_enabled'])) {
-            Http::json(200, [
-                'ok' => true,
-                'requires2faSetup' => true,
-                'error' => 'Your admin account requires 2-Factor Authentication setup. Please sign in on the web portal to scan your Authenticator QR code first.',
-            ]);
-        }
         $issued = Auth::issueApiToken($pdo, (int)$row['id'], $deviceName);
         Http::json(200, [
             'ok' => true,
