@@ -63,3 +63,24 @@ jobs:
             plugins/**
             cgi-bin/**
             .well-known/acme-challenge/**
+
+  smoke-test:
+    needs: deploy
+    runs-on: ubuntu-latest
+    environment: ${{ github.ref_name == 'main' && 'production' || 'stage' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Run post-deploy smoke tests
+        env:
+          BASE_URL: ${{ github.ref_name == 'main' && 'https://ultimatebingo.party' || 'https://stage.ultimatebingo.party' }}
+          SITE_URL: ${{ github.ref_name == 'main' && 'https://ultimatebingoparty.com' || 'https://stage.ultimatebingoparty.com' }}
+          SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
+        run: node tests/smoke.mjs
