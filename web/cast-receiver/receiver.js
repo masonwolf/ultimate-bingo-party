@@ -353,8 +353,32 @@
   }
 
   let pendingImgSwapId = 0;
+  let imgSwapPending = false;
   let pendingTimerAfterSwap = null;
   let timerTransitionEndAt = 0;
+  let timerSafetyTimeout = null;
+
+  function clearTimerSafety() {
+    if (timerSafetyTimeout) {
+      clearTimeout(timerSafetyTimeout);
+      timerSafetyTimeout = null;
+    }
+  }
+
+  function flushPendingTimerIfReady() {
+    if (!pendingTimerAfterSwap) return;
+    if (imgSwapPending) return;
+    const prevLeft = timerTransitionEndAt - performance.now();
+    if (prevLeft > 60 && prevLeft <= 2200) {
+      clearTimerSafety();
+      timerSafetyTimeout = setTimeout(flushPendingTimerIfReady, Math.ceil(prevLeft));
+      return;
+    }
+    clearTimerSafety();
+    const t = pendingTimerAfterSwap;
+    pendingTimerAfterSwap = null;
+    applyAutoDrawTimerImmediate(t);
+  }
 
   function applyAutoDrawTimerImmediate(timer) {
     if (!dom.autoDrawTimerWrap || !dom.autoDrawTimerFill) return;
@@ -402,24 +426,31 @@
   function applyAutoDrawTimer(timer) {
     // If paused or clearing timer, apply immediately
     if (!timer || !timer.active || timer.paused) {
+      clearTimerSafety();
       pendingTimerAfterSwap = null;
       applyAutoDrawTimerImmediate(timer);
       return;
     }
-    // If a new full-ish draw timer arrives while the previous bar still has < 2200ms left,
-    // queue it so the previous bar smoothly finishes right at 0 instead of freezing early!
     const prevLeft = timerTransitionEndAt - performance.now();
     const isFreshReset = (Number(timer.remainingSec) || 0) >= ((Number(timer.durationSec) || 1) * 0.75);
-    if (isFreshReset && prevLeft > 60 && prevLeft <= 2200) {
+    // Hold the new draw's timer until BOTH:
+    //   1. the previous bar finishes smoothly to 0 (if < 2.2s left), AND
+    //   2. the new image finishes decoding (imgSwapPending === false)
+    if (imgSwapPending || (isFreshReset && prevLeft > 60 && prevLeft <= 2200)) {
       pendingTimerAfterSwap = timer;
-      setTimeout(function () {
+      clearTimerSafety();
+      // Safety fallback so a slow/hung image host can never freeze the timer bar
+      const waitMs = Math.max(imgSwapPending ? 2500 : 0, (prevLeft > 60 && prevLeft <= 2200) ? Math.ceil(prevLeft) : 0);
+      timerSafetyTimeout = setTimeout(function () {
         if (pendingTimerAfterSwap === timer) {
+          imgSwapPending = false;
           pendingTimerAfterSwap = null;
           applyAutoDrawTimerImmediate(timer);
         }
-      }, Math.ceil(prevLeft));
+      }, waitMs);
       return;
     }
+    clearTimerSafety();
     pendingTimerAfterSwap = null;
     applyAutoDrawTimerImmediate(timer);
   }
@@ -1020,6 +1051,7 @@
         if (imgUrl !== lastRenderedImgUrl) {
           lastRenderedImgUrl = imgUrl;
           const swapId = ++pendingImgSwapId;
+          imgSwapPending = true;
           const safeBg = safeCssImageUrl(imgUrl);
           // Immediately hide the old image AND overlay while decoding so they arrive together
           dom.stageImage.style.opacity = '0';
@@ -1028,17 +1060,14 @@
 
           const commitSwap = function () {
             if (swapId !== pendingImgSwapId) return;
+            imgSwapPending = false;
             dom.stageBackdrop.style.backgroundImage = safeBg ? ('url("' + safeBg + '")') : 'none';
             dom.stageImage.onerror = applyGradientStage;
             dom.stageImage.src = imgUrl;
             dom.stageImage.style.opacity = '1';
             dom.stageBackdrop.style.opacity = '0.92';
             dom.stageOverlay.style.opacity = '1';
-            if (pendingTimerAfterSwap && (timerTransitionEndAt - performance.now()) <= 60) {
-              const t = pendingTimerAfterSwap;
-              pendingTimerAfterSwap = null;
-              applyAutoDrawTimerImmediate(t);
-            }
+            flushPendingTimerIfReady();
           };
 
           const cached = preloadedImgCache.get(imgUrl);
@@ -1058,8 +1087,10 @@
             };
             loader.onerror = function () {
               if (swapId !== pendingImgSwapId) return;
+              imgSwapPending = false;
               dom.stageOverlay.style.opacity = '1';
               applyGradientStage();
+              flushPendingTimerIfReady();
             };
             loader.src = imgUrl;
           }
@@ -1068,12 +1099,14 @@
         }
       } else {
         ++pendingImgSwapId;
+        imgSwapPending = false;
         lastRenderedImgUrl = '';
         dom.stageImage.style.opacity = '1';
         dom.stageBackdrop.style.opacity = '0.92';
         dom.stageOverlay.style.opacity = '1';
         dom.stageImage.onerror = null;
         applyGradientStage();
+        flushPendingTimerIfReady();
       }
 
       dom.stageColumnBadge.className = 'stage-column-badge col-' + colNum;
