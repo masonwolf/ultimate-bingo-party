@@ -97,7 +97,7 @@ try {
             (string)($body['password'] ?? ''),
             $requireVerify
         );
-        $user = Auth::publicUser($row);
+        $user = Auth::publicUser($row, $pdo);
 
         if ($requireVerify && ($row['role'] ?? 'user') !== 'owner') {
             $branding = SettingsRepo::getPublicBranding($pdo);
@@ -139,6 +139,49 @@ try {
         Http::json(200, ['ok' => true]);
     }
 
+    if ($route === '/auth/resend-verification' && $method === 'POST') {
+        Auth::checkRateLimit($pdo);
+        $body = Http::readJsonBody();
+        $login = trim((string)($body['login'] ?? $body['email'] ?? ''));
+        if ($login === '') {
+            Http::json(400, ['ok' => false, 'error' => 'Please enter your email address or username.']);
+        }
+        $sel = $pdo->prepare(
+            "SELECT id, email, username, status, email_verified_at
+             FROM users
+             WHERE LOWER(email) = LOWER(:l1) OR LOWER(username) = LOWER(:l2)
+             LIMIT 1"
+        );
+        $sel->execute([':l1' => $login, ':l2' => $login]);
+        $row = $sel->fetch();
+        if (is_array($row) && ($row['status'] ?? '') === 'active' && empty($row['email_verified_at'])) {
+            $branding = SettingsRepo::getPublicBranding($pdo);
+            $siteName = (string)($branding['siteName'] ?: 'Ultimate Bingo Party');
+            $domain = preg_replace('/^https?:\/\//i', '', rtrim((string)($branding['primaryDomain'] ?: 'ultimatebingo.party'), '/')) ?? 'ultimatebingo.party';
+            $host = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
+            if (str_starts_with($host, 'stage.') && !str_starts_with($domain, 'stage.')) {
+                $domain = 'stage.' . $domain;
+            }
+            $rawToken = Auth::createEmailVerificationToken($pdo, (int)$row['id']);
+            $verifyUrl = 'https://' . $domain . '/studio/?verifyEmailToken=' . rawurlencode($rawToken);
+            $safeName = htmlspecialchars((string)$row['username'], ENT_QUOTES, 'UTF-8');
+            $safeSite = htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8');
+            $safeUrl = htmlspecialchars($verifyUrl, ENT_QUOTES, 'UTF-8');
+            try {
+                Mailer::send(
+                    $pdo,
+                    (string)$row['email'],
+                    "Confirm your email — {$siteName}",
+                    "<p>Hi {$safeName},</p><p>Please confirm your email address to activate your {$safeSite} account:</p><p><a href=\"{$safeUrl}\">Confirm Email Address</a></p><p>This link expires in 24 hours.</p>",
+                    "Hi {$row['username']},\n\nConfirm your {$siteName} email address:\n{$verifyUrl}\n\nThis link expires in 24 hours."
+                );
+            } catch (\Throwable $e) {
+                error_log('[bingo-studio mail] resend verify failed: ' . $e->getMessage());
+            }
+        }
+        Http::json(200, ['ok' => true, 'message' => 'If that account is unverified, a new confirmation link has been sent.']);
+    }
+
     if ($route === '/auth/reset-password' && $method === 'POST') {
         $body = Http::readJsonBody();
         Auth::resetPasswordWithToken($pdo, (string)($body['token'] ?? ''), (string)($body['newPassword'] ?? ''));
@@ -158,7 +201,7 @@ try {
             ]);
         }
         $csrf = Auth::establishWebSession((int)$row['id']);
-        $pubUser = Auth::publicUser($row);
+        $pubUser = Auth::publicUser($row, $pdo);
         Http::json(200, [
             'ok' => true,
             'user' => $pubUser,
@@ -186,7 +229,7 @@ try {
         $deviceName = (string)($body['deviceName'] ?? 'Android Guest');
         $guestRow = Auth::ensureGuestProfile($pdo);
         $issued = Auth::issueGuestApiToken($pdo, (int)$guestRow['id'], $deviceName);
-        $pubGuest = Auth::publicUser($guestRow);
+        $pubGuest = Auth::publicUser($guestRow, $pdo);
         $pubGuest['isGuest'] = true;
         $pubGuest['canSellCards'] = false;
         $pubGuest['entitlements']['canSellDigitalCards'] = false;
@@ -274,7 +317,7 @@ try {
             'token' => $issued['token'],
             'tokenId' => $issued['tokenId'],
             'deviceName' => $issued['deviceName'],
-            'user' => Auth::publicUser($row),
+            'user' => Auth::publicUser($row, $pdo),
         ]);
     }
 
@@ -284,7 +327,7 @@ try {
         $code = (string)($body['code'] ?? '');
         $res = Auth::verifyAndConsumeTwoFactorChallenge($pdo, $challengeToken, $code);
         $userRow = $res['user'];
-        $pubUser = Auth::publicUser($userRow);
+        $pubUser = Auth::publicUser($userRow, $pdo);
         if ($res['channel'] === 'api') {
             $issued = Auth::issueApiToken($pdo, (int)$userRow['id'], $res['deviceName'] ?? 'Android Caller');
             Http::json(200, [
@@ -382,7 +425,7 @@ try {
         Http::json(200, [
             'ok' => true,
             'recoveryCodes' => $recoveryCodes,
-            'user' => Auth::publicUser($row),
+            'user' => Auth::publicUser($row, $pdo),
         ]);
     }
 

@@ -1,0 +1,465 @@
+/**
+ * Ultimate Bingo Party — Automated Post-Deploy API & Functional Smoke Suite
+ * Zero external dependencies (Node 18+ built-in fetch).
+ *
+ * Usage:
+ *   BASE_URL=https://stage.ultimatebingo.party SITE_URL=https://stage.ultimatebingoparty.com node tests/smoke.mjs
+ *
+ * Optional authenticated E2E (creates & cleans up throwaway libraries + game session):
+ *   SMOKE_EMAIL=... SMOKE_PASSWORD=... node tests/smoke.mjs
+ *
+ * Optional admin API smoke (Bearer token for an admin/owner account without 2FA prompt):
+ *   SMOKE_ADMIN_TOKEN=... node tests/smoke.mjs
+ */
+
+const BASE_URL = (process.env.BASE_URL || 'https://stage.ultimatebingo.party').replace(/\/+$/, '');
+const SITE_URL = (process.env.SITE_URL || '').replace(/\/+$/, '');
+const API = `${BASE_URL}/api/v1`;
+const SMOKE_EMAIL = process.env.SMOKE_EMAIL || '';
+const SMOKE_PASSWORD = process.env.SMOKE_PASSWORD || '';
+const SMOKE_ADMIN_TOKEN = process.env.SMOKE_ADMIN_TOKEN || '';
+
+let passed = 0;
+let failed = 0;
+
+function ok(name, detail = '') {
+  passed++;
+  console.log(`  PASS  ${name}${detail ? ` (${detail})` : ''}`);
+}
+
+function fail(name, err) {
+  failed++;
+  console.error(`  FAIL  ${name}: ${err}`);
+}
+
+async function req(url, opts = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const res = await fetch(url, { ...opts, signal: controller.signal });
+    const text = await res.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch {}
+    return { status: res.status, text, json, headers: res.headers };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function expectStatus(name, url, expectedStatuses, opts = {}, checkFn = null) {
+  const allowed = Array.isArray(expectedStatuses) ? expectedStatuses : [expectedStatuses];
+  try {
+    const r = await req(url, opts);
+    if (!allowed.includes(r.status)) {
+      return fail(name, `expected HTTP ${allowed.join('|')}, got ${r.status} (${r.text.slice(0, 140)})`);
+    }
+    if (checkFn) {
+      const msg = checkFn(r);
+      if (msg) return fail(name, msg);
+    }
+    ok(name, `HTTP ${r.status}`);
+    return r;
+  } catch (e) {
+    fail(name, e.message);
+    return null;
+  }
+}
+
+function requireJson(r) {
+  if (!r.json || typeof r.json !== 'object') {
+    return `expected JSON body, got non-JSON (${r.text.slice(0, 80)})`;
+  }
+  return null;
+}
+
+function makeItems(count) {
+  const items = [];
+  for (let i = 1; i <= count; i++) {
+    items.push({
+      number: i,
+      label: `Smoke Item ${i}`,
+      column: ((i - 1) % 5) + 1,
+    });
+  }
+  return items;
+}
+
+async function run() {
+  console.log(`\n=== UBP API & Functional Smoke Suite against ${BASE_URL} ===\n`);
+
+  // 1. Static Frontend Routes
+  console.log('[1] Static pages & assets');
+  const staticPaths = [
+    '/',
+    '/login',
+    '/studio/',
+    '/admin/',
+    '/display/',
+    '/display/display.css',
+    '/display/display.js',
+    '/cast-receiver/',
+    '/cast-receiver/receiver.css',
+    '/cast-receiver/receiver.js',
+    '/play/play.js',
+    '/shared/api-client.js',
+    '/shared/branding.js',
+    '/shared/prng.js',
+    '/shared/card-renderer.js',
+    '/shared/pdf-builder.js',
+    '/shared/sync.js',
+  ];
+  for (const p of staticPaths) {
+    await expectStatus(`GET ${p}`, `${BASE_URL}${p}`, 200);
+  }
+  if (SITE_URL) {
+    await expectStatus(`GET ${SITE_URL}/`, `${SITE_URL}/`, 200);
+  }
+
+  // 2. Public API & Health
+  console.log('\n[2] Health & public API endpoints');
+  await expectStatus('GET /api/v1/health.php', `${API}/health.php`, 200, {}, (r) =>
+    requireJson(r) || (!r.json.ok ? 'ok !== true' : null) || (r.json.database !== 'connected' ? `database=${r.json.database}` : null)
+  );
+  await expectStatus('GET /api/v1/health', `${API}/health`, 200, {}, (r) =>
+    requireJson(r) || (!r.json.ok ? 'ok !== true' : null)
+  );
+  await expectStatus('GET /api/v1/branding', `${API}/branding`, 200, {}, requireJson);
+
+  await expectStatus('GET /api/v1/pro/public-catalog', `${API}/pro/public-catalog`, 200, {}, (r) => {
+    const err = requireJson(r);
+    if (err) return err;
+    if (!r.json.ok) return 'ok !== true';
+    if (typeof r.json.subscriptionsEnabled !== 'boolean') return 'missing subscriptionsEnabled boolean';
+    if ('soldCount' in r.json || 'maxSales' in r.json || 'remaining' in r.json) {
+      return 'leaked internal seat count fields in public-catalog';
+    }
+    return null;
+  });
+
+  await expectStatus('GET /api/v1/pro/lifetime-availability', `${API}/pro/lifetime-availability`, 200, {}, (r) => {
+    const err = requireJson(r);
+    if (err) return err;
+    if (!r.json.ok) return 'ok !== true';
+    if (typeof r.json.lifetimeAvailable !== 'boolean') return 'missing lifetimeAvailable boolean';
+    if ('soldCount' in r.json || 'maxSales' in r.json || 'remaining' in r.json) {
+      return 'leaked internal seat count fields in lifetime-availability';
+    }
+    return null;
+  });
+
+  // 3. Signup, Auth Guardrails & Public Play Errors
+  console.log('\n[3] Signup, auth guardrails & public error contracts');
+  await expectStatus('POST /auth/register (bad email -> 400 JSON)', `${API}/auth/register`, [400, 429], {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'not-an-email', username: 'smokebad', password: 'StrongPassword123!' }),
+  }, requireJson);
+
+  await expectStatus('POST /auth/register (weak password -> 400 JSON)', `${API}/auth/register`, [400, 429], {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'smoke-weak@example.invalid', username: 'smokeweak1', password: '123' }),
+  }, requireJson);
+
+  await expectStatus('POST /auth/login (invalid creds -> 401 JSON)', `${API}/auth/login`, [401, 429], {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ login: 'nonexistent-smoke-user@example.invalid', password: 'wrong-password-123' }),
+  }, requireJson);
+
+  await expectStatus('POST /auth/resend-verification (empty -> 400 JSON)', `${API}/auth/resend-verification`, [400, 429], {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ login: '' }),
+  }, requireJson);
+
+  await expectStatus('POST /auth/resend-verification (unknown -> 200 no leak)', `${API}/auth/resend-verification`, [200, 429], {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ login: 'nobody-smoke-test@example.invalid' }),
+  }, requireJson);
+
+  await expectStatus('POST /auth/verify-email (bad token -> 400 JSON)', `${API}/auth/verify-email`, [400, 404], {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: 'invalid-smoke-token-000' }),
+  }, requireJson);
+
+  await expectStatus('POST /auth/reset-password (bad token -> 400 JSON)', `${API}/auth/reset-password`, [400, 404], {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: 'invalid-reset-token-000', newPassword: 'StrongPassword123!' }),
+  }, requireJson);
+
+  await expectStatus('POST /auth/guest (empty name -> 400 JSON)', `${API}/auth/guest`, [400, 429], {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ playerName: '' }),
+  }, requireJson);
+
+  await expectStatus('GET /play/info (invalid code -> 400|404 JSON)', `${API}/play/info?code=ZZZ`, [400, 404], {}, requireJson);
+
+  // 4. Protected Endpoint Auth Matrix
+  console.log('\n[4] Protected endpoint auth checks');
+  await expectStatus('GET /auth/me (unauth -> 200 user:null)', `${API}/auth/me`, 200, {}, (r) =>
+    requireJson(r) || (r.json.user !== null && r.json.user !== undefined ? 'expected user: null when unauthenticated' : null)
+  );
+  const protectedGets = [
+    '/auth/tokens',
+    '/settings/display',
+    '/catalog',
+    '/libraries',
+    '/sessions',
+    '/pro/store',
+    '/pro/subscription',
+    '/pro/admin/settings',
+    '/admin/overview',
+    '/admin/settings',
+    '/admin/users',
+    '/admin/sessions',
+    '/admin/audit',
+  ];
+  for (const p of protectedGets) {
+    await expectStatus(`GET ${p} (unauth -> 401)`, `${API}${p}`, 401, {}, requireJson);
+  }
+  const protectedPosts = [
+    '/libraries/save',
+    '/libraries/delete',
+    '/libraries/paper-seeds/register',
+    '/sessions/publish',
+    '/pro/subscription/portal',
+    '/pro/subscription/cancel',
+  ];
+  for (const p of protectedPosts) {
+    await expectStatus(`POST ${p} (unauth -> 401)`, `${API}${p}`, 401, { method: 'POST' }, requireJson);
+  }
+
+  // 5. Stripe Webhook Signature Check
+  console.log('\n[5] Webhook security');
+  await expectStatus('POST /webhooks/stripe (bad sig -> 400)', `${API}/webhooks/stripe`, 400, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Stripe-Signature': 't=1,v1=deadbeef' },
+    body: JSON.stringify({ type: 'checkout.session.completed' }),
+  }, requireJson);
+
+  // 6. Authenticated E2E Functional Tests (Library, Reveal, Seeds, Live Caller, Player Card, RBAC)
+  if (SMOKE_EMAIL && SMOKE_PASSWORD) {
+    console.log('\n[6] Authenticated E2E (account, libraries, live caller, player cards, RBAC)');
+    const loginRes = await expectStatus('POST /auth/token-login (smoke user)', `${API}/auth/token-login`, 200, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ login: SMOKE_EMAIL, password: SMOKE_PASSWORD, deviceName: 'CI Smoke Test' }),
+    }, requireJson);
+
+    if (loginRes?.json?.token) {
+      const authHeaders = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${loginRes.json.token}`,
+      };
+      const createdLibIds = [];
+      let liveCode = null;
+
+      try {
+        // Subscription & Pro Entitlement Consistency
+        const [meRes, storeRes, subRes] = await Promise.all([
+          expectStatus('GET /auth/me (authed)', `${API}/auth/me`, 200, { headers: authHeaders }, requireJson),
+          expectStatus('GET /pro/store (authed)', `${API}/pro/store`, 200, { headers: authHeaders }, requireJson),
+          expectStatus('GET /pro/subscription (authed)', `${API}/pro/subscription`, 200, { headers: authHeaders }, requireJson),
+        ]);
+        const loginIsPro = Boolean(loginRes.json.user?.isPro);
+        const meIsPro = Boolean(meRes?.json?.user?.isPro);
+        const subIsPro = Boolean(subRes?.json?.isPro);
+        const storeIsPro = Boolean(storeRes?.json?.proLifetime?.alreadyPro);
+        if (loginIsPro === meIsPro && meIsPro === subIsPro && subIsPro === storeIsPro) {
+          ok('Pro entitlement consistent across login/me/subscription/store', `isPro=${loginIsPro}`);
+        } else {
+          fail('Pro entitlement mismatch', `login=${loginIsPro} me=${meIsPro} sub=${subIsPro} store=${storeIsPro}`);
+        }
+
+        // Display settings & catalog
+        await expectStatus('GET /settings/display (authed)', `${API}/settings/display`, 200, { headers: authHeaders }, requireJson);
+        await expectStatus('GET /catalog (authed)', `${API}/catalog`, 200, { headers: authHeaders }, requireJson);
+        await expectStatus('GET /libraries (authed)', `${API}/libraries`, 200, { headers: authHeaders }, requireJson);
+
+        // Library Management: create 25-item library
+        const saved = await expectStatus('POST /libraries/save (create 25-item lib)', `${API}/libraries/save`, [200, 201], {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({
+            name: `CI Smoke ${Date.now()}`,
+            hasFreeSpace: true,
+            columns: { labels: ['B', 'I', 'N', 'G', 'O'], fullNames: ['Blue', 'Indigo', 'Neon', 'Green', 'Orange'] },
+            items: makeItems(25),
+          }),
+        }, (r) => requireJson(r) || (r.json.library?.itemCount !== 25 ? `expected 25 items, got ${r.json.library?.itemCount}` : null));
+
+        const libId = saved?.json?.library?.id;
+        if (libId) {
+          createdLibIds.push(libId);
+
+          // Read back
+          await expectStatus(`GET /libraries/${libId}`, `${API}/libraries/${libId}`, 200, { headers: authHeaders }, requireJson);
+
+          // Item limit guardrail (101 items -> 400)
+          await expectStatus('POST /libraries/save (101 items -> 400 limit)', `${API}/libraries/save`, 400, {
+            method: 'POST',
+            headers: authHeaders,
+            body: JSON.stringify({
+              name: 'CI Over Limit',
+              hasFreeSpace: true,
+              items: makeItems(101),
+            }),
+          }, requireJson);
+
+          // Invalid image URL guardrail (javascript: -> 400)
+          await expectStatus('POST /libraries/save (javascript: image -> 400)', `${API}/libraries/save`, 400, {
+            method: 'POST',
+            headers: authHeaders,
+            body: JSON.stringify({
+              name: 'CI Bad Image',
+              hasFreeSpace: true,
+              items: [{ number: 1, label: 'Bad', column: 1, imageRef: 'javascript:alert(1)' }],
+            }),
+          }, requireJson);
+
+          // Call-reveal options (delay column, hide label/number)
+          await expectStatus('POST /libraries/call-reveal', `${API}/libraries/call-reveal`, 200, {
+            method: 'POST',
+            headers: authHeaders,
+            body: JSON.stringify({
+              libraryId: libId,
+              callReveal: { showColumn: true, waitToShowColumn: true, showLabel: false, waitToShowLabel: false, showNumber: false },
+            }),
+          }, (r) => requireJson(r) || (r.json.callReveal?.waitToShowColumn !== true ? 'waitToShowColumn not persisted' : null));
+
+          // Duplicate library
+          const dup = await expectStatus('POST /libraries/duplicate', `${API}/libraries/duplicate`, [200, 201], {
+            method: 'POST',
+            headers: authHeaders,
+            body: JSON.stringify({ libraryId: libId }),
+          }, requireJson);
+          if (dup?.json?.library?.id) createdLibIds.push(dup.json.library.id);
+
+          // Paper seeds: Pro registers & clears; Free gets 403
+          if (loginIsPro) {
+            await expectStatus('POST /libraries/paper-seeds/register (Pro)', `${API}/libraries/paper-seeds/register`, 200, {
+              method: 'POST',
+              headers: authHeaders,
+              body: JSON.stringify({ libraryId: libId, seeds: [100101, 100102], batchLabel: 'CI Smoke Batch', hasFreeSpace: true }),
+            }, requireJson);
+            await expectStatus('POST /libraries/paper-seeds/clear (Pro)', `${API}/libraries/paper-seeds/clear`, 200, {
+              method: 'POST',
+              headers: authHeaders,
+              body: JSON.stringify({ libraryId: libId }),
+            }, requireJson);
+          } else {
+            await expectStatus('POST /libraries/paper-seeds/register (Free -> 403)', `${API}/libraries/paper-seeds/register`, 403, {
+              method: 'POST',
+              headers: authHeaders,
+              body: JSON.stringify({ libraryId: libId, seeds: [100101], hasFreeSpace: true }),
+            }, requireJson);
+          }
+
+          // Live Caller & Player Card E2E
+          const pub = await expectStatus('POST /sessions/publish (live game)', `${API}/sessions/publish`, 200, {
+            method: 'POST',
+            headers: authHeaders,
+            body: JSON.stringify({ libraryId: libId, hasFreeSpace: true, forceNewCode: true }),
+          }, (r) => requireJson(r) || (!r.json.session?.code ? 'missing game code' : null));
+
+          liveCode = pub?.json?.session?.code || null;
+          if (liveCode) {
+            await expectStatus(`GET /play/info?code=${liveCode}`, `${API}/play/info?code=${liveCode}`, 200, {}, requireJson);
+
+            const cardRes = await expectStatus('POST /play/issue-card (player join)', `${API}/play/issue-card`, 200, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ code: liveCode, displayName: 'CI Player' }),
+            }, (r) => requireJson(r) || (!r.json.playerToken ? 'missing playerToken' : null));
+
+            const playerToken = cardRes?.json?.playerToken || '';
+            const drawRes = await expectStatus(`POST /sessions/${liveCode}/draw`, `${API}/sessions/${liveCode}/draw`, 200, {
+              method: 'POST',
+              headers: authHeaders,
+              body: JSON.stringify({ reason: 'manual' }),
+            }, (r) => requireJson(r) || (Number(r.json.drawnCount ?? r.json.sessionState?.drawnCount ?? 0) < 1 ? 'draw did not increment drawnCount' : null));
+
+            const drawnVer = drawRes?.json?.stateVersion ?? drawRes?.json?.sessionState?.stateVersion;
+            await expectStatus(`POST /sessions/${liveCode}/undo`, `${API}/sessions/${liveCode}/undo`, 200, {
+              method: 'POST',
+              headers: authHeaders,
+              body: JSON.stringify(drawnVer ? { expectedVersion: drawnVer } : {}),
+            }, requireJson);
+
+            await expectStatus(`POST /sessions/${liveCode}/caller-state`, `${API}/sessions/${liveCode}/caller-state`, 200, {
+              method: 'POST',
+              headers: authHeaders,
+              body: JSON.stringify({ pauseState: { paused: true, showOverlay: true } }),
+            }, requireJson);
+
+            await expectStatus(`GET /sessions/${liveCode}/poll`, `${API}/sessions/${liveCode}/poll`, 200, { headers: authHeaders }, requireJson);
+            await expectStatus(`GET /sessions/${liveCode}/ledger`, `${API}/sessions/${liveCode}/ledger`, 200, { headers: authHeaders }, requireJson);
+
+            if (playerToken) {
+              await expectStatus('POST /play/leave', `${API}/play/leave`, 200, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ code: liveCode, playerToken }),
+              }, requireJson);
+            }
+          }
+        }
+
+        // Non-admin RBAC checks (skip if smoke user is owner/admin)
+        if (!loginRes.json.user?.isAdmin) {
+          for (const adminPath of ['/admin/overview', '/admin/settings', '/admin/users', '/admin/audit', '/pro/admin/settings']) {
+            await expectStatus(`GET ${adminPath} (non-admin -> 403)`, `${API}${adminPath}`, 403, { headers: authHeaders }, requireJson);
+          }
+        }
+      } finally {
+        if (liveCode) {
+          await req(`${API}/sessions/end`, {
+            method: 'POST',
+            headers: authHeaders,
+            body: JSON.stringify({ code: liveCode }),
+          }).catch(() => {});
+        }
+        for (const id of createdLibIds) {
+          await req(`${API}/libraries/delete`, {
+            method: 'POST',
+            headers: authHeaders,
+            body: JSON.stringify({ libraryId: id }),
+          }).catch(() => {});
+        }
+        if (loginRes.json.tokenId) {
+          await req(`${API}/auth/token-revoke`, {
+            method: 'POST',
+            headers: authHeaders,
+            body: JSON.stringify({ tokenId: loginRes.json.tokenId }),
+          }).catch(() => {});
+        }
+      }
+    }
+  } else {
+    console.log('\n[6] Authenticated E2E skipped (SMOKE_EMAIL / SMOKE_PASSWORD not set)');
+  }
+
+  // 7. Optional Admin API Checks
+  if (SMOKE_ADMIN_TOKEN) {
+    console.log('\n[7] Admin API checks');
+    const adminHeaders = { Authorization: `Bearer ${SMOKE_ADMIN_TOKEN}` };
+    for (const p of ['/admin/overview', '/admin/settings', '/admin/users', '/admin/sessions', '/admin/audit', '/pro/admin/settings']) {
+      await expectStatus(`GET ${p} (admin -> 200)`, `${API}${p}`, 200, { headers: adminHeaders }, requireJson);
+    }
+  } else {
+    console.log('\n[7] Admin API checks skipped (SMOKE_ADMIN_TOKEN not set)');
+  }
+
+  console.log(`\n=== API Smoke Results: ${passed} passed, ${failed} failed ===\n`);
+  if (failed > 0) process.exit(1);
+}
+
+run().catch((err) => {
+  console.error('Fatal smoke test error:', err);
+  process.exit(1);
+});
