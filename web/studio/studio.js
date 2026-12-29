@@ -4257,6 +4257,9 @@
       await enterStudio();
     } catch (err) {
       showAuthErr(err.message);
+      if (err && (String(err.message || '').includes('confirm your email') || String(err.message || '').includes('not yet verified'))) {
+        showAuthResendLink(err.message, $('loginId').value.trim());
+      }
     } finally {
       $('btnLogin').disabled = false;
     }
@@ -4324,10 +4327,42 @@
       await enterStudio();
     } catch (err) {
       showAuthErr(err.message);
+      if (err && (String(err.message || '').includes('not yet verified') || String(err.message || '').includes('confirm your email'))) {
+        showAuthResendLink(err.message, $('regEmail').value.trim());
+      }
     } finally {
       $('btnRegister').disabled = false;
     }
   });
+
+  function showAuthResendLink(baseMsg, loginVal) {
+    const el = $('authError');
+    if (!el) return;
+    el.style.display = 'block';
+    el.textContent = baseMsg + " Didn't get the link? — check your spam folder or try ";
+    const link = document.createElement('a');
+    link.href = '#';
+    link.textContent = 'sending again';
+    link.style.color = '#93c5fd';
+    link.style.textDecoration = 'underline';
+    link.addEventListener('click', async (ev) => {
+      ev.preventDefault();
+      link.textContent = 'sending…';
+      link.style.pointerEvents = 'none';
+      try {
+        await Api.request('/auth/resend-verification', {
+          method: 'POST',
+          body: { login: loginVal }
+        });
+        showAuthErr('');
+        showAuthSuccess('A new confirmation email has been sent! Check your inbox and spam folder.');
+      } catch (resendErr) {
+        showAuthErr((resendErr && resendErr.message) || 'Could not resend verification email.');
+      }
+    });
+    el.appendChild(link);
+    el.appendChild(document.createTextNode('.'));
+  }
 
   function closeUserMenu() {
     const menu = $('userMenuDropdown');

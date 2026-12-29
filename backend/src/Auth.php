@@ -808,13 +808,21 @@ final class Auth
         $pdo->beginTransaction();
         try {
             // Check existing email/username inside transaction
-            $dup = $pdo->prepare('SELECT email, username FROM users WHERE email = :email OR LOWER(username) = LOWER(:uname) LIMIT 1 FOR UPDATE');
+            $dup = $pdo->prepare('SELECT email, username, email_verified_at FROM users WHERE email = :email OR LOWER(username) = LOWER(:uname) LIMIT 1 FOR UPDATE');
             $dup->execute([':email' => $email, ':uname' => $username]);
             $existing = $dup->fetch();
             if (is_array($existing)) {
                 $pdo->rollBack();
-                $field = (strtolower((string)$existing['email']) === $email) ? 'Email address' : 'Username';
-                Http::json(409, ['ok' => false, 'error' => $field . ' is already registered.']);
+                $isEmailMatch = (strtolower((string)$existing['email']) === $email);
+                $field = $isEmailMatch ? 'Email address' : 'Username';
+                $unverified = $isEmailMatch && empty($existing['email_verified_at']) && self::shouldRequireEmailConfirmation($pdo);
+                $payload = ['ok' => false, 'error' => $field . ' is already registered.'];
+                if ($unverified) {
+                    $payload['error'] = 'That email address is already registered but not yet verified.';
+                    $payload['needsEmailVerification'] = true;
+                    $payload['email'] = (string)$existing['email'];
+                }
+                Http::json(409, $payload);
             }
 
             $userCount = (int)$pdo->query('SELECT COUNT(*) FROM users FOR UPDATE')->fetchColumn();
@@ -884,7 +892,12 @@ final class Auth
         }
 
         if (($row['role'] ?? 'user') !== 'owner' && empty($row['email_verified_at']) && self::shouldRequireEmailConfirmation($pdo)) {
-            Http::json(403, ['ok' => false, 'error' => 'Please confirm your email address using the link we sent before signing in.']);
+            Http::json(403, [
+                'ok' => false,
+                'error' => 'Please confirm your email address using the link we sent before signing in.',
+                'needsEmailVerification' => true,
+                'email' => (string)$row['email'],
+            ]);
         }
 
         self::clearFailedAttempts($pdo);
