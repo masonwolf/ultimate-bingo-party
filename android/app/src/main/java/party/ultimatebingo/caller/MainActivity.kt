@@ -115,6 +115,12 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
+                LaunchedEffect(ui.shouldExitApp) {
+                    if (ui.shouldExitApp) {
+                        finishAndRemoveTask()
+                    }
+                }
+
                 when (ui.screen) {
                     AppScreen.SPLASH -> Box(
                         modifier = Modifier
@@ -128,12 +134,9 @@ class MainActivity : AppCompatActivity() {
                     AppScreen.AUTH -> AuthScreen(
                         busy = ui.busy,
                         errorMessage = ui.errorMessage,
-                        pending2faChallengeToken = ui.pending2faChallengeToken,
                         onSignIn = vm::signIn,
                         onRegister = vm::register,
-                        onPlayAsGuest = vm::playAsGuest,
-                        onSubmit2fa = vm::submitTwoFactorCode,
-                        onCancel2fa = vm::cancelTwoFactor
+                        onPlayAsGuest = vm::playAsGuest
                     )
 
                     AppScreen.LIBRARIES -> LibraryPickerScreen(
@@ -152,6 +155,9 @@ class MainActivity : AppCompatActivity() {
                             vm.openStudioInBrowser(libraryId = null) { url ->
                                 openTrustedStudioUrl(ctx, url)
                             }
+                        },
+                        onDeleteAccount = {
+                            openTrustedStudioUrl(ctx, "${BuildConfig.PLAY_BASE_URL.trimEnd('/')}/delete-account.html")
                         },
                         onRegisterFromGuest = vm::registerFromGuest
                     )
@@ -225,14 +231,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openTrustedStudioUrl(ctx: Context, rawUrl: String) {
+        val trustedBase = BuildConfig.PLAY_BASE_URL.trimEnd('/')
+        val trustedHost = runCatching { Uri.parse(trustedBase).host }.getOrNull() ?: "ultimatebingo.party"
         val parsed = runCatching { Uri.parse(rawUrl) }.getOrNull()
         val safeUri = if (parsed != null &&
             parsed.scheme.equals("https", ignoreCase = true) &&
-            parsed.host.equals("ultimatebingo.party", ignoreCase = true)
+            parsed.host.equals(trustedHost, ignoreCase = true)
         ) {
             parsed
         } else {
-            Uri.parse("https://ultimatebingo.party/studio/")
+            Uri.parse("$trustedBase/studio/")
         }
         runCatching {
             ctx.startActivity(Intent(Intent.ACTION_VIEW, safeUri))
@@ -251,7 +259,8 @@ class MainActivity : AppCompatActivity() {
         if (intent?.action != Intent.ACTION_VIEW) return null
         val uri = intent.data ?: return null
         if (!uri.scheme.equals("https", ignoreCase = true)) return null
-        if (!uri.host.equals("ultimatebingo.party", ignoreCase = true)) return null
+        val trustedHost = runCatching { Uri.parse(BuildConfig.PLAY_BASE_URL).host }.getOrNull() ?: "ultimatebingo.party"
+        if (!uri.host.equals(trustedHost, ignoreCase = true)) return null
         val path = uri.path ?: return null
         val isCallerPath = path == "/caller" || path.startsWith("/caller/")
         if (!isCallerPath) return null

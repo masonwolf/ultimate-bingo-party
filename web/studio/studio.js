@@ -56,9 +56,12 @@
     const fallbackUrl = window.location.origin + basePath + '/studio/?tab=caller'
       + (cleanId ? ('&libraryId=' + cleanId) : '')
       + '&webCaller=1';
-    const androidPkg = (window.BingoBranding && window.BingoBranding.current && window.BingoBranding.current.androidPackageName)
+    let androidPkg = (window.BingoBranding && window.BingoBranding.current && window.BingoBranding.current.androidPackageName)
       ? window.BingoBranding.current.androidPackageName
       : 'party.ultimatebingo.caller';
+    if (/^stage\./i.test(window.location.hostname || '') && !androidPkg.endsWith('.stage')) {
+      androidPkg = androidPkg + '.stage';
+    }
     const intentUrl = 'intent://' + hostPath
       + '#Intent;scheme=https;package=' + encodeURIComponent(androidPkg) + ';S.browser_fallback_url='
       + encodeURIComponent(fallbackUrl) + ';end';
@@ -4465,12 +4468,25 @@
             method: 'POST',
             body: { token: handoffToken }
           });
-          Api.setCsrfToken(redeemed.csrfToken || null);
-          state.user = redeemed.user || null;
           const resolvedLibId = parseInt(redeemed.libraryId, 10) || handoffLibParam;
           if (resolvedLibId > 0) {
             pendingHandoffLibId = resolvedLibId;
           }
+          if (redeemed.requires2fa && redeemed.challengeToken) {
+            state.pending2faChallengeToken = redeemed.challengeToken;
+            document.body.classList.add('auth-locked');
+            $('studioShell').style.display = 'none';
+            $('authGate').style.display = 'flex';
+            $('authModeTabs').style.display = 'none';
+            $('loginForm').style.display = 'none';
+            $('registerForm').style.display = 'none';
+            $('studio2faVerifyForm').style.display = 'flex';
+            $('studio2faCodeInput').value = '';
+            setTimeout(() => $('studio2faCodeInput').focus(), 50);
+            return;
+          }
+          Api.setCsrfToken(redeemed.csrfToken || null);
+          state.user = redeemed.user || null;
           // Fetch cast/ad config cleanly without overriding the newly established session
           try {
             const me = await Api.request('/auth/me');
@@ -6847,6 +6863,42 @@
       toast(err.message, 'err');
     }
   });
+
+  const _deleteAccountForm = $('deleteAccountForm');
+  if (_deleteAccountForm) {
+    _deleteAccountForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const pw = $('deleteAccountPw').value;
+      const confirmed = $('deleteAccountConfirm').checked;
+      if (!pw || !confirmed) {
+        return toast('Enter your password and confirm deletion.', 'err');
+      }
+      if (!window.confirm('Permanently delete your Ultimate Bingo Party account and all libraries? This cannot be undone.')) {
+        return;
+      }
+      const btn = $('btnDeleteAccountSubmit');
+      if (btn) btn.disabled = true;
+      try {
+        await Api.request('/account/delete', {
+          method: 'POST',
+          body: { password: pw }
+        });
+        toast('Your account has been permanently deleted.', 'ok');
+        state.user = null;
+        state.libraries = [];
+        state.activeLibId = null;
+        state.hostSessions = [];
+        state.activeSession = null;
+        $('deleteAccountPw').value = '';
+        $('deleteAccountConfirm').checked = false;
+        await boot();
+      } catch (err) {
+        toast(err.message || 'Could not delete account.', 'err');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+  }
 
   boot();
 })();

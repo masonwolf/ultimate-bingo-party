@@ -94,6 +94,7 @@ async function run() {
     '/login',
     '/studio/',
     '/admin/',
+    '/delete-account.html',
     '/display/',
     '/display/display.css',
     '/display/display.js',
@@ -528,12 +529,149 @@ async function run() {
     console.log('\n[6] Authenticated E2E skipped (SMOKE_EMAIL / SMOKE_PASSWORD not set)');
   }
 
-  // 7. Optional Admin API Checks
+  // 7. Optional Admin API Checks + Account Deletion Lifecycle
   if (SMOKE_ADMIN_TOKEN) {
-    console.log('\n[7] Admin API checks');
+    console.log('\n[7] Admin API, Users search/filter/pagination & Account Deletion');
     const adminHeaders = { Authorization: `Bearer ${SMOKE_ADMIN_TOKEN}` };
+    const adminJsonHeaders = { ...adminHeaders, 'Content-Type': 'application/json' };
     for (const p of ['/admin/overview', '/admin/settings', '/admin/users', '/admin/sessions', '/admin/audit', '/pro/admin/settings']) {
       await expectStatus(`GET ${p} (admin -> 200)`, `${API}${p}`, 200, { headers: adminHeaders }, requireJson);
+    }
+
+    // Verify pagination & filters on /admin/users
+    await expectStatus('GET /admin/users paginated', `${API}/admin/users?page=1&pageSize=10&filter=all`, 200, { headers: adminHeaders }, (r) => {
+      const err = requireJson(r);
+      if (err) return err;
+      if (!Array.isArray(r.json.users)) return 'missing users array';
+      const pg = r.json.pagination;
+      if (!pg || typeof pg.total !== 'number' || typeof pg.page !== 'number' || typeof pg.totalPages !== 'number') {
+        return 'missing pagination object';
+      }
+      return null;
+    });
+    for (const filter of ['admin', 'pro', 'free', 'card-authorized', 'live']) {
+      await expectStatus(`GET /admin/users?filter=${filter}`, `${API}/admin/users?filter=${filter}&page=1&pageSize=10`, 200, { headers: adminHeaders }, requireJson);
+    }
+
+    // Guard check: POST /account/delete without password -> 400
+    await expectStatus('POST /account/delete (empty -> 400)', `${API}/account/delete`, 400, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    }, requireJson);
+
+    // Helper: create a throwaway user, optionally populate library/items/session/seeds, and verify deletion
+    async function populateUserData(userHeaders, label) {
+      const saveLib = await expectStatus(`${label}: create library (25 items)`, `${API}/libraries/save`, 200, {
+        method: 'POST',
+        headers: userHeaders,
+        body: JSON.stringify({ name: `Del Test Lib ${Date.now()}`, hasFreeSpace: true, items: makeItems(25) }),
+      }, requireJson);
+      const libId = saveLib?.json?.library?.id;
+      if (!libId) return;
+      const pub = await expectStatus(`${label}: publish live session`, `${API}/sessions/publish`, 200, {
+        method: 'POST',
+        headers: userHeaders,
+        body: JSON.stringify({ libraryId: libId, forceNewCode: true, showQrLobby: true, playAlongEnabled: false, autoDrawSeconds: 15 }),
+      }, requireJson);
+      const code = pub?.json?.session?.code;
+      if (code) {
+        await expectStatus(`${label}: draw item in session`, `${API}/sessions/${encodeURIComponent(code)}/draw`, 200, {
+          method: 'POST',
+          headers: userHeaders,
+          body: JSON.stringify({ reason: 'manual' }),
+        }, requireJson);
+      }
+      // Best-effort paper seeds (Free accounts may be blocked depending on Pro config)
+      await req(`${API}/libraries/bundle-seeds`, {
+        method: 'POST',
+        headers: userHeaders,
+        body: JSON.stringify({ libraryId: libId, count: 2, label: 'Del Test Bundle' }),
+      }).catch(() => {});
+    }
+
+    const isStage = BASE_URL.includes('stage.');
+    if (isStage) {
+      const ts = Date.now();
+      const pw = `SmokeDel!${ts}`;
+      const cases = [
+        { mode: 'self', email: `smoke-del-self-${ts}@example.invalid`, username: `sdself${String(ts).slice(-6)}` },
+        { mode: 'admin', email: `smoke-del-admin-${ts}@example.invalid`, username: `sdadm${String(ts).slice(-6)}` },
+      ];
+
+      for (const c of cases) {
+        let userId = null;
+        try {
+          const reg = await expectStatus(`POST /auth/register (${c.mode} delete user)`, `${API}/auth/register`, [200, 201], {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: c.email, username: c.username, password: pw, issueToken: true }),
+          }, requireJson);
+          if (!reg) continue;
+
+          // Verify user appears via partial email search in /admin/users
+          const found = await expectStatus(`GET /admin/users?q=${c.email} (${c.mode})`, `${API}/admin/users?q=${encodeURIComponent(c.email)}`, 200, { headers: adminHeaders }, (r) => {
+            const err = requireJson(r);
+            if (err) return err;
+            const match = (r.json.users || []).find((u) => (u.email || '').toLowerCase() === c.email.toLowerCase());
+            if (!match) return `registered user ${c.email} not found in admin search`;
+            return null;
+          });
+          const matchUser = (found?.json?.users || []).find((u) => (u.email || '').toLowerCase() === c.email.toLowerCase());
+          userId = matchUser?.id || null;
+
+          // If registration issued a token (email confirmation disabled), populate full data tree
+          if (reg.json?.token) {
+            await populateUserData({ Authorization: `Bearer ${reg.json.token}`, 'Content-Type': 'application/json' }, c.mode);
+          }
+
+          if (c.mode === 'self') {
+            await expectStatus('POST /account/delete (self-serve)', `${API}/account/delete`, 200, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ login: c.email, password: pw }),
+            }, (r) => {
+              const err = requireJson(r);
+              if (err) return err;
+              if (!r.json.deleted) return 'expected deleted=true';
+              return null;
+            });
+          } else if (userId) {
+            await expectStatus('POST /admin/users/delete (admin-side)', `${API}/admin/users/delete`, 200, {
+              method: 'POST',
+              headers: adminJsonHeaders,
+              body: JSON.stringify({ userId }),
+            }, requireJson);
+          }
+
+          // Confirm deleted user no longer appears in /admin/users
+          await expectStatus(`Verify ${c.mode}-deleted user gone`, `${API}/admin/users?q=${encodeURIComponent(c.email)}`, 200, { headers: adminHeaders }, (r) => {
+            const err = requireJson(r);
+            if (err) return err;
+            if ((r.json.users || []).length > 0) return `user ${c.email} still exists after deletion`;
+            return null;
+          });
+
+          // Confirm login fails for deleted user
+          await expectStatus(`Verify ${c.mode}-deleted user cannot login`, `${API}/auth/token-login`, [401, 403], {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ login: c.email, password: pw }),
+          });
+          userId = null;
+        } finally {
+          // Ensure no throwaway user is ever left behind
+          if (userId) {
+            await req(`${API}/admin/users/delete`, {
+              method: 'POST',
+              headers: adminJsonHeaders,
+              body: JSON.stringify({ userId }),
+            }).catch(() => {});
+          }
+        }
+      }
+    } else {
+      console.log('  INFO  Account creation/deletion lifecycle test skipped on non-stage host');
     }
   } else {
     console.log('\n[7] Admin API checks skipped (SMOKE_ADMIN_TOKEN not set)');

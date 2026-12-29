@@ -61,7 +61,6 @@ data class CallerUiState(
     val busy: Boolean = false,
     val errorMessage: String? = null,
     val statusToast: String? = null,
-    val pending2faChallengeToken: String? = null,
     val user: UserProfile? = null,
     val displaySettings: DisplaySettings = DisplaySettings(),
     val libraries: List<BingoLibrary> = emptyList(),
@@ -118,7 +117,8 @@ data class CallerUiState(
     val timerNextAtMs: Long? = null,
     val timerRemainingMs: Long? = null,
     val finalDrawCompleted: Boolean = false,
-    val finalDrawCompletedAtMs: Long? = null
+    val finalDrawCompletedAtMs: Long? = null,
+    val shouldExitApp: Boolean = false
 )
 
 class CallerViewModel(application: Application) : AndroidViewModel(application) {
@@ -145,6 +145,7 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
     private var claimQueueJob: Job? = null
     private var autoDrawJob: Job? = null
     private var settingsSaveJob: Job? = null
+    private var guestExpiryJob: Job? = null
 
     private var wasCastConnected: Boolean = false
     private var autoDrawWasRunningBeforeClaim: Boolean = false
@@ -224,50 +225,9 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _ui.update { it.copy(busy = true, errorMessage = null) }
             runCatching { api.login(login, password) }
-                .onSuccess { result ->
-                    when (result) {
-                        is BingoApiClient.LoginResult.Authenticated -> onAuthenticated(result.user)
-                        is BingoApiClient.LoginResult.RequiresTwoFactor -> {
-                            _ui.update {
-                                it.copy(
-                                    busy = false,
-                                    pending2faChallengeToken = result.challengeToken,
-                                    errorMessage = null
-                                )
-                            }
-                        }
-                        is BingoApiClient.LoginResult.RequiresTwoFactorSetup -> {
-                            _ui.update {
-                                it.copy(
-                                    busy = false,
-                                    pending2faChallengeToken = null,
-                                    errorMessage = result.message
-                                )
-                            }
-                        }
-                    }
-                }
+                .onSuccess { (_, user) -> onAuthenticated(user) }
                 .onFailure { e -> _ui.update { it.copy(busy = false, errorMessage = e.message ?: "Sign in failed.") } }
         }
-    }
-
-    fun submitTwoFactorCode(code: String) {
-        val token = _ui.value.pending2faChallengeToken ?: return
-        viewModelScope.launch {
-            _ui.update { it.copy(busy = true, errorMessage = null) }
-            runCatching { api.verifyTwoFactor(token, code) }
-                .onSuccess { (_, user) ->
-                    _ui.update { it.copy(pending2faChallengeToken = null) }
-                    onAuthenticated(user)
-                }
-                .onFailure { e ->
-                    _ui.update { it.copy(busy = false, errorMessage = e.message ?: "Invalid authentication code.") }
-                }
-        }
-    }
-
-    fun cancelTwoFactor() {
-        _ui.update { it.copy(pending2faChallengeToken = null, errorMessage = null, busy = false) }
     }
 
     fun playAsGuest(playerName: String) {
@@ -281,12 +241,50 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
             runCatching { api.playAsGuest(cleanName) }
                 .onSuccess { res ->
                     tokenStore.saveHostPlayerName(res.guestPlayerName)
+                    startGuestExpiryTimer()
                     _ui.update { it.copy(hostPlayerName = res.guestPlayerName) }
                     onAuthenticated(res.user.copy(isGuest = true))
                 }
                 .onFailure { e ->
                     _ui.update { it.copy(busy = false, errorMessage = e.message ?: "Could not start guest mode.") }
                 }
+        }
+    }
+
+    private fun startGuestExpiryTimer() {
+        guestExpiryJob?.cancel()
+        guestExpiryJob = viewModelScope.launch {
+            delay(60L * 60L * 1000L) // 1 hour guest session limit
+            if (_ui.value.user?.isGuest == true) {
+                val activeCode = _ui.value.activeSession?.code
+                val endedRoundNumber = _ui.value.roundNumber
+                val endedWinners = _ui.value.roundWinners
+                val castConnected = castManager.state.value.connected
+                if (activeCode != null) {
+                    runCatching { api.endSession(activeCode) }
+                }
+                if (castConnected) {
+                    castManager.sendRoundSummary(endedRoundNumber, endedWinners, sessionEnded = true)
+                }
+                exitGuestApp(sendCastStandby = !castConnected, flushCastOutro = castConnected)
+            }
+        }
+    }
+
+    private fun exitGuestApp(sendCastStandby: Boolean = true, flushCastOutro: Boolean = false) {
+        guestExpiryJob?.cancel()
+        guestExpiryJob = null
+        stopAllSessionLoops()
+        if (sendCastStandby) {
+            castManager.sendStandby()
+        }
+        viewModelScope.launch {
+            if (flushCastOutro) {
+                delay(350L) // allow SESSION_ENDED ("Thanks for playing") Cast message to flush before Activity exits
+            }
+            runCatching { api.revokeCurrentToken() }
+            tokenStore.clearToken()
+            _ui.update { it.copy(shouldExitApp = true) }
         }
     }
 
@@ -301,6 +299,8 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
             _ui.update { it.copy(busy = true, errorMessage = null) }
             runCatching { api.register(email, username, password) }
                 .onSuccess { user ->
+                    guestExpiryJob?.cancel()
+                    guestExpiryJob = null
                     stopAllSessionLoops()
                     onSuccess()
                     showToast("Account created! Welcome, ${user.username}.")
@@ -494,8 +494,12 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                 }
             } catch (e: ApiException) {
                 if (e.statusCode == 401) {
-                    tokenStore.clearToken()
-                    _ui.update { CallerUiState(screen = AppScreen.AUTH, errorMessage = "Session expired. Please sign in again.") }
+                    if (_ui.value.user?.isGuest == true) {
+                        exitGuestApp(sendCastStandby = true)
+                    } else {
+                        tokenStore.clearToken()
+                        _ui.update { CallerUiState(screen = AppScreen.AUTH, errorMessage = "Session expired. Please sign in again.") }
+                    }
                 } else {
                     _ui.update { it.copy(busy = false, errorMessage = e.message) }
                 }
@@ -1965,7 +1969,8 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
             .onFailure { err ->
-                if (err is ApiException && (err.statusCode == 404 || err.statusCode == 410) && _ui.value.activeSession?.code == code) {
+                if (err is ApiException && (err.statusCode == 404 || err.statusCode == 410 || err.statusCode == 401) && _ui.value.activeSession?.code == code) {
+                    val isGuest = _ui.value.user?.isGuest == true
                     val endedRoundNumber = _ui.value.roundNumber
                     val endedWinners = _ui.value.roundWinners
                     val castConnected = castManager.state.value.connected
@@ -1997,7 +2002,11 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                     } else {
                         pushFullCastSync()
                     }
-                    showToast("Game $code has ended.")
+                    if (isGuest) {
+                        exitGuestApp(sendCastStandby = false, flushCastOutro = castConnected)
+                    } else {
+                        showToast("Game $code has ended.")
+                    }
                 }
             }
     }
@@ -2593,9 +2602,19 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                             pushFullCastSync()
                         }
                     }
-                    showToast("Ended Game Code $code.")
+                    if (_ui.value.user?.isGuest == true) {
+                        exitGuestApp(sendCastStandby = false, flushCastOutro = castConnected)
+                    } else {
+                        showToast("Ended Game Code $code.")
+                    }
                 }
-                .onFailure { e -> showToast(e.message ?: "Could not end session.") }
+                .onFailure { e ->
+                    if (_ui.value.user?.isGuest == true && e is ApiException && (e.statusCode == 401 || e.statusCode == 404 || e.statusCode == 410)) {
+                        exitGuestApp(sendCastStandby = true)
+                    } else {
+                        showToast(e.message ?: "Could not end session.")
+                    }
+                }
         }
     }
 
@@ -2715,6 +2734,7 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
 
     override fun onCleared() {
         super.onCleared()
+        guestExpiryJob?.cancel()
         stopAllSessionLoops()
         castManager.destroy()
     }

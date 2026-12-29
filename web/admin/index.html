@@ -170,11 +170,13 @@
               <div class="toolbar-inline">
                 <div class="chip-group" role="group" aria-label="Filter users">
                   <button class="chip active" data-filter="all" type="button">All</button>
+                  <button class="chip" data-filter="admin" type="button">Admin</button>
                   <button class="chip" data-filter="pro" type="button">Pro</button>
                   <button class="chip" data-filter="free" type="button">Free</button>
+                  <button class="chip" data-filter="card-authorized" type="button">Card-Authorized</button>
                   <button class="chip" data-filter="live" type="button">Live Now</button>
                 </div>
-                <input id="userSearchInput" class="input search-input" type="search" placeholder="Search username or email…" />
+                <input id="userSearchInput" class="input search-input" type="search" placeholder="Search email or username…" />
                 <button id="btnRefreshUsers" class="btn btn-sm" type="button" title="Refresh list">↻</button>
               </div>
             </div>
@@ -196,6 +198,22 @@
                   <tr><td colspan="8" class="empty-cell">Loading users…</td></tr>
                 </tbody>
               </table>
+            </div>
+            <div id="usersPaginationBar" style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-top:12px; padding-top:12px; border-top:1px solid var(--border, #1e293b);">
+              <div id="usersPageSummary" class="muted" style="font-size:13px;">Showing 0 of 0 users</div>
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <label class="muted" style="font-size:12px; display:flex; align-items:center; gap:6px;">
+                  Per page
+                  <select id="usersPageSizeSelect" class="input" style="width:auto; padding:4px 8px; font-size:12px;">
+                    <option value="10">10</option>
+                    <option value="25" selected>25</option>
+                    <option value="50">50</option>
+                  </select>
+                </label>
+                <button id="btnUsersPrevPage" class="btn btn-sm" type="button" disabled>← Prev</button>
+                <span id="usersPageIndicator" class="muted" style="font-size:13px; min-width:86px; text-align:center;">Page 1 of 1</span>
+                <button id="btnUsersNextPage" class="btn btn-sm" type="button" disabled>Next →</button>
+              </div>
             </div>
           </div>
         </div>
@@ -230,6 +248,7 @@
                 </label>
                 <button id="btnDetailRoleToggle" class="btn btn-sm" type="button">Promote to Admin</button>
                 <button id="btnDetailSuspendToggle" class="btn btn-sm btn-danger" type="button">Suspend</button>
+                <button id="btnDetailDeleteUser" class="btn btn-sm btn-danger" type="button">🗑 Delete</button>
                 <button id="btnDetailResetPw" class="btn btn-sm" type="button" disabled title="Configure Email Gateway in Settings">Send Password Reset Link</button>
               </div>
             </div>
@@ -898,6 +917,6 @@
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
   <script src="../shared/qr.js?v=1"></script>
-  <script src="admin.js?v=18"></script>
+  <script src="admin.js?v=19"></script>
 </body>
 </html>

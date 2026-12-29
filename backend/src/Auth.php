@@ -417,6 +417,13 @@ final class Auth
         if (($user['role'] ?? 'user') !== 'owner') {
             Http::json(403, ['ok' => false, 'error' => 'Owner administrator access required.']);
         }
+        $ctx = self::context($pdo);
+        if (($ctx['authMode'] ?? '') !== 'session') {
+            Http::json(403, [
+                'ok' => false,
+                'error' => 'Admin console access requires signing in on the web portal with 2-Factor Authentication.',
+            ]);
+        }
         if (empty($user['totpEnabled'])) {
             Http::json(403, [
                 'ok' => false,
@@ -1048,6 +1055,20 @@ final class Auth
             }
 
             $userId = (int)$row['id'];
+            $libraryId = isset($row['library_id']) && $row['library_id'] !== null && (int)$row['library_id'] > 0
+                ? (int)$row['library_id']
+                : null;
+
+            if (self::isAdmin($row) && !empty($row['totp_enabled'])) {
+                $pdo->commit();
+                $challengeToken = self::createTwoFactorChallenge($pdo, $userId, 'web', null);
+                return [
+                    'requires2fa' => true,
+                    'challengeToken' => $challengeToken,
+                    'libraryId' => $libraryId,
+                ];
+            }
+
             $updLogin = $pdo->prepare('UPDATE users SET last_login_at = UTC_TIMESTAMP() WHERE id = :id');
             $updLogin->execute([':id' => $userId]);
             $row['last_login_at'] = gmdate('Y-m-d H:i:s');
@@ -1055,9 +1076,6 @@ final class Auth
             $pdo->commit();
 
             $csrf = self::establishWebSession($userId);
-            $libraryId = isset($row['library_id']) && $row['library_id'] !== null && (int)$row['library_id'] > 0
-                ? (int)$row['library_id']
-                : null;
 
             return [
                 'user' => self::publicUser($row, $pdo),
@@ -1111,11 +1129,6 @@ final class Auth
             if (($row['status'] ?? '') !== 'active') {
                 $pdo->commit();
                 Http::json(403, ['ok' => false, 'error' => 'This account has been suspended. Please contact the administrator.']);
-            }
-
-            if (self::isAdmin($row) && empty($row['totp_enabled'])) {
-                $pdo->commit();
-                Http::json(403, ['ok' => false, 'error' => 'Your admin account requires 2-Factor Authentication setup first.']);
             }
 
             $userId = (int)$row['id'];

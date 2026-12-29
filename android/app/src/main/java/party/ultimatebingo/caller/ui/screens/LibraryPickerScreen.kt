@@ -105,6 +105,7 @@ fun LibraryPickerScreen(
     onImportPack: (CatalogPackSummary, String, Boolean) -> Unit,
     onSignOut: () -> Unit,
     onOpenStudio: () -> Unit = {},
+    onDeleteAccount: () -> Unit = {},
     onRegisterFromGuest: (String, String, String, () -> Unit, (String) -> Unit) -> Unit = { _, _, _, _, _ -> }
 ) {
     var pendingEndCode by remember { mutableStateOf<String?>(null) }
@@ -310,6 +311,25 @@ fun LibraryPickerScreen(
                                     Text(shortCodes[i], color = contrastTextFor(bg), fontSize = 11.sp, fontWeight = FontWeight.Black)
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            if (!isGuest) {
+                item(key = "delete-account-footer") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp, bottom = 16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        TextButton(onClick = onDeleteAccount) {
+                            Text(
+                                "Delete Account & Data",
+                                color = BingoColors.Muted,
+                                fontSize = 12.sp
+                            )
                         }
                     }
                 }

@@ -103,6 +103,10 @@ try {
             $branding = SettingsRepo::getPublicBranding($pdo);
             $siteName = (string)($branding['siteName'] ?: 'Ultimate Bingo Party');
             $domain = preg_replace('/^https?:\/\//i', '', rtrim((string)($branding['primaryDomain'] ?: 'ultimatebingo.party'), '/')) ?? 'ultimatebingo.party';
+            $reqHost = preg_replace('/:\d+$/', '', strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? ''))));
+            if ($reqHost !== '' && str_starts_with($reqHost, 'stage.')) {
+                $domain = $reqHost;
+            }
             $rawToken = Auth::createEmailVerificationToken($pdo, (int)$row['id']);
             $verifyUrl = 'https://' . $domain . '/studio/?verifyEmailToken=' . rawurlencode($rawToken);
             $safeName = htmlspecialchars((string)$row['username'], ENT_QUOTES, 'UTF-8');
@@ -249,8 +253,13 @@ try {
         $rawLibId = isset($body['libraryId']) ? (int)$body['libraryId'] : 0;
         $libraryId = $rawLibId > 0 ? $rawLibId : null;
         $rawToken = Auth::createWebHandoffToken($pdo, (int)$user['id'], $libraryId);
-        $branding = SettingsRepo::getPublicBranding($pdo);
-        $domain = preg_replace('/^https?:\/\//i', '', rtrim((string)($branding['primaryDomain'] ?: 'ultimatebingo.party'), '/')) ?? 'ultimatebingo.party';
+        $reqHost = preg_replace('/:\d+$/', '', strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? ''))));
+        if ($reqHost !== '' && str_starts_with($reqHost, 'stage.')) {
+            $domain = $reqHost;
+        } else {
+            $branding = SettingsRepo::getPublicBranding($pdo);
+            $domain = preg_replace('/^https?:\/\//i', '', rtrim((string)($branding['primaryDomain'] ?: 'ultimatebingo.party'), '/')) ?? 'ultimatebingo.party';
+        }
         $url = 'https://' . $domain . '/studio/?handoff=' . rawurlencode($rawToken)
             . ($libraryId !== null ? '&lib=' . $libraryId : '');
         Http::json(200, ['ok' => true, 'url' => $url]);
@@ -259,6 +268,14 @@ try {
     if ($route === '/auth/redeem-handoff' && $method === 'POST') {
         $body = Http::readJsonBody();
         $res = Auth::redeemWebHandoffToken($pdo, (string)($body['token'] ?? ''));
+        if (!empty($res['requires2fa'])) {
+            Http::json(200, [
+                'ok' => true,
+                'requires2fa' => true,
+                'challengeToken' => $res['challengeToken'],
+                'libraryId' => $res['libraryId'],
+            ]);
+        }
         Http::json(200, [
             'ok' => true,
             'user' => $res['user'],
@@ -296,21 +313,6 @@ try {
         $login = (string)($body['login'] ?? ($body['username'] ?? ($body['email'] ?? '')));
         $deviceName = (string)($body['deviceName'] ?? 'Android Caller');
         $row = Auth::verifyCredentials($pdo, $login, (string)($body['password'] ?? ''));
-        if (Auth::isAdmin($row) && !empty($row['totp_enabled'])) {
-            $challengeToken = Auth::createTwoFactorChallenge($pdo, (int)$row['id'], 'api', $deviceName);
-            Http::json(200, [
-                'ok' => true,
-                'requires2fa' => true,
-                'challengeToken' => $challengeToken,
-            ]);
-        }
-        if (Auth::isAdmin($row) && empty($row['totp_enabled'])) {
-            Http::json(200, [
-                'ok' => true,
-                'requires2faSetup' => true,
-                'error' => 'Your admin account requires 2-Factor Authentication setup. Please sign in on the web portal to scan your Authenticator QR code first.',
-            ]);
-        }
         $issued = Auth::issueApiToken($pdo, (int)$row['id'], $deviceName);
         Http::json(200, [
             'ok' => true,
@@ -528,6 +530,10 @@ try {
             $branding = SettingsRepo::getPublicBranding($pdo);
             $siteName = (string)($branding['siteName'] ?: 'Ultimate Bingo Party');
             $domain = preg_replace('/^https?:\/\//i', '', rtrim((string)($branding['primaryDomain'] ?: 'ultimatebingo.party'), '/')) ?? 'ultimatebingo.party';
+            $reqHost = preg_replace('/:\d+$/', '', strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? ''))));
+            if ($reqHost !== '' && str_starts_with($reqHost, 'stage.')) {
+                $domain = $reqHost;
+            }
             $rawToken = Auth::createEmailVerificationToken($pdo, (int)$user['id']);
             $verifyUrl = 'https://' . $domain . '/studio/?verifyEmailToken=' . rawurlencode($rawToken);
             $safeName = htmlspecialchars((string)($user['username'] ?? ''), ENT_QUOTES, 'UTF-8');
@@ -549,6 +555,97 @@ try {
         $upd = $pdo->prepare('UPDATE users SET email = :email WHERE id = :id');
         $upd->execute([':email' => $newEmail, ':id' => (int)$user['id']]);
         Http::json(200, ['ok' => true, 'email' => $newEmail]);
+    }
+
+    if ($route === '/account/delete' && $method === 'POST') {
+        $body = Http::readJsonBody();
+        $password = (string)($body['password'] ?? ($body['currentPassword'] ?? ''));
+        if ($password === '') {
+            Http::json(400, ['ok' => false, 'error' => 'Please enter your current password to confirm account deletion.']);
+        }
+
+        $ctx = Auth::context($pdo);
+        $targetRow = null;
+        if (!empty($ctx['authenticated']) && $ctx['user'] !== null) {
+            $authedUser = Auth::requireNonGuestUser($pdo, true);
+            $sel = $pdo->prepare('SELECT id, username, email, role, password_hash FROM users WHERE id = :id LIMIT 1');
+            $sel->execute([':id' => (int)$authedUser['id']]);
+            $row = $sel->fetch();
+            if (!is_array($row) || !password_verify($password, (string)$row['password_hash'])) {
+                Http::json(403, ['ok' => false, 'error' => 'Current password is incorrect.']);
+            }
+            $targetRow = $row;
+        } else {
+            Auth::checkRateLimit($pdo);
+            $login = strtolower(trim((string)($body['login'] ?? ($body['email'] ?? ($body['username'] ?? '')))));
+            if ($login === '') {
+                Http::json(400, ['ok' => false, 'error' => 'Please enter your email address or username.']);
+            }
+            $sel = $pdo->prepare(
+                'SELECT id, username, email, role, password_hash
+                 FROM users
+                 WHERE LOWER(email) = :login OR LOWER(username) = :login
+                 LIMIT 1'
+            );
+            $sel->execute([':login' => $login]);
+            $row = $sel->fetch();
+            if (!is_array($row) || !password_verify($password, (string)$row['password_hash'])) {
+                Auth::recordFailedAttempt($pdo);
+                Http::json(401, ['ok' => false, 'error' => 'Invalid email/username or password.']);
+            }
+            Auth::clearFailedAttempts($pdo);
+            $targetRow = $row;
+        }
+
+        $targetId = (int)$targetRow['id'];
+        if (($targetRow['role'] ?? 'user') === 'owner') {
+            Http::json(400, ['ok' => false, 'error' => 'Owner administrator accounts cannot be deleted through self-service.']);
+        }
+
+        $cancelledSubs = 0;
+        try {
+            $tblCheck = $pdo->query("SHOW TABLES LIKE 'pro_subscriptions'");
+            if ($tblCheck && $tblCheck->fetchColumn() !== false) {
+                $subStmt = $pdo->prepare(
+                    "SELECT stripe_subscription_id
+                     FROM pro_subscriptions
+                     WHERE user_id = :uid
+                       AND stripe_subscription_id IS NOT NULL
+                       AND stripe_subscription_id <> ''
+                       AND status IN ('active', 'trialing', 'past_due')"
+                );
+                $subStmt->execute([':uid' => $targetId]);
+                $subIds = $subStmt->fetchAll(\PDO::FETCH_COLUMN);
+                if (is_array($subIds) && count($subIds) > 0 && StripeClient::isConfigured($pdo)) {
+                    foreach ($subIds as $subId) {
+                        $subIdStr = trim((string)$subId);
+                        if ($subIdStr === '') {
+                            continue;
+                        }
+                        try {
+                            StripeClient::cancelSubscriptionImmediately($pdo, $subIdStr);
+                            $cancelledSubs++;
+                        } catch (\Throwable $se) {
+                            error_log('[bingo-studio] account/delete stripe cancel failed for user ' . $targetId . ' sub ' . $subIdStr . ': ' . $se->getMessage());
+                        }
+                    }
+                }
+                $delSub = $pdo->prepare('DELETE FROM pro_subscriptions WHERE user_id = :uid');
+                $delSub->execute([':uid' => $targetId]);
+            }
+        } catch (\Throwable $e) {
+            error_log('[bingo-studio] account/delete pro_subscriptions cleanup warning: ' . $e->getMessage());
+        }
+
+        $delUser = $pdo->prepare('DELETE FROM users WHERE id = :id');
+        $delUser->execute([':id' => $targetId]);
+
+        Auth::destroySession();
+        Http::json(200, [
+            'ok' => true,
+            'deleted' => true,
+            'cancelledSubscriptions' => $cancelledSubs,
+        ]);
     }
 
     // ==================== GLOBAL USER DISPLAY SETTINGS ====================
@@ -1196,6 +1293,10 @@ try {
         $branding = SettingsRepo::getPublicBranding($pdo);
         $siteName = (string)($branding['siteName'] ?: 'Ultimate Bingo Party');
         $domain = preg_replace('/^https?:\/\//i', '', rtrim((string)($branding['primaryDomain'] ?: 'ultimatebingo.party'), '/')) ?? 'ultimatebingo.party';
+        $reqHost = preg_replace('/:\d+$/', '', strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? ''))));
+        if ($reqHost !== '' && str_starts_with($reqHost, 'stage.')) {
+            $domain = $reqHost;
+        }
         $resetUrl = 'https://' . $domain . '/studio/?resetToken=' . rawurlencode($rawToken);
         $safeUser = htmlspecialchars((string)$target['username'], ENT_QUOTES, 'UTF-8');
         $safeSite = htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8');
@@ -1217,7 +1318,13 @@ try {
 
     if ($route === '/admin/users' && $method === 'GET') {
         Auth::requireAdmin($pdo, false);
-        Http::json(200, ['ok' => true, 'users' => AdminRepo::listUsers($pdo)]);
+        $res = AdminRepo::listUsers($pdo, [
+            'q' => (string)($_GET['q'] ?? ''),
+            'filter' => (string)($_GET['filter'] ?? 'all'),
+            'page' => (int)($_GET['page'] ?? 1),
+            'pageSize' => (int)($_GET['pageSize'] ?? 25),
+        ]);
+        Http::json(200, array_merge(['ok' => true], $res));
     }
 
     if (preg_match('#^/admin/users/(\d+)$#', $route, $m) && $method === 'GET') {
