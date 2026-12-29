@@ -549,6 +549,97 @@ try {
         Http::json(200, ['ok' => true, 'email' => $newEmail]);
     }
 
+    if ($route === '/account/delete' && $method === 'POST') {
+        $body = Http::readJsonBody();
+        $password = (string)($body['password'] ?? ($body['currentPassword'] ?? ''));
+        if ($password === '') {
+            Http::json(400, ['ok' => false, 'error' => 'Please enter your current password to confirm account deletion.']);
+        }
+
+        $ctx = Auth::context($pdo);
+        $targetRow = null;
+        if (!empty($ctx['authenticated']) && $ctx['user'] !== null) {
+            $authedUser = Auth::requireNonGuestUser($pdo, true);
+            $sel = $pdo->prepare('SELECT id, username, email, role, password_hash FROM users WHERE id = :id LIMIT 1');
+            $sel->execute([':id' => (int)$authedUser['id']]);
+            $row = $sel->fetch();
+            if (!is_array($row) || !password_verify($password, (string)$row['password_hash'])) {
+                Http::json(403, ['ok' => false, 'error' => 'Current password is incorrect.']);
+            }
+            $targetRow = $row;
+        } else {
+            Auth::checkRateLimit($pdo);
+            $login = strtolower(trim((string)($body['login'] ?? ($body['email'] ?? ($body['username'] ?? '')))));
+            if ($login === '') {
+                Http::json(400, ['ok' => false, 'error' => 'Please enter your email address or username.']);
+            }
+            $sel = $pdo->prepare(
+                'SELECT id, username, email, role, password_hash
+                 FROM users
+                 WHERE LOWER(email) = :login OR LOWER(username) = :login
+                 LIMIT 1'
+            );
+            $sel->execute([':login' => $login]);
+            $row = $sel->fetch();
+            if (!is_array($row) || !password_verify($password, (string)$row['password_hash'])) {
+                Auth::recordFailedAttempt($pdo);
+                Http::json(401, ['ok' => false, 'error' => 'Invalid email/username or password.']);
+            }
+            Auth::clearFailedAttempts($pdo);
+            $targetRow = $row;
+        }
+
+        $targetId = (int)$targetRow['id'];
+        if (($targetRow['role'] ?? 'user') === 'owner') {
+            Http::json(400, ['ok' => false, 'error' => 'Owner administrator accounts cannot be deleted through self-service.']);
+        }
+
+        $cancelledSubs = 0;
+        try {
+            $tblCheck = $pdo->query("SHOW TABLES LIKE 'pro_subscriptions'");
+            if ($tblCheck && $tblCheck->fetchColumn() !== false) {
+                $subStmt = $pdo->prepare(
+                    "SELECT stripe_subscription_id
+                     FROM pro_subscriptions
+                     WHERE user_id = :uid
+                       AND stripe_subscription_id IS NOT NULL
+                       AND stripe_subscription_id <> ''
+                       AND status IN ('active', 'trialing', 'past_due')"
+                );
+                $subStmt->execute([':uid' => $targetId]);
+                $subIds = $subStmt->fetchAll(\PDO::FETCH_COLUMN);
+                if (is_array($subIds) && count($subIds) > 0 && StripeClient::isConfigured($pdo)) {
+                    foreach ($subIds as $subId) {
+                        $subIdStr = trim((string)$subId);
+                        if ($subIdStr === '') {
+                            continue;
+                        }
+                        try {
+                            StripeClient::cancelSubscriptionImmediately($pdo, $subIdStr);
+                            $cancelledSubs++;
+                        } catch (\Throwable $se) {
+                            error_log('[bingo-studio] account/delete stripe cancel failed for user ' . $targetId . ' sub ' . $subIdStr . ': ' . $se->getMessage());
+                        }
+                    }
+                }
+                $delSub = $pdo->prepare('DELETE FROM pro_subscriptions WHERE user_id = :uid');
+                $delSub->execute([':uid' => $targetId]);
+            }
+        } catch (\Throwable $e) {
+            error_log('[bingo-studio] account/delete pro_subscriptions cleanup warning: ' . $e->getMessage());
+        }
+
+        $delUser = $pdo->prepare('DELETE FROM users WHERE id = :id');
+        $delUser->execute([':id' => $targetId]);
+
+        Auth::destroySession();
+        Http::json(200, [
+            'ok' => true,
+            'deleted' => true,
+            'cancelledSubscriptions' => $cancelledSubs,
+        ]);
+    }
+
     // ==================== GLOBAL USER DISPLAY SETTINGS ====================
     if ($route === '/settings/display' && $method === 'GET') {
         $user = Auth::requireUser($pdo, false);

@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Delete Account — Ultimate Bingo Party</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg?v=1" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #070b14;
+      --card: #111827;
+      --border: #1f2937;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --primary: #3b82f6;
+      --danger: #ef4444;
+      --danger-hover: #dc2626;
+      --success: #22c55e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top, #162447 0%, var(--bg) 60%);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 32px 16px 48px;
+      line-height: 1.5;
+    }
+    .wrap {
+      width: 100%;
+      max-width: 580px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 20px;
+      text-decoration: none;
+      color: var(--text);
+    }
+    .brand-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #2563eb, #7c3aed);
+      display: grid;
+      place-items: center;
+      font-weight: 900;
+      font-size: 20px;
+      color: #fff;
+    }
+    .brand-name {
+      font-weight: 800;
+      font-size: 18px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 24px;
+      font-weight: 800;
+    }
+    h2 {
+      margin: 22px 0 8px;
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    p, li {
+      color: var(--muted);
+      font-size: 14px;
+    }
+    ul {
+      margin: 6px 0 0;
+      padding-left: 20px;
+    }
+    li + li { margin-top: 4px; }
+    .info-box {
+      background: rgba(15, 23, 42, 0.7);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin: 18px 0;
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+    label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    input[type="text"],
+    input[type="password"] {
+      width: 100%;
+      padding: 11px 12px;
+      border-radius: 8px;
+      border: 1px solid #374151;
+      background: #0b1220;
+      color: var(--text);
+      font-size: 14px;
+    }
+    input:focus {
+      outline: none;
+      border-color: var(--primary);
+    }
+    .check-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      margin: 14px 0 18px;
+      font-size: 13px;
+      color: var(--text);
+    }
+    .check-row input { margin-top: 3px; }
+    button {
+      width: 100%;
+      padding: 12px 16px;
+      border: none;
+      border-radius: 8px;
+      background: var(--danger);
+      color: #fff;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button:hover:not(:disabled) { background: var(--danger-hover); }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .alert {
+      margin-top: 14px;
+      padding: 12px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      display: none;
+    }
+    .alert-err {
+      background: rgba(239, 68, 68, 0.16);
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      color: #fca5a5;
+    }
+    .alert-ok {
+      background: rgba(34, 197, 94, 0.16);
+      border: 1px solid rgba(34, 197, 94, 0.45);
+      color: #86efac;
+    }
+    .fallback {
+      margin-top: 22px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--muted);
+    }
+    a { color: #60a5fa; }
+    .back-link {
+      display: inline-block;
+      margin-top: 18px;
+      font-size: 13px;
+      color: var(--muted);
+      text-decoration: none;
+    }
+    .back-link:hover { color: var(--text); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <a class="brand" href="./">
+      <div class="brand-icon" aria-hidden="true">B</div>
+      <div class="brand-name">Ultimate Bingo Party</div>
+    </a>
+
+    <div class="card">
+      <h1>Delete Your Account</h1>
+      <p>Use this page to permanently delete your <strong>Ultimate Bingo Party</strong> account and associated data. You do not need the Android app installed to complete this request.</p>
+
+      <div class="info-box">
+        <h2 style="margin-top:0;">What gets deleted immediately</h2>
+        <ul>
+          <li>Your account profile (email address, username, and password hash)</li>
+          <li>All custom bingo libraries, items, and uploaded images</li>
+          <li>All active and stored paper card seed bundles</li>
+          <li>All active live game sessions and signed-in device/app tokens</li>
+          <li>Any active recurring Pro subscription is cancelled immediately</li>
+        </ul>
+
+        <h2>What may be retained</h2>
+        <ul>
+          <li>Billing and tax transaction records maintained by Stripe as required by applicable law</li>
+          <li>Short-term server security and error logs (rotated automatically)</li>
+        </ul>
+      </div>
+
+      <form id="deleteForm">
+        <div class="field">
+          <label for="login">Email Address or Username</label>
+          <input id="login" name="login" type="text" autocomplete="username" placeholder="you@example.com" required />
+        </div>
+        <div class="field">
+          <label for="password">Current Password</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" required />
+        </div>
+        <label class="check-row">
+          <input id="confirmCheck" type="checkbox" required />
+          <span>I understand that deleting my Ultimate Bingo Party account is permanent and cannot be undone.</span>
+        </label>
+        <button id="submitBtn" type="submit">Permanently Delete My Account</button>
+      </form>
+
+      <div id="errBox" class="alert alert-err" role="alert"></div>
+      <div id="okBox" class="alert alert-ok" role="status"></div>
+
+      <div class="fallback">
+        Lost access to your password? Email
+        <a href="mailto:support@ultimatebingoparty.com?subject=Account%20Deletion%20Request">support@ultimatebingoparty.com</a>
+        from your registered email address with the subject <strong>Account Deletion Request</strong> and we will process your deletion within 7 business days.
+      </div>
+    </div>
+
+    <a class="back-link" href="studio/">← Back to Ultimate Bingo Party Studio</a>
+  </div>
+
+  <script>
+    (function () {
+      const form = document.getElementById('deleteForm');
+      const submitBtn = document.getElementById('submitBtn');
+      const errBox = document.getElementById('errBox');
+      const okBox = document.getElementById('okBox');
+
+      function showErr(msg) {
+        okBox.style.display = 'none';
+        errBox.textContent = msg;
+        errBox.style.display = 'block';
+      }
+
+      function showOk(msg) {
+        errBox.style.display = 'none';
+        okBox.textContent = msg;
+        okBox.style.display = 'block';
+      }
+
+      form.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        errBox.style.display = 'none';
+        okBox.style.display = 'none';
+
+        const login = document.getElementById('login').value.trim();
+        const password = document.getElementById('password').value;
+        const confirmed = document.getElementById('confirmCheck').checked;
+        if (!login || !password || !confirmed) {
+          showErr('Please enter your email/username, password, and check the confirmation box.');
+          return;
+        }
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Deleting account…';
+        try {
+          const resp = await fetch('api/v1/account/delete', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ login: login, password: password })
+          });
+          const data = await resp.json().catch(function () { return {}; });
+          if (!resp.ok || !data.ok) {
+            throw new Error(data.error || 'Could not delete account right now. Please try again or contact support.');
+          }
+          form.style.display = 'none';
+          const subNote = data.cancelledSubscriptions > 0
+            ? ' Your active Pro subscription has also been cancelled.'
+            : '';
+          showOk('Your Ultimate Bingo Party account and associated data have been permanently deleted.' + subNote);
+        } catch (err) {
+          showErr(err && err.message ? err.message : 'Could not delete account right now.');
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Permanently Delete My Account';
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

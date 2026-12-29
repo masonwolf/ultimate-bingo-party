@@ -6864,5 +6864,41 @@
     }
   });
 
+  const _deleteAccountForm = $('deleteAccountForm');
+  if (_deleteAccountForm) {
+    _deleteAccountForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const pw = $('deleteAccountPw').value;
+      const confirmed = $('deleteAccountConfirm').checked;
+      if (!pw || !confirmed) {
+        return toast('Enter your password and confirm deletion.', 'err');
+      }
+      if (!window.confirm('Permanently delete your Ultimate Bingo Party account and all libraries? This cannot be undone.')) {
+        return;
+      }
+      const btn = $('btnDeleteAccountSubmit');
+      if (btn) btn.disabled = true;
+      try {
+        await Api.request('/account/delete', {
+          method: 'POST',
+          body: { password: pw }
+        });
+        toast('Your account has been permanently deleted.', 'ok');
+        state.user = null;
+        state.libraries = [];
+        state.activeLibId = null;
+        state.hostSessions = [];
+        state.activeSession = null;
+        $('deleteAccountPw').value = '';
+        $('deleteAccountConfirm').checked = false;
+        await boot();
+      } catch (err) {
+        toast(err.message || 'Could not delete account.', 'err');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+  }
+
   boot();
 })();

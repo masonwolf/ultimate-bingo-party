@@ -156,6 +156,9 @@ class MainActivity : AppCompatActivity() {
                                 openTrustedStudioUrl(ctx, url)
                             }
                         },
+                        onDeleteAccount = {
+                            openTrustedStudioUrl(ctx, "${BuildConfig.PLAY_BASE_URL.trimEnd('/')}/delete-account.html")
+                        },
                         onRegisterFromGuest = vm::registerFromGuest
                     )
 
