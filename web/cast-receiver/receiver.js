@@ -750,7 +750,7 @@
   function renderPauseOverlay() {
     if (!dom.pauseOverlay) return;
     const ps = state.pauseState;
-    const visible = Boolean(ps && ps.paused && ps.showOverlay && !state.inStandby);
+    const visible = Boolean(ps && ps.paused && ps.showOverlay && !state.inStandby && !state.roundSummary);
     if (!visible) {
       dom.pauseOverlay.style.display = 'none';
       dom.pauseOverlay.style.visibility = 'hidden';
