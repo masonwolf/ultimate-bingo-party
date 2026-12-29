@@ -411,13 +411,14 @@
       dom.autoDrawTimerWrap.style.display = 'none';
       fill.classList.remove('is-paused');
       fill.style.transition = 'none';
-      fill.style.transform = 'scaleX(0)';
+      fill.style.transform = 'translate3d(-100%, 0, 0)';
       return;
     }
 
     const durationMs = Number(timer.durationSec) * 1000;
     const remainingMs = Math.max(0, (Number(timer.remainingSec) || 0) * 1000);
     const startFrac = Math.max(0, Math.min(1, remainingMs / durationMs));
+    const startPct = ((startFrac - 1) * 100).toFixed(3) + '%';
     const paused = Boolean(timer.paused);
 
     if (paused) {
@@ -436,7 +437,7 @@
       dom.autoDrawTimerWrap.style.display = 'block';
       fill.classList.add('is-paused');
       fill.style.transition = 'none';
-      fill.style.transform = 'scaleX(' + startFrac.toFixed(4) + ')';
+      fill.style.transform = 'translate3d(' + startPct + ', 0, 0)';
       return;
     }
 
@@ -454,43 +455,49 @@
       deferredTimerSavedAt = performance.now();
       fill.classList.remove('is-paused');
       fill.style.transition = 'none';
-      fill.style.transform = 'scaleX(0)';
+      fill.style.transform = 'translate3d(-100%, 0, 0)';
       return;
     }
 
-    const startedAt = performance.now();
+    const startedAt = (timer._receivedAt > 0) ? timer._receivedAt : performance.now();
     lastTimerRunKey = runKey;
-    const elapsedWaitMs = (timer._waitedMs > 0) ? timer._waitedMs : 0;
+    const elapsedWaitMs = Math.max(0, performance.now() - startedAt);
     const effectiveRemainingMs = Math.max(0, remainingMs - elapsedWaitMs);
     autoDrawTimerMeta = {
       active: true,
       paused: false,
       durationMs: durationMs,
       remainingMs: effectiveRemainingMs,
-      startPerfMs: startedAt,
+      startPerfMs: performance.now(),
       nextAtMs: Number(timer.nextAtMs) || 0
     };
     dom.autoDrawTimerWrap.style.display = 'block';
     fill.classList.remove('is-paused');
     fill.style.transition = 'none';
-    fill.style.transform = 'scaleX(' + startFrac.toFixed(4) + ')';
+    fill.style.transform = 'translate3d(' + startPct + ', 0, 0)';
 
     if (effectiveRemainingMs <= 0) {
+      fill.style.transform = 'translate3d(-100%, 0, 0)';
       return;
     }
 
-    // Account for ~300ms HTTP + Cast delivery latency AND any image-load wait so the bar
-    // sweeps smoothly from 100% and fires transitionend right at 0
-    const animMs = Math.max(200, effectiveRemainingMs - 300);
     timerTransitionRunning = true;
     clearTimerEndFallback();
-    timerEndFallbackId = setTimeout(onTimerReachedZero, Math.round(animMs) + 120);
     autoDrawRafId = requestAnimationFrame(function () {
       autoDrawRafId = requestAnimationFrame(function () {
         autoDrawRafId = null;
         if (lastTimerRunKey !== runKey || !autoDrawTimerMeta.active || autoDrawTimerMeta.paused) return;
+        const actualStart = performance.now();
+        const totalDelayMs = Math.max(0, actualStart - startedAt);
+        // Subtract BOTH image-decode wait AND Chromecast rAF paint delay + 350ms delivery margin
+        // so the CSS transition always finishes at 0.0% BEFORE the next draw arrives.
+        const animMs = Math.max(200, remainingMs - totalDelayMs - 350);
+        autoDrawTimerMeta.startPerfMs = actualStart;
+        autoDrawTimerMeta.remainingMs = animMs;
+        clearTimerEndFallback();
+        timerEndFallbackId = setTimeout(onTimerReachedZero, Math.round(animMs) + 300);
         fill.style.transition = 'transform ' + Math.round(animMs) + 'ms linear';
-        fill.style.transform = 'scaleX(0)';
+        fill.style.transform = 'translate3d(-100%, 0, 0)';
       });
     });
   }
@@ -1107,7 +1114,7 @@
             dom.stageBackdrop.style.opacity = '0.92';
             dom.stageOverlay.style.opacity = '1';
             if (deferredTimer) {
-              const t = Object.assign({}, deferredTimer, { _waitedMs: Math.max(0, performance.now() - deferredTimerSavedAt) });
+              const t = Object.assign({}, deferredTimer, { _receivedAt: deferredTimerSavedAt });
               deferredTimer = null;
               applyAutoDrawTimer(t);
             }
