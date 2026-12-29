@@ -15,6 +15,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Copy play.html to web root
+        run: cp ./web/play/play.html ./web/play.html
+
       - name: Deploy backend src
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
@@ -22,6 +25,7 @@ jobs:
           username: ${{ secrets.FTP_USER }}
           password: ${{ secrets.FTP_PASSWORD }}
           protocol: ftps
+          state-name: .ftp-deploy-src.json
           local-dir: ./backend/src/
           server-dir: ./src/
           exclude: |
@@ -34,8 +38,9 @@ jobs:
           username: ${{ secrets.FTP_USER }}
           password: ${{ secrets.FTP_PASSWORD }}
           protocol: ftps
-          local-dir: ./backend/public/
-          server-dir: ./
+          state-name: .ftp-deploy-api.json
+          local-dir: ./backend/public/api/v1/
+          server-dir: ./api/v1/
           exclude: |
             **/.git*
             **/config.php
@@ -47,8 +52,14 @@ jobs:
           username: ${{ secrets.FTP_USER }}
           password: ${{ secrets.FTP_PASSWORD }}
           protocol: ftps
+          state-name: .ftp-deploy-web.json
           local-dir: ./web/
           server-dir: ./
           exclude: |
             **/.git*
             **/README.md
+            api/**
+            src/**
+            plugins/**
+            cgi-bin/**
+            .well-known/acme-challenge/**
