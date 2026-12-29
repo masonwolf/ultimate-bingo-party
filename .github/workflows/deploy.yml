@@ -83,4 +83,32 @@ jobs:
           SITE_URL: ${{ github.ref_name == 'main' && 'https://ultimatebingoparty.com' || 'https://stage.ultimatebingoparty.com' }}
           SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
           SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
+          SMOKE_ADMIN_TOKEN: ${{ secrets.SMOKE_ADMIN_TOKEN }}
         run: node tests/smoke.mjs
+
+  ui-e2e-stage:
+    needs: smoke-test
+    if: github.ref_name == 'stage'
+    runs-on: ubuntu-latest
+    environment: stage
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Playwright & Chromium
+        run: |
+          npm --prefix /tmp/pw init -y
+          npm --prefix /tmp/pw install playwright
+          /tmp/pw/node_modules/.bin/playwright install chromium --with-deps
+
+      - name: Run browser UI & E2E tests against stage
+        env:
+          NODE_PATH: /tmp/pw/node_modules
+          BASE_URL: https://stage.ultimatebingo.party
+          SITE_URL: https://stage.ultimatebingoparty.com
+        run: node tests/ui-smoke.mjs
