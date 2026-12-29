@@ -161,6 +161,7 @@ async function run() {
     '/libraries',
     '/sessions',
     '/pro/store',
+    '/pro/subscription',
     '/admin/overview',
     '/admin/settings',
     '/admin/users',
@@ -170,6 +171,8 @@ async function run() {
   for (const p of protectedGets) {
     await expectStatus(`GET ${p} (unauth -> 401)`, `${API}${p}`, 401, {}, requireJson);
   }
+  await expectStatus('POST /pro/subscription/portal (unauth -> 401)', `${API}/pro/subscription/portal`, 401, { method: 'POST' }, requireJson);
+  await expectStatus('POST /pro/subscription/cancel (unauth -> 401)', `${API}/pro/subscription/cancel`, 401, { method: 'POST' }, requireJson);
 
   // 5. Stripe Webhook Signature Check
   console.log('\n[5] Webhook security');
@@ -195,7 +198,19 @@ async function run() {
       };
       await expectStatus('GET /libraries (authed)', `${API}/libraries`, 200, { headers: authHeaders }, requireJson);
       await expectStatus('GET /catalog (authed)', `${API}/catalog`, 200, { headers: authHeaders }, requireJson);
-      await expectStatus('GET /pro/store (authed)', `${API}/pro/store`, 200, { headers: authHeaders }, requireJson);
+      const storeRes = await expectStatus('GET /pro/store (authed)', `${API}/pro/store`, 200, { headers: authHeaders }, requireJson);
+      const subRes = await expectStatus('GET /pro/subscription (authed)', `${API}/pro/subscription`, 200, { headers: authHeaders }, requireJson);
+      const meRes = await expectStatus('GET /auth/me (authed)', `${API}/auth/me`, 200, { headers: authHeaders }, requireJson);
+
+      const loginIsPro = Boolean(loginRes.json.user && loginRes.json.user.isPro);
+      const meIsPro = Boolean(meRes?.json?.user?.isPro);
+      const subIsPro = Boolean(subRes?.json?.isPro);
+      const storeIsPro = Boolean(storeRes?.json?.proLifetime?.alreadyPro);
+      if (loginIsPro === meIsPro && meIsPro === subIsPro && subIsPro === storeIsPro) {
+        ok('Pro entitlement consistent across login/me/subscription/store', `isPro=${loginIsPro}`);
+      } else {
+        fail('Pro entitlement mismatch', `login=${loginIsPro} me=${meIsPro} sub=${subIsPro} store=${storeIsPro}`);
+      }
 
       const saved = await expectStatus('POST /libraries/save (create smoke lib)', `${API}/libraries/save`, [200, 201], {
         method: 'POST',
