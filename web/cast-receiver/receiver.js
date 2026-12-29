@@ -355,6 +355,8 @@
   }
 
   let pendingImgSwapId = 0;
+  let waitingForImageLoad = false;
+  let deferredTimer = null;
   let lastTimerRunKey = '';
 
   function currentTimerDrawKey() {
@@ -369,6 +371,7 @@
     if (!timer || !timer.active || !(Number(timer.durationSec) > 0)) {
       autoDrawTimerMeta = { active: false, paused: false, durationMs: 0, remainingMs: 0, startPerfMs: 0, nextAtMs: 0 };
       lastTimerRunKey = '';
+      deferredTimer = null;
       dom.autoDrawTimerWrap.style.display = 'none';
       fill.classList.remove('is-paused');
       fill.style.transition = 'none';
@@ -383,6 +386,7 @@
 
     if (paused) {
       lastTimerRunKey = '';
+      deferredTimer = null;
       autoDrawTimerMeta = {
         active: true,
         paused: true,
@@ -402,6 +406,16 @@
     // is already gliding smoothly to 0, do NOT interrupt or restart the bar!
     const runKey = currentTimerDrawKey() + '|' + durationMs;
     if (runKey === lastTimerRunKey && autoDrawTimerMeta.active && !autoDrawTimerMeta.paused) {
+      return;
+    }
+
+    // If a new draw's image is still downloading/decoding, hold the new timer at 0
+    // until commitSwap() actually paints the image on screen!
+    if (waitingForImageLoad) {
+      deferredTimer = timer;
+      fill.classList.remove('is-paused');
+      fill.style.transition = 'none';
+      fill.style.transform = 'scaleX(0)';
       return;
     }
 
@@ -1040,12 +1054,18 @@
 
           const commitSwap = function () {
             if (swapId !== pendingImgSwapId) return;
+            waitingForImageLoad = false;
             dom.stageBackdrop.style.backgroundImage = safeBg ? ('url("' + safeBg + '")') : 'none';
             dom.stageImage.onerror = applyGradientStage;
             dom.stageImage.src = imgUrl;
             dom.stageImage.style.opacity = '1';
             dom.stageBackdrop.style.opacity = '0.92';
             dom.stageOverlay.style.opacity = '1';
+            if (deferredTimer) {
+              const t = deferredTimer;
+              deferredTimer = null;
+              applyAutoDrawTimer(t);
+            }
           };
 
           const cached = preloadedImgCache.get(imgUrl);
@@ -1053,6 +1073,7 @@
             // Already preloaded & decoded -> commit synchronously with zero blank gap!
             commitSwap();
           } else {
+            waitingForImageLoad = true;
             const loader = new Image();
             loader.decoding = 'async';
             loader.onload = function () {
@@ -1065,22 +1086,35 @@
             };
             loader.onerror = function () {
               if (swapId !== pendingImgSwapId) return;
+              waitingForImageLoad = false;
               dom.stageOverlay.style.opacity = '1';
               applyGradientStage();
+              if (deferredTimer) {
+                const t = deferredTimer;
+                deferredTimer = null;
+                applyAutoDrawTimer(t);
+              }
             };
             loader.src = imgUrl;
           }
         } else {
+          waitingForImageLoad = false;
           dom.stageOverlay.style.opacity = '1';
         }
       } else {
         ++pendingImgSwapId;
+        waitingForImageLoad = false;
         lastRenderedImgUrl = '';
         dom.stageImage.style.opacity = '1';
         dom.stageBackdrop.style.opacity = '0.92';
         dom.stageOverlay.style.opacity = '1';
         dom.stageImage.onerror = null;
         applyGradientStage();
+        if (deferredTimer) {
+          const t = deferredTimer;
+          deferredTimer = null;
+          applyAutoDrawTimer(t);
+        }
       }
 
       dom.stageColumnBadge.className = 'stage-column-badge col-' + colNum;
@@ -1307,11 +1341,6 @@
       } else {
         state.pauseState = { paused: false, showOverlay: false };
       }
-      if (p.autoDrawTimer !== undefined) {
-        applyAutoDrawTimer(p.autoDrawTimer);
-      } else if (state.roundSummary || state.drawnKeys.length === 0) {
-        applyAutoDrawTimer(null);
-      }
       if (typeof p.finalDrawCompleted === 'boolean') {
         state.finalDrawCompleted = p.finalDrawCompleted;
       } else {
@@ -1323,6 +1352,11 @@
         state.finalDrawCompletedAtMs = null;
       }
       renderAll();
+      if (p.autoDrawTimer !== undefined) {
+        applyAutoDrawTimer(p.autoDrawTimer);
+      } else if (state.roundSummary || state.drawnKeys.length === 0) {
+        applyAutoDrawTimer(null);
+      }
       return;
     }
 
