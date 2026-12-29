@@ -146,7 +146,6 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
     private var autoDrawJob: Job? = null
     private var settingsSaveJob: Job? = null
     private var guestExpiryJob: Job? = null
-    private var pendingAutoStartGuest: Boolean = false
 
     private var wasCastConnected: Boolean = false
     private var autoDrawWasRunningBeforeClaim: Boolean = false
@@ -242,7 +241,6 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
             runCatching { api.playAsGuest(cleanName) }
                 .onSuccess { res ->
                     tokenStore.saveHostPlayerName(res.guestPlayerName)
-                    pendingAutoStartGuest = true
                     startGuestExpiryTimer()
                     _ui.update { it.copy(hostPlayerName = res.guestPlayerName) }
                     onAuthenticated(res.user.copy(isGuest = true))
@@ -268,20 +266,22 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                 if (castConnected) {
                     castManager.sendRoundSummary(endedRoundNumber, endedWinners, sessionEnded = true)
                 }
-                exitGuestApp(sendCastStandby = !castConnected)
+                exitGuestApp(sendCastStandby = !castConnected, flushCastOutro = castConnected)
             }
         }
     }
 
-    private fun exitGuestApp(sendCastStandby: Boolean = true) {
+    private fun exitGuestApp(sendCastStandby: Boolean = true, flushCastOutro: Boolean = false) {
         guestExpiryJob?.cancel()
         guestExpiryJob = null
-        pendingAutoStartGuest = false
         stopAllSessionLoops()
         if (sendCastStandby) {
             castManager.sendStandby()
         }
         viewModelScope.launch {
+            if (flushCastOutro) {
+                delay(350L) // allow SESSION_ENDED ("Thanks for playing") Cast message to flush before Activity exits
+            }
             runCatching { api.revokeCurrentToken() }
             tokenStore.clearToken()
             _ui.update { it.copy(shouldExitApp = true) }
@@ -301,7 +301,6 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                 .onSuccess { user ->
                     guestExpiryJob?.cancel()
                     guestExpiryJob = null
-                    pendingAutoStartGuest = false
                     stopAllSessionLoops()
                     onSuccess()
                     showToast("Account created! Welcome, ${user.username}.")
@@ -491,13 +490,6 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                         } else {
                             showToast("Selected library not found.")
                         }
-                    }
-                } else if (pendingAutoStartGuest && _ui.value.user?.isGuest == true && libs.isNotEmpty()) {
-                    pendingAutoStartGuest = false
-                    val defaultLib = libs.firstOrNull { it.items.size >= 24 } ?: libs.first()
-                    openLibrary(defaultLib)
-                    if (_ui.value.activeSession == null) {
-                        publishGameCode(forceNewCode = false)
                     }
                 }
             } catch (e: ApiException) {
@@ -2011,7 +2003,7 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                         pushFullCastSync()
                     }
                     if (isGuest) {
-                        exitGuestApp(sendCastStandby = false)
+                        exitGuestApp(sendCastStandby = false, flushCastOutro = castConnected)
                     } else {
                         showToast("Game $code has ended.")
                     }
@@ -2611,7 +2603,7 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                         }
                     }
                     if (_ui.value.user?.isGuest == true) {
-                        exitGuestApp(sendCastStandby = false)
+                        exitGuestApp(sendCastStandby = false, flushCastOutro = castConnected)
                     } else {
                         showToast("Ended Game Code $code.")
                     }
