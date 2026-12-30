@@ -22,6 +22,7 @@ android {
         buildConfigField("String", "CAST_APP_ID", "\"1FFED2B5\"")
         buildConfigField("String", "CAST_NAMESPACE", "\"urn:x-cast:com.custombingo.game\"")
         buildConfigField("boolean", "PRO_FEATURES_ENABLED", "true")
+        buildConfigField("boolean", "ALLOW_CUSTOM_SERVER", "false")
     }
 
     buildTypes {
@@ -46,22 +47,24 @@ android {
             initWith(getByName("release"))
             // Uses debug keystore for local sideload testing; replace with your own release keystore for distribution
             signingConfig = signingConfigs.getByName("debug")
-            val shHost = (project.findProperty("ubpHost") as String?)?.trim()?.removePrefix("https://")?.removePrefix("http://")?.trimEnd('/')
-                ?.takeIf { it.isNotEmpty() } ?: "example.com"
+            val shHost = (project.findProperty("ubpHost") as String?)?.trim()?.removePrefix("https://")?.removePrefix("http://")?.trimEnd('/') ?: ""
             val shAppIdSuffix = (project.findProperty("ubpAppIdSuffix") as String?)?.trim()
                 ?.takeIf { it.isNotEmpty() } ?: ".selfhosted"
             val shAppName = (project.findProperty("ubpAppName") as String?)?.trim()
                 ?.takeIf { it.isNotEmpty() } ?: "UBP Self-Hosted"
             val shCastAppId = (project.findProperty("ubpCastAppId") as String?)?.trim() ?: ""
+            val shPlayUrl = if (shHost.isNotEmpty()) "https://$shHost" else ""
+            val shApiUrl = if (shHost.isNotEmpty()) "https://$shHost/api/v1" else ""
             applicationIdSuffix = shAppIdSuffix
             versionNameSuffix = "-selfhosted"
             matchingFallbacks += listOf("release")
-            manifestPlaceholders["appHost"] = shHost
+            manifestPlaceholders["appHost"] = if (shHost.isNotEmpty()) shHost else "selfhosted.local"
             resValue("string", "app_name", shAppName)
             buildConfigField("String", "CAST_APP_ID", "\"$shCastAppId\"")
-            buildConfigField("String", "API_BASE_URL", "\"https://$shHost/api/v1\"")
-            buildConfigField("String", "PLAY_BASE_URL", "\"https://$shHost\"")
+            buildConfigField("String", "API_BASE_URL", "\"$shApiUrl\"")
+            buildConfigField("String", "PLAY_BASE_URL", "\"$shPlayUrl\"")
             buildConfigField("boolean", "PRO_FEATURES_ENABLED", "false")
+            buildConfigField("boolean", "ALLOW_CUSTOM_SERVER", "true")
         }
         release {
             isMinifyEnabled = true

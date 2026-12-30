@@ -1457,8 +1457,7 @@
     if (tab === 'account') {
       const uLbl = $('accountUsernameLbl');
       if (uLbl) uLbl.textContent = (state.user && state.user.username) ? state.user.username : 'user';
-      const eLbl = $('accountCurrentEmail');
-      if (eLbl) eLbl.textContent = (state.user && state.user.email) ? state.user.email : '—';
+      renderAccountEmailStatus();
       const pwIn = $('changeEmailPw');
       if (pwIn) pwIn.value = '';
       loadApiTokens();
@@ -6821,6 +6820,52 @@
   bindDisplayCtrl('dispNoBingoColor', 'noBingoColor');
 
   $('btnRefreshTokens').addEventListener('click', loadApiTokens);
+  function renderAccountEmailStatus() {
+    const eLbl = $('accountCurrentEmail');
+    const badge = $('accountEmailStatusBadge');
+    const resendBtn = $('btnResendAccountVerify');
+    const email = (state.user && state.user.email) ? state.user.email : '';
+    const verified = Boolean(state.user && state.user.emailVerifiedAt);
+    if (eLbl) eLbl.textContent = email || '—';
+    if (badge) {
+      if (!email) {
+        badge.style.display = 'none';
+      } else if (verified) {
+        badge.textContent = 'Verified ✓';
+        badge.style.display = 'inline-block';
+        badge.style.background = 'rgba(34,197,94,0.16)';
+        badge.style.color = '#86efac';
+        badge.style.border = '1px solid rgba(34,197,94,0.4)';
+      } else {
+        badge.textContent = 'Unverified';
+        badge.style.display = 'inline-block';
+        badge.style.background = 'rgba(245,158,11,0.18)';
+        badge.style.color = '#fde68a';
+        badge.style.border = '1px solid rgba(245,158,11,0.45)';
+      }
+    }
+    if (resendBtn) {
+      resendBtn.style.display = (email && !verified) ? 'inline-flex' : 'none';
+    }
+  }
+
+  const _resendAcctBtn = $('btnResendAccountVerify');
+  if (_resendAcctBtn) {
+    _resendAcctBtn.addEventListener('click', async () => {
+      const email = (state.user && state.user.email) ? state.user.email : '';
+      if (!email) return;
+      _resendAcctBtn.disabled = true;
+      try {
+        await Api.request('/auth/resend-verification', { method: 'POST', body: { login: email } });
+        toast('Verification email sent! Check your inbox.', 'ok');
+      } catch (err) {
+        toast(err.message, 'err');
+      } finally {
+        _resendAcctBtn.disabled = false;
+      }
+    });
+  }
+
   const _changeEmailForm = $('changeEmailForm');
   if (_changeEmailForm) {
     _changeEmailForm.addEventListener('submit', async (e) => {
@@ -6836,12 +6881,14 @@
           body: { newEmail, currentPassword }
         });
         const updatedEmail = (res && res.email) ? res.email : newEmail;
-        if (state.user) state.user.email = updatedEmail;
-        const eLbl = $('accountCurrentEmail');
-        if (eLbl) eLbl.textContent = updatedEmail;
+        if (state.user) {
+          state.user.email = updatedEmail;
+          state.user.emailVerifiedAt = null;
+        }
+        renderAccountEmailStatus();
         $('changeEmailNew').value = '';
         $('changeEmailPw').value = '';
-        toast('Email address updated!', 'ok');
+        toast('Email updated (unverified). Check your inbox to confirm your new address.', 'ok');
       } catch (err) {
         toast(err.message, 'err');
       } finally {

@@ -62,7 +62,11 @@ fun AuthScreen(
     errorMessage: String?,
     onSignIn: (String, String) -> Unit,
     onRegister: (String, String, String) -> Unit,
-    onPlayAsGuest: (String) -> Unit = {}
+    onPlayAsGuest: (String) -> Unit = {},
+    customServerEnabled: Boolean = false,
+    initialServerUrl: String = "",
+    initialCastAppId: String = "",
+    onSaveServerSettings: ((String, String) -> Pair<String, String>)? = null
 ) {
     var activeTab by remember { mutableStateOf(AuthTab.SIGN_IN) }
     var loginId by remember { mutableStateOf("") }
@@ -74,11 +78,28 @@ fun AuthScreen(
     var localError by remember { mutableStateOf<String?>(null) }
     var showPassword by remember { mutableStateOf(false) }
 
+    var savedServerUrl by remember(initialServerUrl) { mutableStateOf(initialServerUrl) }
+    var serverUrlInput by remember(initialServerUrl) { mutableStateOf(initialServerUrl) }
+    var castAppIdInput by remember(initialCastAppId) { mutableStateOf(initialCastAppId) }
+    var showServerSettings by remember(customServerEnabled, initialServerUrl) {
+        mutableStateOf(customServerEnabled && initialServerUrl.isBlank())
+    }
+    var serverSettingsNotice by remember { mutableStateOf<String?>(null) }
+
     val shownError = localError ?: errorMessage
     val autofillManager = LocalAutofillManager.current
 
+    fun ensureServerConfigured(): Boolean {
+        if (customServerEnabled && savedServerUrl.isBlank()) {
+            showServerSettings = true
+            localError = "Enter and save your Server URL above before signing in."
+            return false
+        }
+        return true
+    }
+
     fun submitSignIn() {
-        if (busy) return
+        if (busy || !ensureServerConfigured()) return
         if (loginId.isBlank() || password.isBlank()) {
             localError = "Enter your username/email and password."
         } else {
@@ -88,7 +109,7 @@ fun AuthScreen(
     }
 
     fun submitRegister() {
-        if (busy) return
+        if (busy || !ensureServerConfigured()) return
         when {
             email.isBlank() || username.length < 3 -> localError = "Enter a valid email and username (3+ chars)."
             password.length < 8 -> localError = "Password must be at least 8 characters."
@@ -101,7 +122,7 @@ fun AuthScreen(
     }
 
     fun submitGuest() {
-        if (busy) return
+        if (busy || !ensureServerConfigured()) return
         val clean = guestName.trim()
         if (clean.isBlank()) {
             localError = "Enter your player name to start."
@@ -149,11 +170,114 @@ fun AuthScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Sign in to call live games, cast to Chromecast TVs, and verify player cards.",
+                    if (customServerEnabled) "Connect to your own self-hosted Ultimate Bingo Party server."
+                    else "Sign in to call live games, cast to Chromecast TVs, and verify player cards.",
                     fontSize = 13.sp,
                     color = BingoColors.Muted,
                     textAlign = TextAlign.Center
                 )
+
+                if (customServerEnabled) {
+                    Spacer(Modifier.height(14.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(BingoColors.Bg)
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showServerSettings = !showServerSettings },
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "Server Settings",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = BingoColors.Text
+                                )
+                                Text(
+                                    if (savedServerUrl.isNotBlank()) savedServerUrl else "Not configured yet",
+                                    fontSize = 11.sp,
+                                    color = if (savedServerUrl.isNotBlank()) BingoColors.Muted else Color(0xFFFBBF24)
+                                )
+                            }
+                            Text(
+                                if (showServerSettings) "Hide" else "Edit",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF60A5FA)
+                            )
+                        }
+
+                        if (showServerSettings) {
+                            OutlinedTextField(
+                                value = serverUrlInput,
+                                onValueChange = { serverUrlInput = it; serverSettingsNotice = null; localError = null },
+                                label = { Text("Server URL") },
+                                placeholder = { Text("https://your-domain.com") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Uri,
+                                    imeAction = ImeAction.Next
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = castAppIdInput,
+                                onValueChange = { castAppIdInput = it; serverSettingsNotice = null },
+                                label = { Text("Google Cast App ID (optional)") },
+                                placeholder = { Text("e.g. A1B2C3D4") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(
+                                "Restart the app after changing the Cast App ID. Leave blank if you are not using Chromecast.",
+                                fontSize = 11.sp,
+                                color = BingoColors.Muted
+                            )
+                            Button(
+                                onClick = {
+                                    val cleanUrl = serverUrlInput.trim()
+                                    if (cleanUrl.isBlank()) {
+                                        localError = "Server URL cannot be empty."
+                                    } else {
+                                        val result = onSaveServerSettings?.invoke(cleanUrl, castAppIdInput)
+                                        if (result != null) {
+                                            savedServerUrl = result.first
+                                            serverUrlInput = result.first
+                                            castAppIdInput = result.second
+                                        } else {
+                                            savedServerUrl = cleanUrl
+                                        }
+                                        localError = null
+                                        serverSettingsNotice = "Saved! Ready to sign in."
+                                        showServerSettings = false
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text("Save Server Settings", fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        if (serverSettingsNotice != null) {
+                            Text(
+                                serverSettingsNotice!!,
+                                fontSize = 12.sp,
+                                color = Color(0xFF4ADE80),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
 
                 Spacer(Modifier.height(16.dp))
                 Row(

@@ -523,10 +523,11 @@ try {
         if ($dup->fetch()) {
             Http::json(409, ['ok' => false, 'error' => 'That email address is already registered to another account.']);
         }
-        $requireVerify = Auth::shouldRequireEmailConfirmation($pdo) && (($user['role'] ?? 'user') !== 'owner');
-        if ($requireVerify) {
-            $upd = $pdo->prepare('UPDATE users SET email = :email, email_verified_at = NULL WHERE id = :id');
-            $upd->execute([':email' => $newEmail, ':id' => (int)$user['id']]);
+        $upd = $pdo->prepare('UPDATE users SET email = :email, email_verified_at = NULL WHERE id = :id');
+        $upd->execute([':email' => $newEmail, ':id' => (int)$user['id']]);
+
+        $verificationSent = false;
+        if (Mailer::isConfigured($pdo)) {
             $branding = SettingsRepo::getPublicBranding($pdo);
             $siteName = (string)($branding['siteName'] ?: 'Ultimate Bingo Party');
             $domain = preg_replace('/^https?:\/\//i', '', rtrim((string)($branding['primaryDomain'] ?: 'ultimatebingo.party'), '/')) ?? 'ultimatebingo.party';
@@ -547,14 +548,18 @@ try {
                     "<p>Hi {$safeName},</p><p>Please confirm your new email address for your {$safeSite} account:</p><p><a href=\"{$safeUrl}\">Confirm Email Address</a></p><p>This link expires in 24 hours.</p>",
                     "Hi " . ($user['username'] ?? '') . ",\n\nConfirm your new {$siteName} email address:\n{$verifyUrl}\n\nThis link expires in 24 hours."
                 );
+                $verificationSent = true;
             } catch (\Throwable $e) {
                 error_log('[bingo-studio mail] change-email verify send failed: ' . $e->getMessage());
             }
-            Http::json(200, ['ok' => true, 'email' => $newEmail, 'requiresEmailVerification' => true]);
         }
-        $upd = $pdo->prepare('UPDATE users SET email = :email WHERE id = :id');
-        $upd->execute([':email' => $newEmail, ':id' => (int)$user['id']]);
-        Http::json(200, ['ok' => true, 'email' => $newEmail]);
+        Http::json(200, [
+            'ok' => true,
+            'email' => $newEmail,
+            'emailVerifiedAt' => null,
+            'requiresEmailVerification' => true,
+            'verificationSent' => $verificationSent,
+        ]);
     }
 
     if ($route === '/account/delete' && $method === 'POST') {

@@ -136,7 +136,8 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
     val castManager = BingoCastManager(
         context = application,
         resolveAssetUrl = { api.resolveAssetUrl(it) },
-        onRequestFullSync = { pushFullCastSync() }
+        onRequestFullSync = { pushFullCastSync() },
+        getPlayBaseUrl = { tokenStore.getEffectivePlayBaseUrl() }
     )
     val castState: StateFlow<CastUiState> = castManager.state
 
@@ -2643,13 +2644,13 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun buildJoinUrl(code: String): String =
-        "${BuildConfig.PLAY_BASE_URL.trimEnd('/')}/?code=${android.net.Uri.encode(code)}"
+        "${tokenStore.getEffectivePlayBaseUrl().trimEnd('/')}/?code=${android.net.Uri.encode(code)}"
 
     fun openStudioInBrowser(
         libraryId: Int? = _ui.value.selectedLibrary?.id,
         onUrlReady: (String) -> Unit
     ) {
-        val fallbackUrl = "${BuildConfig.PLAY_BASE_URL.trimEnd('/')}/studio/"
+        val fallbackUrl = "${tokenStore.getEffectivePlayBaseUrl().trimEnd('/')}/studio/"
         viewModelScope.launch {
             runCatching {
                 api.requestWebHandoffUrl(libraryId)

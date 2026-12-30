@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import party.ultimatebingo.caller.BuildConfig
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.security.KeyStore
@@ -140,7 +141,60 @@ class TokenStore(context: Context) {
         prefs.edit().putBoolean(KEY_WAIT_SHOW_CALL_LABEL, wait).apply()
     }
 
+    fun getCustomServerUrl(): String = prefs.getString(KEY_CUSTOM_SERVER_URL, "").orEmpty()
+
+    fun saveCustomServerUrl(rawUrl: String): String {
+        val normalized = normalizeServerUrl(rawUrl)
+        prefs.edit().putString(KEY_CUSTOM_SERVER_URL, normalized).apply()
+        return normalized
+    }
+
+    fun getCustomCastAppId(): String = prefs.getString(KEY_CUSTOM_CAST_APP_ID, "").orEmpty()
+
+    fun saveCustomCastAppId(rawId: String): String {
+        val clean = rawId.trim().uppercase()
+        prefs.edit().putString(KEY_CUSTOM_CAST_APP_ID, clean).apply()
+        return clean
+    }
+
+    fun getEffectivePlayBaseUrl(): String {
+        if (BuildConfig.ALLOW_CUSTOM_SERVER) {
+            val saved = getCustomServerUrl().trimEnd('/')
+            if (saved.isNotEmpty()) return saved
+        }
+        return BuildConfig.PLAY_BASE_URL.trimEnd('/')
+    }
+
+    fun getEffectiveApiBaseUrl(): String {
+        val base = getEffectivePlayBaseUrl()
+        if (base.isNotEmpty()) return "$base/api/v1"
+        return BuildConfig.API_BASE_URL.trimEnd('/')
+    }
+
+    fun getEffectiveCastAppId(): String {
+        if (BuildConfig.ALLOW_CUSTOM_SERVER) {
+            val saved = getCustomCastAppId().trim()
+            if (saved.isNotEmpty()) return saved
+        }
+        return BuildConfig.CAST_APP_ID.trim()
+    }
+
     companion object {
+        fun normalizeServerUrl(raw: String): String {
+            val trimmed = raw.trim().trimEnd('/')
+            if (trimmed.isEmpty()) return ""
+            val withScheme = when {
+                trimmed.startsWith("https://", ignoreCase = true) -> trimmed
+                trimmed.startsWith("http://", ignoreCase = true) -> {
+                    val host = trimmed.removePrefix("http://").substringBefore('/').substringBefore(':')
+                    if (host.equals("localhost", true) || host == "10.0.2.2" || host == "127.0.0.1") trimmed
+                    else "https://" + trimmed.removePrefix("http://")
+                }
+                else -> "https://$trimmed"
+            }
+            return withScheme.trimEnd('/')
+        }
+
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "bingo_studio_bearer_key"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
@@ -156,5 +210,7 @@ class TokenStore(context: Context) {
         private const val KEY_WAIT_SHOW_CALL_COLUMN = "wait_show_call_column"
         private const val KEY_SHOW_CALL_LABEL = "show_call_label"
         private const val KEY_WAIT_SHOW_CALL_LABEL = "wait_show_call_label"
+        private const val KEY_CUSTOM_SERVER_URL = "custom_server_url"
+        private const val KEY_CUSTOM_CAST_APP_ID = "custom_cast_app_id"
     }
 }

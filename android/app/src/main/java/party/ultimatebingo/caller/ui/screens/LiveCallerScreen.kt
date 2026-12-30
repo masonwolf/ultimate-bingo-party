@@ -2434,7 +2434,10 @@ private fun PlayAlongPlayerView(
                     }
                 }
             } else {
-                val playBase = party.ultimatebingo.caller.BuildConfig.PLAY_BASE_URL.trimEnd('/')
+                val webCtx = androidx.compose.ui.platform.LocalContext.current
+                val playBase = remember(activeCode) {
+                    party.ultimatebingo.caller.data.TokenStore(webCtx).getEffectivePlayBaseUrl().trimEnd('/')
+                }
                 val allowedPlayHost = remember(playBase) { android.net.Uri.parse(playBase).host.orEmpty() }
                 val encodedCode = android.net.Uri.encode(activeCode)
                 val encodedToken = android.net.Uri.encode(activeToken)
