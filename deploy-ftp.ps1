@@ -6,7 +6,8 @@
 param(
     [string]$EnvFile = 'c:\Users\mason\CodingProjects\env.json',
     [string]$FtpHost = 'host2008.hostmonster.com',
-    [string[]]$Only = @()
+    [string[]]$Only = @(),
+    [switch]$Full
 )
 
 $ErrorActionPreference = 'Stop'
@@ -94,7 +95,33 @@ function Upload-One([string]$localPath, [string]$remoteRel) {
     }
 }
 
+$manifestPath = Join-Path $repoRoot '.deploy-ftp-manifest.json'
+$manifest = @{}
+if (-not $Full -and (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+    try {
+        $parsed = (Get-Content -Raw -LiteralPath $manifestPath) | ConvertFrom-Json
+        if ($parsed) {
+            foreach ($prop in $parsed.PSObject.Properties) {
+                $manifest[$prop.Name] = [string]$prop.Value
+            }
+        }
+    } catch {
+        Write-Warning "Could not parse $manifestPath; performing full upload."
+        $manifest = @{}
+    }
+}
+
 $filesToUpload = @()
+$skipped = 0
+function Add-IfChanged([string]$localPath, [string]$remoteRel) {
+    $hash = (Get-FileHash -LiteralPath $localPath -Algorithm SHA256).Hash
+    if (-not $Full -and $Only.Count -eq 0 -and $manifest.ContainsKey($remoteRel) -and $manifest[$remoteRel] -eq $hash) {
+        $script:skipped++
+        return
+    }
+    $script:filesToUpload += [pscustomobject]@{ Local = $localPath; Remote = $remoteRel; Hash = $hash }
+}
+
 foreach ($m in $mappings) {
     $srcBase = Join-Path $repoRoot $m.Local
     if (-not (Test-Path -LiteralPath $srcBase -PathType Container)) { continue }
@@ -102,15 +129,15 @@ foreach ($m in $mappings) {
         $rel = $_.FullName.Substring($srcBase.Length).TrimStart('\') -replace '\\', '/'
         $remoteRel = ($m.Remote.TrimEnd('/') + '/' + $rel)
         if ($Only.Count -gt 0 -and ($Only -notcontains $remoteRel)) { return }
-        $filesToUpload += [pscustomobject]@{ Local = $_.FullName; Remote = $remoteRel }
+        Add-IfChanged $_.FullName $remoteRel
     }
 }
 
 foreach ($sf in $singleFiles) {
-    $full = Join-Path $repoRoot $sf.Local
-    if (Test-Path -LiteralPath $full -PathType Leaf) {
+    $fullPath = Join-Path $repoRoot $sf.Local
+    if (Test-Path -LiteralPath $fullPath -PathType Leaf) {
         if ($Only.Count -eq 0 -or ($Only -contains $sf.Remote)) {
-            $filesToUpload += [pscustomobject]@{ Local = $full; Remote = $sf.Remote }
+            Add-IfChanged $fullPath $sf.Remote
         }
     }
 }
@@ -121,6 +148,8 @@ foreach ($f in $filesToUpload) {
     $idx++
     $sz = Upload-One $f.Local $f.Remote
     $totalBytes += $sz
+    $manifest[$f.Remote] = $f.Hash
     Write-Output ("UPLOADED [$idx/$($filesToUpload.Count)] $($f.Remote) ($sz bytes)")
 }
-Write-Output ("DEPLOY_COMPLETE FILES=$idx BYTES=$totalBytes HOST=$FtpHost")
+($manifest | ConvertTo-Json -Depth 3) | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+Write-Output ("DEPLOY_COMPLETE FILES=$idx SKIPPED=$skipped BYTES=$totalBytes HOST=$FtpHost")
