@@ -4,8 +4,8 @@ A multi-user custom bingo platform for in-person events—combining a web-based 
 
 ## License & Self-Hosting
 
-Licensed under the **[PolyForm Shield License 1.0.0](LICENSE.md)** (`PolyForm-Shield-1.0.0`).
-Single organizations, hobbyists, charities, and venues running their own events may read, modify, and self-host this software with no warranty. Providing a competing product or paid service built around this software is prohibited.
+Licensed under the **[Ultimate Bingo Party Software License Agreement (EULA)](LICENSE.md)** (Source-Available & Commercial Self-Hosted License; Copyright © 2026 Mason Wolf).
+Anyone may inspect the source code, test locally on `localhost`, and submit pull requests. Deploying to a live server or using the software to host live events requires purchasing a **Commercial Self-Hosted License** (1 production domain per license) at [ultimatebingoparty.com](https://ultimatebingoparty.com). Redistribution, resale, and competing SaaS/hosted services are prohibited.
 
 ### Attribution
 
@@ -28,7 +28,7 @@ See [`NOTICE`](NOTICE). Deployments and distributions must keep the `"Powered by
 
 ```text
 ultimate-bingo-party/
-├── LICENSE.md                # PolyForm Shield 1.0.0
+├── LICENSE.md                # Source-Available & Commercial Self-Hosted EULA
 ├── docs/
 │   ├── ROADMAP.md            # Delivery checklist
 │   ├── SCHEMA.md             # MySQL multi-tenant schema design

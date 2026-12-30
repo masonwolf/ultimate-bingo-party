@@ -2,7 +2,7 @@
 
 ## Locked-In Product Decisions
 
-- **License:** PolyForm Shield 1.0.0 (`LICENSE.md`)
+- **License:** Ultimate Bingo Party Software License Agreement (Source-Available & Commercial Self-Hosted EULA, `LICENSE.md`)
 - **Backend:** PHP 8.2 (PDO) + MySQL (`/api/v1/`)
 - **Game Codes:** 3 uppercase unambiguous letters (`ABCDEFGHJKMNPQRSTUVWXYZ`, 12,167 concurrent rooms) with MySQL `UNIQUE` index and automatic expiration
 - **Domain Model Separation:**

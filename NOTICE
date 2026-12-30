@@ -1,14 +1,17 @@
 Ultimate Bingo Party (ultimate-bingo-party)
-https://ultimatebingo.party/
+https://ultimatebingoparty.com/
+Copyright (c) 2026 Mason Wolf. All rights reserved.
 
-Attribution Notice
-------------------
-Deployments, forks, and redistributions of this software must keep the
-hardcoded "Powered by Ultimate Bingo Party" attribution footer on printed
-bingo cards, the "Powered by Ultimate Bingo Party" link on electronic
-player cards, and the "Powered by Ultimate Bingo Party" attribution and QR
-link on the End Session audience display / Cast Receiver outro screen
-intact and visible.
+Required Attribution Notice (Section 4 of LICENSE.md)
+-----------------------------------------------------
+Unless covered by a separate written White-Label Addendum signed by Licensor,
+every deployment and modified copy of this Software must keep the hardcoded
+"Powered by Ultimate Bingo Party" attribution footer on printed bingo cards,
+the "Powered by Ultimate Bingo Party" link on electronic player cards, and
+the "Powered by Ultimate Bingo Party" attribution and QR link on the End
+Session audience display / Cast Receiver outro screen intact and visible.
 
 This attribution is separate from configurable site branding (siteName,
-logo, tagline) and must not be removed or obscured.
+logo, tagline, primaryDomain) and must not be removed or obscured. Licensor
+reserves the right to update or rebrand the required attribution title/URL
+in future releases pursuant to Section 4 of LICENSE.md.
