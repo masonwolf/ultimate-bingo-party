@@ -464,8 +464,16 @@
                   <input id="catItemLabel" class="input" type="text" maxlength="200" required placeholder="Item label" />
                 </div>
                 <div class="field">
-                  <label for="catItemImg">Image URL or Curated Path</label>
-                  <input id="catItemImg" class="input" type="text" maxlength="512" placeholder="assets/curated/... or https://..." />
+                  <label for="catItemImg">Image (Upload or URL — Optional)</label>
+                  <div style="display:flex; gap:6px; align-items:center;">
+                    <input id="catItemImg" class="input" type="text" maxlength="512" placeholder="Upload an image or paste https://..." style="flex:1; min-width:0;" />
+                    <input id="catAddImgFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif" style="display:none;" />
+                    <button id="btnCatAddImgUpload" class="btn btn-sm" type="button" title="Upload image for this item">📤 Upload</button>
+                  </div>
+                  <div id="catAddImgPreviewWrap" class="cat-img-preview" style="display:none;">
+                    <img id="catAddImgPreview" alt="Preview" />
+                    <span id="catAddImgPreviewStatus">Preview</span>
+                  </div>
                 </div>
                 <button class="btn btn-primary btn-sm" type="submit">+ Add Item</button>
               </form>
@@ -479,7 +487,12 @@
                 <input id="catCsvInput" type="file" accept=".csv,text/csv" style="display:none;" />
                 <input id="catBatchImgInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple style="display:none;" />
                 <button id="btnCatImportCsv" class="btn btn-sm" type="button">📄 Import CSV</button>
+                <button id="btnCatExportCsv" class="btn btn-sm" type="button">⬇ Export CSV</button>
+                <button id="btnCatCsvTemplate" class="btn btn-sm" type="button">📋 CSV Template</button>
                 <button id="btnCatBatchImg" class="btn btn-sm btn-warn" type="button">📤 Batch Image Upload</button>
+              </div>
+              <div style="margin-top:10px; padding-top:10px; border-top:1px solid var(--border);">
+                <button id="btnCatClearItems" class="btn btn-sm btn-danger" type="button">Clear All Items</button>
               </div>
             </div>
 
@@ -488,15 +501,16 @@
                 <h3 style="margin:0; font-size:15px;">Items (<span id="catItemsCount">0</span>)</h3>
                 <input id="catItemSearch" class="input" type="search" placeholder="Filter items…" style="width:200px;" />
               </div>
+              <input id="catRowImgFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif" style="display:none;" />
               <div class="table-wrap">
                 <table class="data-table">
                   <thead>
                     <tr>
-                      <th style="width:68px;">#</th>
+                      <th style="width:74px;">#</th>
                       <th>Label</th>
-                      <th style="width:92px;">Col</th>
-                      <th>Image</th>
-                      <th style="width:52px;"></th>
+                      <th style="width:104px;">Col</th>
+                      <th>Image (Upload or URL)</th>
+                      <th style="width:46px;"></th>
                     </tr>
                   </thead>
                   <tbody id="catItemsBody">
