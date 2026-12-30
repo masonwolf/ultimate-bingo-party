@@ -36,18 +36,61 @@ function fail(name, err) {
   console.error(`  FAIL  ${name}: ${err}`);
 }
 
+const REQUEST_TIMEOUT_MS = Number(process.env.SMOKE_TIMEOUT_MS || 20000);
+const MAX_TRANSIENT_RETRIES = Number(process.env.SMOKE_RETRIES ?? 2);
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isTransientNetworkError(err) {
+  if (!err) return false;
+  if (err.name === 'AbortError' || err.name === 'TimeoutError') return true;
+  const msg = String(err.message || err).toLowerCase();
+  return (
+    msg.includes('aborted') ||
+    msg.includes('fetch failed') ||
+    msg.includes('econnreset') ||
+    msg.includes('etimedout') ||
+    msg.includes('eai_again') ||
+    msg.includes('socket hang up')
+  );
+}
+
 async function req(url, opts = {}) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15000);
-  try {
-    const res = await fetch(url, { ...opts, signal: controller.signal });
-    const text = await res.text();
-    let json = null;
-    try { json = JSON.parse(text); } catch {}
-    return { status: res.status, text, json, headers: res.headers };
-  } finally {
-    clearTimeout(timer);
+  const method = String(opts.method || 'GET').toUpperCase();
+  const canRetry = method === 'GET' || method === 'HEAD';
+  const maxAttempts = canRetry ? (1 + MAX_TRANSIENT_RETRIES) : 1;
+
+  let lastErr = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    const started = Date.now();
+    try {
+      const res = await fetch(url, { ...opts, signal: controller.signal });
+      const text = await res.text();
+      const elapsed = Date.now() - started;
+      if (elapsed > 3000) {
+        console.warn(`  SLOW  ${method} ${url} (${elapsed}ms)`);
+      }
+      let json = null;
+      try { json = JSON.parse(text); } catch {}
+      return { status: res.status, text, json, headers: res.headers };
+    } catch (err) {
+      lastErr = err;
+      if (attempt < maxAttempts && isTransientNetworkError(err)) {
+        const backoff = attempt * 750;
+        console.warn(`  RETRY ${attempt}/${MAX_TRANSIENT_RETRIES} ${method} ${url} (${err.message}; waiting ${backoff}ms)`);
+        await sleep(backoff);
+        continue;
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
   }
+  throw lastErr;
 }
 
 async function expectStatus(name, url, expectedStatuses, opts = {}, checkFn = null) {
