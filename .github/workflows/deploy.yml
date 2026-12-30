@@ -124,8 +124,8 @@ jobs:
           cp web/play/play.css "$STAGE_DIR/play/play.css"
           cp web/play/play.js "$STAGE_DIR/play/play.js"
 
-          cp README.md LICENSE.md NOTICE "$STAGE_DIR/"
-          cp docs/SELF-HOSTING.md "$STAGE_DIR/docs/"
+          cp LICENSE.md NOTICE "$STAGE_DIR/"
+          cp docs/SELF-HOSTING.md "$STAGE_DIR/README.md"
           if [ -f docs/CAST-PROTOCOL.md ]; then cp docs/CAST-PROTOCOL.md "$STAGE_DIR/docs/"; fi
           if [ -f docs/PACK-ARCHIVE-FORMAT.md ]; then cp docs/PACK-ARCHIVE-FORMAT.md "$STAGE_DIR/docs/"; fi
 
