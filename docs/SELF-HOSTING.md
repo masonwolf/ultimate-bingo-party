@@ -4,8 +4,8 @@ This archive is the complete, standalone (open-core, no-Pro-plugin) server packa
 
 ## License & Attribution
 
-Licensed under the **PolyForm Shield License 1.0.0** (see `LICENSE.md`).
-Deployments must keep the `"Powered by Ultimate Bingo Party"` footer on printed cards and link on electronic player cards intact (see `NOTICE`).
+Licensed under the **Ultimate Bingo Party Software License Agreement (EULA)** (see `LICENSE.md` — 1 live production domain per purchased Commercial Self-Hosted License; redistribution, resale, and competing SaaS/hosting services prohibited).
+Deployments must keep the `"Powered by Ultimate Bingo Party"` footer on printed cards, link on electronic player cards, and attribution/QR on End Session screens intact unless covered by a written White-Label Addendum (see `NOTICE`).
 
 ## 1. Archive Layout
 
