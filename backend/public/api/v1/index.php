@@ -16,6 +16,7 @@ use BingoStudio\Config;
 use BingoStudio\Crypto;
 use BingoStudio\CuratedMedia;
 use BingoStudio\Database;
+use BingoStudio\GoogleAuth;
 use BingoStudio\Http;
 use BingoStudio\LibraryRepo;
 use BingoStudio\Mailer;
@@ -74,6 +75,7 @@ try {
             'user' => $ctx['user'],
             'csrfToken' => $csrf,
             'defaultCastAppId' => SettingsRepo::getEffectiveCastAppId($pdo),
+            'googleClientId' => SettingsRepo::getEffectiveGoogleClientId($pdo),
             'studioAdConfig' => [
                 'adsenseClient' => trim((string)Config::get('studio_adsense_client', '')),
                 'adsenseSlot' => trim((string)Config::get('studio_adsense_slot', '')),
@@ -209,6 +211,58 @@ try {
         $pubUser = Auth::publicUser($row, $pdo);
         Http::json(200, [
             'ok' => true,
+            'user' => $pubUser,
+            'requires2faSetup' => !empty($pubUser['requires2faSetup']),
+            'csrfToken' => $csrf,
+        ]);
+    }
+
+    if ($route === '/auth/google' && $method === 'POST') {
+        Auth::checkRateLimit($pdo);
+        $body = Http::readJsonBody();
+        $idToken = (string)($body['idToken'] ?? ($body['credential'] ?? ''));
+        $clientId = GoogleAuth::clientId($pdo);
+        $claims = GoogleAuth::verifyIdToken($idToken, $clientId);
+
+        $marketingOptIn = !empty($body['marketingOptIn']);
+        $res = Auth::findOrCreateGoogleUser($pdo, $claims, $marketingOptIn);
+        $row = $res['user'];
+        $issueToken = !empty($body['issueToken']);
+        $deviceName = (string)($body['deviceName'] ?? 'Android Caller');
+
+        if (Auth::isAdmin($row) && !empty($row['totp_enabled'])) {
+            $challengeToken = Auth::createTwoFactorChallenge(
+                $pdo,
+                (int)$row['id'],
+                $issueToken ? 'api' : 'web',
+                $issueToken ? $deviceName : null
+            );
+            Http::json(200, [
+                'ok' => true,
+                'requires2fa' => true,
+                'challengeToken' => $challengeToken,
+            ]);
+        }
+
+        Auth::clearFailedAttempts($pdo);
+        $pubUser = Auth::publicUser($row, $pdo);
+
+        if ($issueToken) {
+            $issued = Auth::issueApiToken($pdo, (int)$row['id'], $deviceName);
+            Http::json(200, [
+                'ok' => true,
+                'created' => $res['created'],
+                'token' => $issued['token'],
+                'tokenId' => $issued['tokenId'],
+                'deviceName' => $issued['deviceName'],
+                'user' => $pubUser,
+            ]);
+        }
+
+        $csrf = Auth::establishWebSession((int)$row['id']);
+        Http::json(200, [
+            'ok' => true,
+            'created' => $res['created'],
             'user' => $pubUser,
             'requires2faSetup' => !empty($pubUser['requires2faSetup']),
             'csrfToken' => $csrf,

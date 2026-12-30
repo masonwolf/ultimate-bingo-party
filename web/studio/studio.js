@@ -4505,6 +4505,7 @@
       const me = await Api.request('/auth/me');
       Api.setCsrfToken(me.csrfToken || null);
       state.defaultCastAppId = me.defaultCastAppId || '';
+      state.googleClientId = me.googleClientId || '';
       state.studioAdConfig = me.studioAdConfig || { adsenseClient: '', adsenseSlot: '' };
       if (me.authenticated && me.user) {
         state.user = me.user;
@@ -4514,6 +4515,9 @@
         document.body.classList.add('auth-locked');
         $('studioShell').style.display = 'none';
         $('authGate').style.display = 'flex';
+        if (state.googleClientId) {
+          initStudioGoogleSignIn(state.googleClientId);
+        }
       }
     } catch (err) {
       $('authError').style.display = 'block';
@@ -4532,6 +4536,83 @@
     $('authSuccess').style.display = msg ? 'block' : 'none';
     $('authSuccess').textContent = msg || '';
     if (msg) $('authError').style.display = 'none';
+  }
+
+  let studioGsiInitialized = false;
+  function initStudioGoogleSignIn(clientId) {
+    const wrap = $('googleSignInWrap');
+    const btn = $('googleSignInBtn');
+    if (!wrap || !btn || !clientId) return;
+    if (resetTokenParam) {
+      wrap.style.display = 'none';
+      return;
+    }
+    wrap.style.display = 'block';
+
+    const renderBtn = () => {
+      if (!window.google || !window.google.accounts || !window.google.accounts.id || studioGsiInitialized) return;
+      studioGsiInitialized = true;
+      try {
+        window.google.accounts.id.initialize({
+          client_id: clientId,
+          callback: async (response) => {
+            if (!response || !response.credential) return;
+            showAuthErr('');
+            try {
+              const optIn = Boolean($('regMarketingOptIn') && $('regMarketingOptIn').checked);
+              const res = await Api.request('/auth/google', {
+                method: 'POST',
+                body: { idToken: response.credential, marketingOptIn: optIn }
+              });
+              if (res.csrfToken) Api.setCsrfToken(res.csrfToken);
+              if (res.requires2fa && res.challengeToken) {
+                state.pending2faChallengeToken = res.challengeToken;
+                $('authModeTabs').style.display = 'none';
+                $('loginForm').style.display = 'none';
+                $('registerForm').style.display = 'none';
+                if (wrap) wrap.style.display = 'none';
+                $('studio2faVerifyForm').style.display = 'flex';
+                $('studio2faCodeInput').value = '';
+                setTimeout(() => $('studio2faCodeInput').focus(), 50);
+                return;
+              }
+              state.user = res.user;
+              await enterStudio();
+            } catch (err) {
+              showAuthErr((err && err.message) || 'Google sign-in failed.');
+            }
+          },
+          auto_select: false
+        });
+        window.google.accounts.id.renderButton(btn, {
+          type: 'standard',
+          theme: 'filled_black',
+          size: 'large',
+          shape: 'rectangular',
+          text: 'continue_with',
+          width: Math.min(340, Math.max(240, wrap.clientWidth || 320))
+        });
+      } catch (e) {
+        studioGsiInitialized = false;
+      }
+    };
+
+    if (window.google && window.google.accounts && window.google.accounts.id) {
+      renderBtn();
+      return;
+    }
+    const existingScript = document.querySelector('script[data-ubp-gsi="1"]');
+    if (existingScript) {
+      existingScript.addEventListener('load', renderBtn, { once: true });
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.setAttribute('data-ubp-gsi', '1');
+    script.addEventListener('load', renderBtn, { once: true });
+    document.head.appendChild(script);
   }
 
   // Handle ?resetToken=... and ?verifyEmailToken=... on boot
@@ -4647,6 +4728,7 @@
         $('authModeTabs').style.display = 'none';
         $('loginForm').style.display = 'none';
         $('registerForm').style.display = 'none';
+        if ($('googleSignInWrap')) $('googleSignInWrap').style.display = 'none';
         $('studio2faVerifyForm').style.display = 'flex';
         $('studio2faCodeInput').value = '';
         setTimeout(() => $('studio2faCodeInput').focus(), 50);
@@ -4698,6 +4780,7 @@
     $('studio2faVerifyForm').style.display = 'none';
     $('authModeTabs').style.display = 'flex';
     $('loginForm').style.display = 'flex';
+    if (state.googleClientId && $('googleSignInWrap')) $('googleSignInWrap').style.display = 'block';
     showAuthErr('');
   });
 

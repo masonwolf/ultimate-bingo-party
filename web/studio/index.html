@@ -60,6 +60,15 @@
         <button id="btnRegister" class="btn btn-primary btn-full" type="submit">Create Account</button>
       </form>
 
+      <div id="googleSignInWrap" style="display:none; margin-top:14px;">
+        <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px; color:var(--muted); font-size:12px;">
+          <span style="flex:1; height:1px; background:rgba(148,163,184,0.25);"></span>
+          <span>or</span>
+          <span style="flex:1; height:1px; background:rgba(148,163,184,0.25);"></span>
+        </div>
+        <div id="googleSignInBtn" style="display:flex; justify-content:center; min-height:40px;"></div>
+      </div>
+
       <form id="studio2faVerifyForm" class="stack-form" style="display:none;">
         <p class="auth-sub" style="margin:0 0 6px;">Enter the 6-digit code from your authenticator app or a one-time recovery code.</p>
         <div class="field">
@@ -1295,6 +1304,6 @@
   <script src="../shared/qr.js?v=1"></script>
   <script src="../shared/sync.js?v=3"></script>
   <script src="../shared/cast-sender.js?v=2"></script>
-  <script src="studio.js?v=81"></script>
+  <script src="studio.js?v=82"></script>
 </body>
 </html>

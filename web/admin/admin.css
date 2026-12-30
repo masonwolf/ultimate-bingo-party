@@ -406,10 +406,16 @@ body {
   border-radius: 9px;
   padding: 6px;
   display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: stretch;
+}
+.cat-col-chip-top {
+  display: flex;
   gap: 5px;
   align-items: center;
 }
-.cat-col-chip input[type="color"] { width: 26px; height: 26px; border: none; background: none; padding: 0; cursor: pointer; }
+.cat-col-chip input[type="color"] { width: 26px; height: 26px; flex-shrink: 0; border: none; background: none; padding: 0; cursor: pointer; }
 .cat-editor-grid { display: grid; grid-template-columns: 320px 1fr; gap: 16px; }
 @media (max-width: 960px) { .cat-editor-grid { grid-template-columns: 1fr; } }
 .divider { height: 1px; background: var(--border); margin: 14px 0; }

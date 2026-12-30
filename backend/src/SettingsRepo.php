@@ -327,6 +327,26 @@ final class SettingsRepo
     }
 
     /**
+     * Returns the effective Google OAuth 2.0 Web Client ID:
+     * site_settings.google_client_id if non-blank, otherwise config google_client_id.
+     */
+    public static function getEffectiveGoogleClientId(PDO $pdo): string
+    {
+        try {
+            $stmt = $pdo->prepare('SELECT setting_value FROM site_settings WHERE setting_key = :k LIMIT 1');
+            $stmt->execute([':k' => 'google_client_id']);
+            $row = $stmt->fetch();
+            $val = ($row !== false && $row['setting_value'] !== null) ? trim((string)$row['setting_value']) : '';
+            if ($val !== '') {
+                return $val;
+            }
+        } catch (\Throwable $e) {
+            // Fall through to config file
+        }
+        return trim((string)Config::get('google_client_id', ''));
+    }
+
+    /**
      * Public endpoint payload — NO secrets.
      *
      * @return array<string, mixed>
@@ -345,6 +365,7 @@ final class SettingsRepo
             'googlePlayUrl' => $h['googlePlayUrl'],
             'appleAppStoreUrl' => $h['appleAppStoreUrl'],
             'androidPackageName' => $h['androidPackageName'],
+            'googleClientId' => self::getEffectiveGoogleClientId($pdo),
             'allowPublicSignups' => $h['allowPublicSignups'],
             'requireEmailConfirmation' => $h['requireEmailConfirmation'],
             'defaultMaxCards' => Constants::DEFAULT_MAX_CARDS_PER_PLAYER,

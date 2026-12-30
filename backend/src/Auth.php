@@ -877,6 +877,136 @@ final class Auth
     }
 
     /**
+     * Finds or creates a user account from verified Google OAuth ID token claims.
+     * Links google_sub to an existing verified email account if found.
+     *
+     * @param array{sub: string, email: string, emailVerified: bool, name: string, picture: string} $claims
+     * @return array{user: array<string, mixed>, created: bool}
+     */
+    public static function findOrCreateGoogleUser(PDO $pdo, array $claims, bool $marketingOptIn = false): array
+    {
+        $sub = trim((string)($claims['sub'] ?? ''));
+        $email = strtolower(trim((string)($claims['email'] ?? '')));
+        if ($sub === '' || $email === '' || empty($claims['emailVerified'])) {
+            Http::json(401, ['ok' => false, 'error' => 'Google account did not return a verified email address.']);
+        }
+
+        // 1. Existing link by google_sub
+        $stmt = $pdo->prepare('SELECT * FROM users WHERE google_sub = :sub LIMIT 1');
+        $stmt->execute([':sub' => $sub]);
+        $row = $stmt->fetch();
+        if (is_array($row)) {
+            if (($row['status'] ?? '') !== 'active') {
+                Http::json(403, ['ok' => false, 'error' => 'This account has been suspended. Please contact the administrator.']);
+            }
+            $upd = $pdo->prepare('UPDATE users SET last_login_at = UTC_TIMESTAMP() WHERE id = :id');
+            $upd->execute([':id' => (int)$row['id']]);
+            $row['last_login_at'] = gmdate('Y-m-d H:i:s');
+            return ['user' => $row, 'created' => false];
+        }
+
+        // 2. Existing account with matching email -> link google_sub (Google verified email ownership)
+        $stmt = $pdo->prepare('SELECT * FROM users WHERE LOWER(email) = LOWER(:email) LIMIT 1');
+        $stmt->execute([':email' => $email]);
+        $row = $stmt->fetch();
+        if (is_array($row)) {
+            if (($row['status'] ?? '') !== 'active') {
+                Http::json(403, ['ok' => false, 'error' => 'This account has been suspended. Please contact the administrator.']);
+            }
+            $upd = $pdo->prepare(
+                'UPDATE users
+                 SET google_sub = :sub,
+                     email_verified_at = COALESCE(email_verified_at, UTC_TIMESTAMP()),
+                     last_login_at = UTC_TIMESTAMP()
+                 WHERE id = :id'
+            );
+            $upd->execute([':sub' => $sub, ':id' => (int)$row['id']]);
+            $row['google_sub'] = $sub;
+            if (empty($row['email_verified_at'])) {
+                $row['email_verified_at'] = gmdate('Y-m-d H:i:s');
+            }
+            $row['last_login_at'] = gmdate('Y-m-d H:i:s');
+            return ['user' => $row, 'created' => false];
+        }
+
+        // 3. New account via Google -> respect public signup setting (unless DB has zero users)
+        if (!self::needsOwnerSetup($pdo)) {
+            $branding = SettingsRepo::getPublicBranding($pdo);
+            if (empty($branding['allowPublicSignups'])) {
+                Http::json(403, ['ok' => false, 'error' => 'Public account registration is currently disabled.']);
+            }
+        }
+
+        // Derive a clean unique username from email prefix
+        $local = strtolower((string)preg_replace('/[^a-zA-Z0-9._-]/', '', (string)strstr($email, '@', true)));
+        $baseUsername = substr($local !== '' ? $local : 'host', 0, 28);
+        if (strlen($baseUsername) < 3) {
+            $baseUsername = 'host_' . bin2hex(random_bytes(3));
+        }
+
+        $username = $baseUsername;
+        $chk = $pdo->prepare('SELECT 1 FROM users WHERE LOWER(username) = LOWER(:u) LIMIT 1');
+        $chk->execute([':u' => $username]);
+        if ($chk->fetchColumn() !== false) {
+            for ($attempt = 0; $attempt < 6; $attempt++) {
+                $candidate = substr($baseUsername, 0, 22) . '_' . bin2hex(random_bytes(3));
+                $chk->execute([':u' => $candidate]);
+                if ($chk->fetchColumn() === false) {
+                    $username = $candidate;
+                    break;
+                }
+            }
+        }
+
+        // Store an unguessable random password hash (Google-only users can set a password via reset flow)
+        $randomPassword = bin2hex(random_bytes(32));
+        $hash = self::hashPassword($randomPassword);
+        $defaultDisplay = json_encode(self::normalizeDisplaySettings(null), JSON_UNESCAPED_SLASHES);
+
+        $pdo->beginTransaction();
+        try {
+            $userCount = (int)$pdo->query('SELECT COUNT(*) FROM users FOR UPDATE')->fetchColumn();
+            $role = ($userCount === 0) ? 'owner' : 'user';
+            $plan = ($role === 'owner') ? 'pro' : 'free';
+            $maxLibs = ($role === 'owner') ? 500 : 25;
+
+            $optInFlag = $marketingOptIn ? 1 : 0;
+            $optInAtSql = $marketingOptIn ? 'UTC_TIMESTAMP()' : 'NULL';
+
+            $ins = $pdo->prepare(
+                "INSERT INTO users (email, username, password_hash, google_sub, role, plan, status, max_libraries, display_settings_json, email_verified_at, marketing_opt_in, marketing_opt_in_at, last_login_at)
+                 VALUES (:email, :username, :hash, :sub, :role, :plan, 'active', :max_libs, :disp, UTC_TIMESTAMP(), :opt_in, {$optInAtSql}, UTC_TIMESTAMP())"
+            );
+            $ins->execute([
+                ':email' => $email,
+                ':username' => $username,
+                ':hash' => $hash,
+                ':sub' => $sub,
+                ':role' => $role,
+                ':plan' => $plan,
+                ':max_libs' => $maxLibs,
+                ':disp' => $defaultDisplay,
+                ':opt_in' => $optInFlag,
+            ]);
+            $newId = (int)$pdo->lastInsertId();
+            $pdo->commit();
+
+            $sel = $pdo->prepare('SELECT * FROM users WHERE id = :id LIMIT 1');
+            $sel->execute([':id' => $newId]);
+            $createdRow = $sel->fetch();
+            if (!is_array($createdRow)) {
+                throw new \RuntimeException('Failed to load newly created Google user.');
+            }
+            return ['user' => $createdRow, 'created' => true];
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    /**
      * Verifies username/email + password with rate limiting and status checks.
      *
      * @return array<string, mixed> Raw DB row

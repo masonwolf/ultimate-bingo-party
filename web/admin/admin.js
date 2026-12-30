@@ -1043,12 +1043,16 @@
     colsGrid.innerHTML = '';
     const labels = (p.defaultColumns && p.defaultColumns.labels) || ['B', 'I', 'N', 'G', 'O'];
     const colors = (p.defaultColumns && p.defaultColumns.colors) || ['#2563eb', '#7c3aed', '#db2777', '#ea580c', '#059669'];
+    const fullNames = (p.defaultColumns && p.defaultColumns.fullNames) || ['', '', '', '', ''];
     for (let i = 0; i < 5; i++) {
       const div = document.createElement('div');
       div.className = 'cat-col-chip';
       div.innerHTML =
-        '<input type="color" class="cat-col-color" data-idx="' + i + '" value="' + esc(colors[i] || '#3b82f6') + '" />' +
-        '<input type="text" class="input cat-col-lbl" data-idx="' + i + '" value="' + esc(labels[i] || '') + '" style="padding:4px 6px; font-size:12px;" />';
+        '<div class="cat-col-chip-top">' +
+          '<input type="color" class="cat-col-color" data-idx="' + i + '" value="' + esc(colors[i] || '#3b82f6') + '" title="Column color" />' +
+          '<input type="text" class="input cat-col-lbl" data-idx="' + i + '" value="' + esc(labels[i] || '') + '" placeholder="Short" title="Short name (e.g. B)" style="padding:4px 6px; font-size:12px;" />' +
+        '</div>' +
+        '<input type="text" class="input cat-col-fullname" data-idx="' + i + '" value="' + esc(fullNames[i] || '') + '" placeholder="Full name" title="Column full name (optional)" style="padding:4px 6px; font-size:11.5px;" />';
       colsGrid.appendChild(div);
     }
 
@@ -1105,10 +1109,11 @@
     fd.append('files[]', file);
     const res = await api('/curated/upload', { method: 'POST', body: fd });
     const uploaded = res.uploaded || [];
-    if (!uploaded.length || !uploaded[0].relativePath) {
+    const imgPath = uploaded.length ? (uploaded[0].imageRef || uploaded[0].relativePath || '') : '';
+    if (!imgPath) {
       throw new Error('Upload succeeded but server returned no image path.');
     }
-    return uploaded[0].relativePath;
+    return imgPath;
   }
 
   let pendingRowUploadIdx = -1;
@@ -1212,8 +1217,10 @@
     if (!p) return;
     const labels = [];
     const colors = [];
-    document.querySelectorAll('.cat-col-lbl').forEach((el) => labels.push(el.value.trim()));
-    document.querySelectorAll('.cat-col-color').forEach((el) => colors.push(el.value));
+    const fullNames = [];
+    document.querySelectorAll('#catColumnsGrid .cat-col-lbl').forEach((el) => labels.push(el.value.trim()));
+    document.querySelectorAll('#catColumnsGrid .cat-col-color').forEach((el) => colors.push(el.value));
+    document.querySelectorAll('#catColumnsGrid .cat-col-fullname').forEach((el) => fullNames.push(el.value.trim()));
 
     const tier = $('catPackTier').value || 'draft';
     const res = await api('/catalog/save', {
@@ -1224,7 +1231,7 @@
         description: $('catPackDesc').value.trim(),
         accessTier: tier,
         isPublished: tier !== 'draft',
-        defaultColumns: { labels, colors, fullNames: (p.defaultColumns && p.defaultColumns.fullNames) || ['', '', '', '', ''] },
+        defaultColumns: { labels, colors, fullNames },
         defaultCallReveal: readCatCallReveal(),
         items: p.items || []
       }
@@ -1675,8 +1682,9 @@
       (state.activePack.items || []).forEach((it) => {
         const curName = (it.imageRef || '').split('/').pop().toLowerCase();
         const hit = uploaded.find((u) => (u.originalName || '').toLowerCase() === curName || (u.filename || '').toLowerCase() === curName);
-        if (hit && hit.relativePath) {
-          it.imageRef = hit.relativePath;
+        const hitPath = hit ? (hit.imageRef || hit.relativePath || '') : '';
+        if (hitPath) {
+          it.imageRef = hitPath;
           matched++;
         }
       });

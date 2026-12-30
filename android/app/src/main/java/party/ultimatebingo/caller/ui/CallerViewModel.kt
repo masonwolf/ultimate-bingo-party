@@ -61,6 +61,7 @@ data class CallerUiState(
     val busy: Boolean = false,
     val errorMessage: String? = null,
     val statusToast: String? = null,
+    val googleClientId: String = "",
     val user: UserProfile? = null,
     val displaySettings: DisplaySettings = DisplaySettings(),
     val libraries: List<BingoLibrary> = emptyList(),
@@ -202,12 +203,21 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
             if (tokenStore.getToken() == null) {
                 if (!handoffInProgress) {
                     _ui.update { it.copy(screen = AppScreen.AUTH) }
+                    // Best-effort fetch of public auth config (e.g., googleClientId)
+                    runCatching { api.getMe() }.onSuccess { me ->
+                        if (me.googleClientId.isNotBlank()) {
+                            _ui.update { it.copy(googleClientId = me.googleClientId) }
+                        }
+                    }
                 }
                 return@launch
             }
             runCatching { api.getMe() }
                 .onSuccess { me ->
                     if (handoffInProgress) return@onSuccess
+                    if (me.googleClientId.isNotBlank()) {
+                        _ui.update { it.copy(googleClientId = me.googleClientId) }
+                    }
                     if (me.authenticated && me.user != null && !me.user.isGuest) {
                         onAuthenticated(me.user)
                     } else {
@@ -228,6 +238,15 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
             runCatching { api.login(login, password) }
                 .onSuccess { (_, user) -> onAuthenticated(user) }
                 .onFailure { e -> _ui.update { it.copy(busy = false, errorMessage = e.message ?: "Sign in failed.") } }
+        }
+    }
+
+    fun signInWithGoogle(idToken: String, marketingOptIn: Boolean = false) {
+        viewModelScope.launch {
+            _ui.update { it.copy(busy = true, errorMessage = null) }
+            runCatching { api.signInWithGoogle(idToken, marketingOptIn) }
+                .onSuccess { (_, user) -> onAuthenticated(user) }
+                .onFailure { e -> _ui.update { it.copy(busy = false, errorMessage = e.message ?: "Google sign-in failed.") } }
         }
     }
 

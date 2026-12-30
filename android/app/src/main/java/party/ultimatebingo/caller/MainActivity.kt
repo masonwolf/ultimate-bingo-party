@@ -138,6 +138,8 @@ class MainActivity : AppCompatActivity() {
                         onSignIn = vm::signIn,
                         onRegister = vm::register,
                         onPlayAsGuest = vm::playAsGuest,
+                        googleClientId = ui.googleClientId,
+                        onGoogleSignIn = vm::signInWithGoogle,
                         customServerEnabled = BuildConfig.ALLOW_CUSTOM_SERVER,
                         initialServerUrl = tokenStore.getCustomServerUrl(),
                         initialCastAppId = tokenStore.getCustomCastAppId(),

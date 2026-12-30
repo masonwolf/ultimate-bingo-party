@@ -18,6 +18,7 @@ require_once $srcDir . '/Totp.php';
 require_once $srcDir . '/Database.php';
 require_once $srcDir . '/Http.php';
 require_once $srcDir . '/Auth.php';
+require_once $srcDir . '/GoogleAuth.php';
 require_once $srcDir . '/SettingsRepo.php';
 require_once $srcDir . '/Mailer.php';
 require_once $srcDir . '/StripeClient.php';

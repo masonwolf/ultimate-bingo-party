@@ -69,7 +69,8 @@ class BingoApiClient(private val tokenStore: TokenStore) {
         val ok: Boolean = false,
         val authenticated: Boolean = false,
         val user: UserProfile? = null,
-        val defaultCastAppId: String = ""
+        val defaultCastAppId: String = "",
+        val googleClientId: String = ""
     )
 
     @Serializable
@@ -118,7 +119,12 @@ class BingoApiClient(private val tokenStore: TokenStore) {
     @Serializable
     private data class ClaimSubmitEnvelope(val ok: Boolean = false, val claim: ClaimSubmitResult? = null)
 
-    data class AuthMeResult(val authenticated: Boolean, val user: UserProfile?, val defaultCastAppId: String)
+    data class AuthMeResult(
+        val authenticated: Boolean,
+        val user: UserProfile?,
+        val defaultCastAppId: String,
+        val googleClientId: String = ""
+    )
 
     private fun deviceLabel(): String =
         "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifBlank { "Android Caller" }
@@ -206,7 +212,7 @@ class BingoApiClient(private val tokenStore: TokenStore) {
     suspend fun getMe(): AuthMeResult {
         val text = rawRequest("GET", "/auth/me")
         val env = json.decodeFromString<AuthMeEnvelope>(text)
-        return AuthMeResult(env.authenticated, env.user, env.defaultCastAppId)
+        return AuthMeResult(env.authenticated, env.user, env.defaultCastAppId, env.googleClientId)
     }
 
     suspend fun login(login: String, password: String): Pair<String, UserProfile> {
@@ -219,6 +225,22 @@ class BingoApiClient(private val tokenStore: TokenStore) {
         val env = json.decodeFromString<TokenLoginEnvelope>(text)
         if (env.token.isBlank() || env.user == null) {
             throw ApiException(500, "Invalid login response from server.")
+        }
+        tokenStore.saveToken(env.token)
+        return env.token to env.user
+    }
+
+    suspend fun signInWithGoogle(idToken: String, marketingOptIn: Boolean = false): Pair<String, UserProfile> {
+        val body = buildJsonObject {
+            put("idToken", idToken.trim())
+            put("marketingOptIn", marketingOptIn)
+            put("issueToken", true)
+            put("deviceName", deviceLabel())
+        }.toString()
+        val text = rawRequest("POST", "/auth/google", body, includeAuth = false)
+        val env = json.decodeFromString<TokenLoginEnvelope>(text)
+        if (env.token.isBlank() || env.user == null) {
+            throw ApiException(500, env.error?.takeIf { it.isNotBlank() } ?: "Invalid Google sign-in response from server.")
         }
         tokenStore.saveToken(env.token)
         return env.token to env.user

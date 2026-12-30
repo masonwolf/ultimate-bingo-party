@@ -781,6 +781,40 @@ final class Database
     }
 
     /**
+     * Idempotently adds Google OAuth subject column to users (schema_version 15).
+     */
+    public static function ensureGoogleAuthSchema(PDO $pdo): bool
+    {
+        $cols = [];
+        foreach ($pdo->query('SHOW COLUMNS FROM users')->fetchAll() as $c) {
+            if (isset($c['Field'])) {
+                $cols[(string)$c['Field']] = true;
+            }
+        }
+        if (!isset($cols['google_sub'])) {
+            $pdo->exec('ALTER TABLE users ADD COLUMN google_sub VARCHAR(255) NULL AFTER password_hash');
+        }
+        $indexes = [];
+        foreach ($pdo->query('SHOW INDEX FROM users')->fetchAll() as $ix) {
+            if (isset($ix['Key_name'])) {
+                $indexes[(string)$ix['Key_name']] = true;
+            }
+        }
+        if (!isset($indexes['uq_users_google_sub'])) {
+            $pdo->exec('ALTER TABLE users ADD UNIQUE KEY uq_users_google_sub (google_sub)');
+        }
+
+        $stmt = $pdo->prepare(
+            "INSERT INTO site_settings (setting_key, setting_value, is_secret)
+             VALUES ('schema_version', '15', 0)
+             ON DUPLICATE KEY UPDATE setting_value = '15'"
+        );
+        $stmt->execute();
+
+        return true;
+    }
+
+    /**
      * Fast-path idempotent schema bootstrapper.
      * Normal requests do at most 1 tiny PK lookup on site_settings('schema_version').
      */
@@ -792,7 +826,7 @@ final class Database
 
         try {
             $ver = $pdo->query("SELECT setting_value FROM site_settings WHERE setting_key = 'schema_version' LIMIT 1")->fetchColumn();
-            if ($ver === '14') {
+            if ($ver === '15') {
                 self::$schemaEnsured = true;
                 return true;
             }
@@ -814,6 +848,7 @@ final class Database
         self::ensureCallRevealSchema($pdo);
         self::ensureGuestModeSchema($pdo);
         self::ensureMarketingOptInSchema($pdo);
+        self::ensureGoogleAuthSchema($pdo);
         self::$schemaEnsured = true;
         return true;
     }
