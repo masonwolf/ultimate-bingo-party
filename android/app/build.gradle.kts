@@ -43,10 +43,21 @@ android {
             buildConfigField("String", "API_BASE_URL", "\"https://stage.ultimatebingo.party/api/v1\"")
             buildConfigField("String", "PLAY_BASE_URL", "\"https://stage.ultimatebingo.party\"")
         }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            // Uses debug keystore for local sideload testing until Play Store upload key in Milestone 6
+            signingConfig = signingConfigs.getByName("debug")
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            manifestPlaceholders["appHost"] = "ultimatebingo.party"
+            buildConfigField("String", "API_BASE_URL", "\"https://ultimatebingo.party/api/v1\"")
+            buildConfigField("String", "PLAY_BASE_URL", "\"https://ultimatebingo.party\"")
+        }
         create("selfHosted") {
             initWith(getByName("release"))
-            // Uses debug keystore for local sideload testing; replace with your own release keystore for distribution
-            signingConfig = signingConfigs.getByName("debug")
             val shHost = (project.findProperty("ubpHost") as String?)?.trim()?.removePrefix("https://")?.removePrefix("http://")?.trimEnd('/') ?: ""
             val shAppIdSuffix = (project.findProperty("ubpAppIdSuffix") as String?)?.trim()
                 ?.takeIf { it.isNotEmpty() } ?: ".selfhosted"
@@ -65,19 +76,6 @@ android {
             buildConfigField("String", "PLAY_BASE_URL", "\"$shPlayUrl\"")
             buildConfigField("boolean", "PRO_FEATURES_ENABLED", "false")
             buildConfigField("boolean", "ALLOW_CUSTOM_SERVER", "true")
-        }
-        release {
-            isMinifyEnabled = true
-            isShrinkResources = true
-            // Uses debug keystore for local sideload testing until Play Store upload key in Milestone 6
-            signingConfig = signingConfigs.getByName("debug")
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
-            manifestPlaceholders["appHost"] = "ultimatebingo.party"
-            buildConfigField("String", "API_BASE_URL", "\"https://ultimatebingo.party/api/v1\"")
-            buildConfigField("String", "PLAY_BASE_URL", "\"https://ultimatebingo.party\"")
         }
     }
 
