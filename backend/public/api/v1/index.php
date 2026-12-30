@@ -95,7 +95,8 @@ try {
             (string)($body['email'] ?? ''),
             (string)($body['username'] ?? ''),
             (string)($body['password'] ?? ''),
-            $requireVerify
+            $requireVerify,
+            !empty($body['marketingOptIn'])
         );
         $user = Auth::publicUser($row, $pdo);
 
@@ -560,6 +561,17 @@ try {
             'requiresEmailVerification' => true,
             'verificationSent' => $verificationSent,
         ]);
+    }
+
+    if ($route === '/auth/marketing-opt-in' && $method === 'POST') {
+        $user = Auth::requireUser($pdo, true);
+        $body = Http::readJsonBody();
+        $optIn = !empty($body['marketingOptIn']);
+        $upd = $pdo->prepare(
+            'UPDATE users SET marketing_opt_in = :opt, marketing_opt_in_at = ' . ($optIn ? 'UTC_TIMESTAMP()' : 'NULL') . ' WHERE id = :id'
+        );
+        $upd->execute([':opt' => $optIn ? 1 : 0, ':id' => (int)$user['id']]);
+        Http::json(200, ['ok' => true, 'marketingOptIn' => $optIn]);
     }
 
     if ($route === '/account/delete' && $method === 'POST') {

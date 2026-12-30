@@ -4701,6 +4701,17 @@
     showAuthErr('');
   });
 
+  (function applyGdprOptInDefault() {
+    const cb = $('regMarketingOptIn');
+    if (!cb) return;
+    try {
+      const tz = String(Intl.DateTimeFormat().resolvedOptions().timeZone || '');
+      if (/^(Europe\/|Atlantic\/(Reykjavik|Canary|Madeira|Azores)$)/.test(tz)) {
+        cb.checked = false;
+      }
+    } catch (_e) {}
+  })();
+
   $('registerForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     showAuthErr('');
@@ -4709,7 +4720,12 @@
     try {
       const res = await Api.request('/auth/register', {
         method: 'POST',
-        body: { email: $('regEmail').value.trim(), username: $('regUser').value.trim(), password: $('regPw').value }
+        body: {
+          email: $('regEmail').value.trim(),
+          username: $('regUser').value.trim(),
+          password: $('regPw').value,
+          marketingOptIn: Boolean($('regMarketingOptIn') && $('regMarketingOptIn').checked)
+        }
       });
       $('regPw').value = '';
       $('regPw2').value = '';
@@ -6847,6 +6863,28 @@
     if (resendBtn) {
       resendBtn.style.display = (email && !verified) ? 'inline-flex' : 'none';
     }
+    const optCb = $('accountMarketingOptIn');
+    if (optCb) {
+      optCb.checked = Boolean(state.user && state.user.marketingOptIn);
+    }
+  }
+
+  const _acctOptInCb = $('accountMarketingOptIn');
+  if (_acctOptInCb) {
+    _acctOptInCb.addEventListener('change', async () => {
+      const nextVal = Boolean(_acctOptInCb.checked);
+      _acctOptInCb.disabled = true;
+      try {
+        await Api.request('/auth/marketing-opt-in', { method: 'POST', body: { marketingOptIn: nextVal } });
+        if (state.user) state.user.marketingOptIn = nextVal;
+        toast(nextVal ? 'Email updates enabled.' : 'Unsubscribed from email updates.', 'ok');
+      } catch (err) {
+        _acctOptInCb.checked = !nextVal;
+        toast(err.message, 'err');
+      } finally {
+        _acctOptInCb.disabled = false;
+      }
+    });
   }
 
   const _resendAcctBtn = $('btnResendAccountVerify');

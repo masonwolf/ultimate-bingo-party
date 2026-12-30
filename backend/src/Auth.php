@@ -562,6 +562,8 @@ final class Auth
             'displaySettings' => self::normalizeDisplaySettings($disp, $canSellCards),
             'stripeOnboardingComplete' => !empty($row['stripe_onboarding_complete']),
             'emailVerifiedAt' => $row['email_verified_at'] ?? null,
+            'marketingOptIn' => !empty($row['marketing_opt_in']),
+            'marketingOptInAt' => $row['marketing_opt_in_at'] ?? null,
             'lastLoginAt' => $row['last_login_at'] ?? null,
             'createdAt' => $row['created_at'] ?? null,
             'isGuest' => !empty($row['token_is_guest']),
@@ -794,7 +796,7 @@ final class Auth
      *
      * @return array<string, mixed> Raw DB row of created user
      */
-    public static function registerUser(PDO $pdo, string $email, string $username, string $password, bool $markUnverified = false): array
+    public static function registerUser(PDO $pdo, string $email, string $username, string $password, bool $markUnverified = false, bool $marketingOptIn = false): array
     {
         $email = strtolower(trim($email));
         $username = trim($username);
@@ -837,10 +839,14 @@ final class Auth
             $plan = ($role === 'owner') ? 'pro' : 'free';
             $maxLibs = ($role === 'owner') ? 500 : 25;
 
-            $emailVerifiedSql = ($markUnverified && $role !== 'owner') ? 'NULL' : 'UTC_TIMESTAMP()';
+            $isUnverified = ($markUnverified && $role !== 'owner');
+            $emailVerifiedSql = $isUnverified ? 'NULL' : 'UTC_TIMESTAMP()';
+            $lastLoginSql = $isUnverified ? 'NULL' : 'UTC_TIMESTAMP()';
+            $optInFlag = $marketingOptIn ? 1 : 0;
+            $optInAtSql = $marketingOptIn ? 'UTC_TIMESTAMP()' : 'NULL';
             $ins = $pdo->prepare(
-                "INSERT INTO users (email, username, password_hash, role, plan, status, max_libraries, display_settings_json, email_verified_at, last_login_at)
-                 VALUES (:email, :username, :hash, :role, :plan, 'active', :max_libs, :disp, {$emailVerifiedSql}, UTC_TIMESTAMP())"
+                "INSERT INTO users (email, username, password_hash, role, plan, status, max_libraries, display_settings_json, email_verified_at, marketing_opt_in, marketing_opt_in_at, last_login_at)
+                 VALUES (:email, :username, :hash, :role, :plan, 'active', :max_libs, :disp, {$emailVerifiedSql}, :opt_in, {$optInAtSql}, {$lastLoginSql})"
             );
             $ins->execute([
                 ':email' => $email,
@@ -850,6 +856,7 @@ final class Auth
                 ':plan' => $plan,
                 ':max_libs' => $maxLibs,
                 ':disp' => $defaultDisplay,
+                ':opt_in' => $optInFlag,
             ]);
             $newId = (int)$pdo->lastInsertId();
             $pdo->commit();

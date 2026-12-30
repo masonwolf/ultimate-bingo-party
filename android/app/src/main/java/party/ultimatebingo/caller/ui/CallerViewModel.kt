@@ -315,10 +315,10 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun register(email: String, username: String, password: String) {
+    fun register(email: String, username: String, password: String, marketingOptIn: Boolean = false) {
         viewModelScope.launch {
             _ui.update { it.copy(busy = true, errorMessage = null) }
-            runCatching { api.register(email, username, password) }
+            runCatching { api.register(email, username, password, marketingOptIn) }
                 .onSuccess { user ->
                     showToast("Account created! Welcome, ${user.username}.")
                     onAuthenticated(user)
