@@ -44,6 +44,10 @@ ultimate-bingo-party/
 └── android/                  # Native Android Caller App (Kotlin + Jetpack Compose + Google Cast)
 ```
 
+## Self-Hosting (Open-Core / No-Pro)
+
+See [`docs/SELF-HOSTING.md`](docs/SELF-HOSTING.md) for complete instructions on deploying **Ultimate Bingo Party** on your own server without the `ultimate-bingo-pro` plugin, running smoke tests with `EXPECT_PRO=false`, and building the standalone `selfHosted` Android Caller APK via `build-selfhosted-apk.ps1`.
+
 ## Production Secrets Setup (Shared cPanel / HostMonster)
 
 Database credentials and encryption keys are **never** stored inside `public_html/` or committed to Git.

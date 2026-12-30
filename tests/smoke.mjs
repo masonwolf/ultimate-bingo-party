@@ -5,6 +5,9 @@
  * Usage:
  *   BASE_URL=https://stage.ultimatebingo.party SITE_URL=https://stage.ultimatebingoparty.com node tests/smoke.mjs
  *
+ * Optional no-Pro (open-core / self-hosted) mode:
+ *   EXPECT_PRO=false BASE_URL=https://spotlightbingo.com node tests/smoke.mjs
+ *
  * Optional authenticated E2E (creates & cleans up throwaway libraries + game session):
  *   SMOKE_EMAIL=... SMOKE_PASSWORD=... node tests/smoke.mjs
  *
@@ -15,6 +18,7 @@
 const BASE_URL = (process.env.BASE_URL || 'https://stage.ultimatebingo.party').replace(/\/+$/, '');
 const SITE_URL = (process.env.SITE_URL || '').replace(/\/+$/, '');
 const API = `${BASE_URL}/api/v1`;
+const EXPECT_PRO = !['0', 'false', 'no'].includes(String(process.env.EXPECT_PRO ?? 'true').trim().toLowerCase());
 const SMOKE_EMAIL = process.env.SMOKE_EMAIL || '';
 const SMOKE_PASSWORD = process.env.SMOKE_PASSWORD || '';
 const SMOKE_ADMIN_TOKEN = process.env.SMOKE_ADMIN_TOKEN || '';
@@ -85,7 +89,7 @@ function makeItems(count) {
 }
 
 async function run() {
-  console.log(`\n=== UBP API & Functional Smoke Suite against ${BASE_URL} ===\n`);
+  console.log(`\n=== UBP API & Functional Smoke Suite against ${BASE_URL} (EXPECT_PRO=${EXPECT_PRO}) ===\n`);
 
   // 1. Static Frontend Routes
   console.log('[1] Static pages & assets');
@@ -126,27 +130,32 @@ async function run() {
   );
   await expectStatus('GET /api/v1/branding', `${API}/branding`, 200, {}, requireJson);
 
-  await expectStatus('GET /api/v1/pro/public-catalog', `${API}/pro/public-catalog`, 200, {}, (r) => {
-    const err = requireJson(r);
-    if (err) return err;
-    if (!r.json.ok) return 'ok !== true';
-    if (typeof r.json.subscriptionsEnabled !== 'boolean') return 'missing subscriptionsEnabled boolean';
-    if ('soldCount' in r.json || 'maxSales' in r.json || 'remaining' in r.json) {
-      return 'leaked internal seat count fields in public-catalog';
-    }
-    return null;
-  });
+  if (EXPECT_PRO) {
+    await expectStatus('GET /api/v1/pro/public-catalog', `${API}/pro/public-catalog`, 200, {}, (r) => {
+      const err = requireJson(r);
+      if (err) return err;
+      if (!r.json.ok) return 'ok !== true';
+      if (typeof r.json.subscriptionsEnabled !== 'boolean') return 'missing subscriptionsEnabled boolean';
+      if ('soldCount' in r.json || 'maxSales' in r.json || 'remaining' in r.json) {
+        return 'leaked internal seat count fields in public-catalog';
+      }
+      return null;
+    });
 
-  await expectStatus('GET /api/v1/pro/lifetime-availability', `${API}/pro/lifetime-availability`, 200, {}, (r) => {
-    const err = requireJson(r);
-    if (err) return err;
-    if (!r.json.ok) return 'ok !== true';
-    if (typeof r.json.lifetimeAvailable !== 'boolean') return 'missing lifetimeAvailable boolean';
-    if ('soldCount' in r.json || 'maxSales' in r.json || 'remaining' in r.json) {
-      return 'leaked internal seat count fields in lifetime-availability';
-    }
-    return null;
-  });
+    await expectStatus('GET /api/v1/pro/lifetime-availability', `${API}/pro/lifetime-availability`, 200, {}, (r) => {
+      const err = requireJson(r);
+      if (err) return err;
+      if (!r.json.ok) return 'ok !== true';
+      if (typeof r.json.lifetimeAvailable !== 'boolean') return 'missing lifetimeAvailable boolean';
+      if ('soldCount' in r.json || 'maxSales' in r.json || 'remaining' in r.json) {
+        return 'leaked internal seat count fields in lifetime-availability';
+      }
+      return null;
+    });
+  } else {
+    await expectStatus('GET /api/v1/pro/public-catalog (no-Pro -> 404)', `${API}/pro/public-catalog`, 404, {}, requireJson);
+    await expectStatus('GET /api/v1/pro/lifetime-availability (no-Pro -> 404)', `${API}/pro/lifetime-availability`, 404, {}, requireJson);
+  }
 
   // 3. Signup, Auth Guardrails & Public Play Errors
   console.log('\n[3] Signup, auth guardrails & public error contracts');
@@ -214,9 +223,7 @@ async function run() {
     '/libraries/paper-seeds/bundles',
     '/libraries/paper-seeds/bundle-seeds',
     '/sessions',
-    '/pro/store',
-    '/pro/subscription',
-    '/pro/admin/settings',
+    ...(EXPECT_PRO ? ['/pro/store', '/pro/subscription', '/pro/admin/settings'] : []),
     '/admin/overview',
     '/admin/settings',
     '/admin/users',
@@ -233,11 +240,18 @@ async function run() {
     '/libraries/paper-seeds/bundle-label',
     '/libraries/paper-seeds/bundle-expire',
     '/sessions/publish',
-    '/pro/subscription/portal',
-    '/pro/subscription/cancel',
+    ...(EXPECT_PRO ? ['/pro/subscription/portal', '/pro/subscription/cancel'] : []),
   ];
   for (const p of protectedPosts) {
     await expectStatus(`POST ${p} (unauth -> 401)`, `${API}${p}`, 401, { method: 'POST' }, requireJson);
+  }
+  if (!EXPECT_PRO) {
+    for (const p of ['/pro/store', '/pro/subscription', '/pro/admin/settings']) {
+      await expectStatus(`GET ${p} (no-Pro -> 404)`, `${API}${p}`, 404, {}, requireJson);
+    }
+    for (const p of ['/pro/subscription/portal', '/pro/subscription/cancel']) {
+      await expectStatus(`POST ${p} (no-Pro -> 404)`, `${API}${p}`, 404, { method: 'POST' }, requireJson);
+    }
   }
 
   // 5. Stripe Webhook Signature Check
@@ -267,19 +281,24 @@ async function run() {
 
       try {
         // Subscription & Pro Entitlement Consistency
-        const [meRes, storeRes, subRes] = await Promise.all([
-          expectStatus('GET /auth/me (authed)', `${API}/auth/me`, 200, { headers: authHeaders }, requireJson),
-          expectStatus('GET /pro/store (authed)', `${API}/pro/store`, 200, { headers: authHeaders }, requireJson),
-          expectStatus('GET /pro/subscription (authed)', `${API}/pro/subscription`, 200, { headers: authHeaders }, requireJson),
-        ]);
-        const loginIsPro = Boolean(loginRes.json.user?.isPro);
-        const meIsPro = Boolean(meRes?.json?.user?.isPro);
-        const subIsPro = Boolean(subRes?.json?.isPro);
-        const storeIsPro = Boolean(storeRes?.json?.proLifetime?.alreadyPro);
-        if (loginIsPro === meIsPro && meIsPro === subIsPro && subIsPro === storeIsPro) {
-          ok('Pro entitlement consistent across login/me/subscription/store', `isPro=${loginIsPro}`);
+        const meRes = await expectStatus('GET /auth/me (authed)', `${API}/auth/me`, 200, { headers: authHeaders }, requireJson);
+        if (EXPECT_PRO) {
+          const [storeRes, subRes] = await Promise.all([
+            expectStatus('GET /pro/store (authed)', `${API}/pro/store`, 200, { headers: authHeaders }, requireJson),
+            expectStatus('GET /pro/subscription (authed)', `${API}/pro/subscription`, 200, { headers: authHeaders }, requireJson),
+          ]);
+          const loginIsPro = Boolean(loginRes.json.user?.isPro);
+          const meIsPro = Boolean(meRes?.json?.user?.isPro);
+          const subIsPro = Boolean(subRes?.json?.isPro);
+          const storeIsPro = Boolean(storeRes?.json?.proLifetime?.alreadyPro);
+          if (loginIsPro === meIsPro && meIsPro === subIsPro && subIsPro === storeIsPro) {
+            ok('Pro entitlement consistent across login/me/subscription/store', `isPro=${loginIsPro}`);
+          } else {
+            fail('Pro entitlement mismatch', `login=${loginIsPro} me=${meIsPro} sub=${subIsPro} store=${storeIsPro}`);
+          }
         } else {
-          fail('Pro entitlement mismatch', `login=${loginIsPro} me=${meIsPro} sub=${subIsPro} store=${storeIsPro}`);
+          await expectStatus('GET /pro/store (authed no-Pro -> 404)', `${API}/pro/store`, 404, { headers: authHeaders }, requireJson);
+          await expectStatus('GET /pro/subscription (authed no-Pro -> 404)', `${API}/pro/subscription`, 404, { headers: authHeaders }, requireJson);
         }
 
         // Display settings & catalog
@@ -497,7 +516,8 @@ async function run() {
 
         // Non-admin RBAC checks (skip if smoke user is owner/admin)
         if (!loginRes.json.user?.isAdmin) {
-          for (const adminPath of ['/admin/overview', '/admin/settings', '/admin/users', '/admin/audit', '/pro/admin/settings']) {
+          const rbacPaths = ['/admin/overview', '/admin/settings', '/admin/users', '/admin/audit', ...(EXPECT_PRO ? ['/pro/admin/settings'] : [])];
+          for (const adminPath of rbacPaths) {
             await expectStatus(`GET ${adminPath} (non-admin -> 403)`, `${API}${adminPath}`, 403, { headers: authHeaders }, requireJson);
           }
         }
@@ -534,7 +554,8 @@ async function run() {
     console.log('\n[7] Admin API, Users search/filter/pagination & Account Deletion');
     const adminHeaders = { Authorization: `Bearer ${SMOKE_ADMIN_TOKEN}` };
     const adminJsonHeaders = { ...adminHeaders, 'Content-Type': 'application/json' };
-    for (const p of ['/admin/overview', '/admin/settings', '/admin/users', '/admin/sessions', '/admin/audit', '/pro/admin/settings']) {
+    const adminPaths = ['/admin/overview', '/admin/settings', '/admin/users', '/admin/sessions', '/admin/audit', ...(EXPECT_PRO ? ['/pro/admin/settings'] : [])];
+    for (const p of adminPaths) {
       await expectStatus(`GET ${p} (admin -> 200)`, `${API}${p}`, 200, { headers: adminHeaders }, requireJson);
     }
 

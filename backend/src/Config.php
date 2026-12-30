@@ -25,8 +25,25 @@ final class Config
 
         // 1. Explicit environment override (e.g., Apache SetEnv BINGO_CONFIG_PATH)
         $envPath = getenv('BINGO_CONFIG_PATH');
+        if (!is_string($envPath) || $envPath === '') {
+            $serverVal = $_SERVER['BINGO_CONFIG_PATH'] ?? $_SERVER['REDIRECT_BINGO_CONFIG_PATH'] ?? '';
+            if (is_string($serverVal) && $serverVal !== '') {
+                $envPath = $serverVal;
+            }
+        }
         if (is_string($envPath) && $envPath !== '') {
             $candidates[] = $envPath;
+            // When explicitly set, do NOT silently fall back to another site's parent bingo-secrets/config.php
+            if (@is_file($envPath) && @is_readable($envPath)) {
+                $loaded = require $envPath;
+                if (is_array($loaded)) {
+                    self::$cache = $loaded;
+                    return self::$cache;
+                }
+            }
+            throw new \RuntimeException(
+                'Configured BINGO_CONFIG_PATH file not found or unreadable.'
+            );
         }
 
         // 2. Walk up from DOCUMENT_ROOT and __DIR__ to find sibling config outside public_html

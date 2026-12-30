@@ -1,6 +1,7 @@
 package party.ultimatebingo.caller.core
 
 import kotlinx.serialization.Serializable
+import party.ultimatebingo.caller.BuildConfig
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -50,7 +51,7 @@ data class UserProfile(
     val displaySettings: DisplaySettings = DisplaySettings()
 ) {
     val isPro: Boolean
-        get() = role == "owner" || plan == "pro" || entitlements?.isPro == true
+        get() = BuildConfig.PRO_FEATURES_ENABLED && (role == "owner" || plan == "pro" || entitlements?.isPro == true)
 }
 
 @Serializable

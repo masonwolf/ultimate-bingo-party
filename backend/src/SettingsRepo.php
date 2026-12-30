@@ -104,6 +104,12 @@ final class SettingsRepo
         'image/webp' => 'webp',
     ];
 
+    private static function defaultPrimaryDomain(): string
+    {
+        $host = preg_replace('/:\d+$/', '', strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? '')))) ?? '';
+        return $host !== '' ? $host : 'ultimatebingo.party';
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -113,7 +119,7 @@ final class SettingsRepo
             // Branding
             'siteName' => 'Ultimate Bingo Party',
             'tagline' => 'Custom Bingo Studio',
-            'primaryDomain' => 'ultimatebingo.party',
+            'primaryDomain' => self::defaultPrimaryDomain(),
             'logoUrl' => '',
             'faviconUrl' => '',
             'themePreset' => 'midnight',
@@ -317,7 +323,7 @@ final class SettingsRepo
         if ($val !== '') {
             return $val;
         }
-        return trim((string)Config::get('cast_app_id', '')) ?: '1FFED2B5';
+        return trim((string)Config::get('cast_app_id', ''));
     }
 
     /**

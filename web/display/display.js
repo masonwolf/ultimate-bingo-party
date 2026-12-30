@@ -1311,9 +1311,11 @@
             const base = u.host + u.pathname.replace(/\/+$/, '');
             return effectiveStandaloneCode ? (base + '?code=' + encodeURIComponent(effectiveStandaloneCode)) : base;
           }
-          return effectiveStandaloneCode ? ('ultimatebingo.party?code=' + encodeURIComponent(effectiveStandaloneCode)) : 'ultimatebingo.party';
+          const fbHost = (window.location && window.location.host) ? window.location.host : 'ultimatebingo.party';
+          return effectiveStandaloneCode ? (fbHost + '?code=' + encodeURIComponent(effectiveStandaloneCode)) : fbHost;
         } catch (e) {
-          return effectiveStandaloneCode ? ('ultimatebingo.party?code=' + encodeURIComponent(effectiveStandaloneCode)) : 'ultimatebingo.party';
+          const fbHost = (window.location && window.location.host) ? window.location.host : 'ultimatebingo.party';
+          return effectiveStandaloneCode ? (fbHost + '?code=' + encodeURIComponent(effectiveStandaloneCode)) : fbHost;
         }
       })(),
       freeSpace: localFreeSpace,
@@ -1857,7 +1859,7 @@
       columnColors: remoteState.columnColors,
       gameCode: remoteState.gameCode || activeRemoteCode,
       joinUrlFull: remoteState.joinUrl || buildFallbackJoinUrl(remoteState.gameCode || activeRemoteCode),
-      joinUrlShort: remoteState.joinUrlShort || 'ultimatebingo.party',
+      joinUrlShort: remoteState.joinUrlShort || ((window.location && window.location.host) ? window.location.host : 'ultimatebingo.party'),
       showQrLobby: remoteState.showQrLobby !== false,
       showColumn: remoteState.showColumn !== false,
       waitToShowColumn: Boolean(remoteState.waitToShowColumn),
@@ -2120,7 +2122,7 @@
                 libraryName: infoData.info.libraryName || infoData.info.gameTitle || 'Ultimate Bingo Party',
                 gameCode: code,
                 joinUrl: buildFallbackJoinUrl(code),
-                joinUrlShort: 'ultimatebingo.party',
+                joinUrlShort: (window.location && window.location.host) ? window.location.host : 'ultimatebingo.party',
                 showQrLobby: true,
                 drawnKeys: [],
                 items: []

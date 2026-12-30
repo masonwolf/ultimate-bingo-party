@@ -1590,8 +1590,9 @@
     $('setRequireEmailConfirmNote').style.display = emailConfigured ? 'none' : 'block';
     const whEl = $('stripeWebhookEndpointUrl');
     if (whEl) {
-      const dom = String(s.primaryDomain || 'ultimatebingo.party').replace(/^https?:\/\//i, '').replace(/\/+$/, '');
-      whEl.textContent = 'https://' + (dom || 'ultimatebingo.party') + '/api/v1/webhooks/stripe';
+      const fallbackHost = (window.location && window.location.hostname) ? window.location.hostname : 'ultimatebingo.party';
+      const dom = String(s.primaryDomain || fallbackHost).replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+      whEl.textContent = 'https://' + (dom || fallbackHost) + '/api/v1/webhooks/stripe';
     }
     $('setGooglePlayUrl').value = s.googlePlayUrl || '';
     $('setAppleAppStoreUrl').value = s.appleAppStoreUrl || '';
