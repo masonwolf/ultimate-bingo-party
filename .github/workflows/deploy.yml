@@ -91,8 +91,6 @@ jobs:
     if: github.ref_name == 'main'
     runs-on: ubuntu-latest
     environment: production
-    permissions:
-      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -140,30 +138,28 @@ jobs:
           (cd "$STAGE_DIR" && zip -r -q "$GITHUB_WORKSPACE/ultimatebingoparty.zip" .)
           ls -lh "$GITHUB_WORKSPACE/ultimatebingoparty.zip"
 
-      - name: Upload zip artifact to workflow run
-        uses: actions/upload-artifact@v4
-        with:
-          name: ultimatebingoparty
-          path: ultimatebingoparty.zip
-          retention-days: 30
-
-      - name: Publish ultimatebingoparty.zip to GitHub Release (standalone-latest)
+      - name: Publish ultimatebingoparty.zip to private releases repo
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
         run: |
           set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "ERROR: Missing RELEASES_REPO_TOKEN secret in GitHub production environment."
+            exit 1
+          fi
+          TARGET_REPO="masonwolf/ultimate-bingo-party-releases"
           TAG="standalone-latest"
           NOTES="Latest standalone (no-Pro) Ultimate Bingo Party server archive built from commit ${GITHUB_SHA::7}."
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" ultimatebingoparty.zip --clobber
-            gh release edit "$TAG" --notes "$NOTES" --target "$GITHUB_SHA"
+          if gh release view "$TAG" --repo "$TARGET_REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" ultimatebingoparty.zip --repo "$TARGET_REPO" --clobber
+            gh release edit "$TAG" --repo "$TARGET_REPO" --notes "$NOTES"
           else
             gh release create "$TAG" ultimatebingoparty.zip \
+              --repo "$TARGET_REPO" \
               --title "Ultimate Bingo Party — Standalone (Latest)" \
-              --notes "$NOTES" \
-              --target "$GITHUB_SHA"
+              --notes "$NOTES"
           fi
-          echo "Published ultimatebingoparty.zip to release ${TAG}."
+          echo "Published ultimatebingoparty.zip to private repo ${TARGET_REPO} (${TAG})."
 
   ui-e2e-stage:
     needs: smoke-test
