@@ -277,6 +277,7 @@ async function run() {
     await expectStatus(`GET ${p} (unauth -> 401)`, `${API}${p}`, 401, {}, requireJson);
   }
   const protectedPosts = [
+    '/auth/marketing-opt-in',
     '/libraries/save',
     '/libraries/delete',
     '/libraries/paper-seeds/register',
@@ -369,6 +370,29 @@ async function run() {
         } else {
           await expectStatus('GET /pro/store (authed no-Pro -> 404)', `${API}/pro/store`, 404, { headers: authHeaders }, requireJson);
           await expectStatus('GET /pro/subscription (authed no-Pro -> 404)', `${API}/pro/subscription`, 404, { headers: authHeaders }, requireJson);
+        }
+
+        // Marketing email opt-in persistence round-trip (toggle -> verify via /auth/me -> restore)
+        const origOptIn = Boolean(meRes?.json?.user?.marketingOptIn);
+        const flippedOptIn = !origOptIn;
+        try {
+          await expectStatus(`POST /auth/marketing-opt-in (${flippedOptIn})`, `${API}/auth/marketing-opt-in`, 200, {
+            method: 'POST',
+            headers: authHeaders,
+            body: JSON.stringify({ marketingOptIn: flippedOptIn }),
+          }, (r) => requireJson(r) || (Boolean(r.json.marketingOptIn) !== flippedOptIn ? `expected marketingOptIn=${flippedOptIn}` : null));
+          await expectStatus(`GET /auth/me (verify marketingOptIn=${flippedOptIn} persisted)`, `${API}/auth/me`, 200, { headers: authHeaders }, (r) =>
+            requireJson(r) || (Boolean(r.json?.user?.marketingOptIn) !== flippedOptIn ? `DB did not persist marketingOptIn=${flippedOptIn}` : null)
+          );
+        } finally {
+          await expectStatus(`POST /auth/marketing-opt-in (restore ${origOptIn})`, `${API}/auth/marketing-opt-in`, 200, {
+            method: 'POST',
+            headers: authHeaders,
+            body: JSON.stringify({ marketingOptIn: origOptIn }),
+          }, requireJson);
+          await expectStatus(`GET /auth/me (verify marketingOptIn=${origOptIn} restored)`, `${API}/auth/me`, 200, { headers: authHeaders }, (r) =>
+            requireJson(r) || (Boolean(r.json?.user?.marketingOptIn) !== origOptIn ? `DB did not restore marketingOptIn=${origOptIn}` : null)
+          );
         }
 
         // Display settings & catalog
@@ -735,18 +759,25 @@ async function run() {
       const ts = Date.now();
       const pw = `SmokeDel!${ts}`;
       const cases = [
-        { mode: 'self', email: `smoke-del-self-${ts}@example.invalid`, username: `sdself${String(ts).slice(-6)}` },
-        { mode: 'admin', email: `smoke-del-admin-${ts}@example.invalid`, username: `sdadm${String(ts).slice(-6)}` },
+        { mode: 'self', email: `smoke-del-self-${ts}@example.invalid`, username: `sdself${String(ts).slice(-6)}`, marketingOptIn: true },
+        { mode: 'admin', email: `smoke-del-admin-${ts}@example.invalid`, username: `sdadm${String(ts).slice(-6)}`, marketingOptIn: false },
       ];
 
       for (const c of cases) {
         let userId = null;
         try {
-          const reg = await expectStatus(`POST /auth/register (${c.mode} delete user)`, `${API}/auth/register`, [200, 201], {
+          const reg = await expectStatus(`POST /auth/register (${c.mode} delete user, optIn=${c.marketingOptIn})`, `${API}/auth/register`, [200, 201], {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email: c.email, username: c.username, password: pw, issueToken: true }),
-          }, requireJson);
+            body: JSON.stringify({ email: c.email, username: c.username, password: pw, marketingOptIn: c.marketingOptIn, issueToken: true }),
+          }, (r) => {
+            const err = requireJson(r);
+            if (err) return err;
+            if (r.json?.user && Boolean(r.json.user.marketingOptIn) !== c.marketingOptIn) {
+              return `expected user.marketingOptIn=${c.marketingOptIn}, got ${r.json.user.marketingOptIn}`;
+            }
+            return null;
+          });
           if (!reg) continue;
 
           // Verify user appears via partial email search in /admin/users

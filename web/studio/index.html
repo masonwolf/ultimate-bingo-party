@@ -53,6 +53,10 @@
           <label for="regPw2">Confirm Password</label>
           <input id="regPw2" class="input" type="password" autocomplete="new-password" minlength="8" required />
         </div>
+        <label style="display:flex; align-items:flex-start; gap:8px; font-size:12.5px; color:var(--muted); cursor:pointer; line-height:1.4;">
+          <input id="regMarketingOptIn" type="checkbox" checked style="margin-top:2px;" />
+          <span>Opt-in to receive updates and special offers by email (unsubscribe anytime).</span>
+        </label>
         <button id="btnRegister" class="btn btn-primary btn-full" type="submit">Create Account</button>
       </form>
 
@@ -1047,6 +1051,12 @@
               </div>
               <button id="btnChangeEmailSubmit" class="btn btn-primary" type="submit" style="align-self:flex-start;">Update Email</button>
             </form>
+            <div style="margin-top:14px; padding-top:12px; border-top:1px solid rgba(148,163,184,0.18);">
+              <label style="display:flex; align-items:flex-start; gap:8px; font-size:13px; color:#cbd5e1; cursor:pointer; line-height:1.45;">
+                <input id="accountMarketingOptIn" type="checkbox" style="margin-top:2px;" />
+                <span>Opt-in to receive updates and special offers by email once my email is verified.</span>
+              </label>
+            </div>
           </div>
 
           <div class="card">

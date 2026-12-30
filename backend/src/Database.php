@@ -753,6 +753,34 @@ final class Database
     }
 
     /**
+     * Idempotently adds marketing email opt-in columns to users (schema_version 14).
+     */
+    public static function ensureMarketingOptInSchema(PDO $pdo): bool
+    {
+        $cols = [];
+        foreach ($pdo->query('SHOW COLUMNS FROM users')->fetchAll() as $c) {
+            if (isset($c['Field'])) {
+                $cols[(string)$c['Field']] = true;
+            }
+        }
+        if (!isset($cols['marketing_opt_in'])) {
+            $pdo->exec('ALTER TABLE users ADD COLUMN marketing_opt_in TINYINT(1) NOT NULL DEFAULT 0 AFTER email_verified_at');
+        }
+        if (!isset($cols['marketing_opt_in_at'])) {
+            $pdo->exec('ALTER TABLE users ADD COLUMN marketing_opt_in_at DATETIME NULL AFTER marketing_opt_in');
+        }
+
+        $stmt = $pdo->prepare(
+            "INSERT INTO site_settings (setting_key, setting_value, is_secret)
+             VALUES ('schema_version', '14', 0)
+             ON DUPLICATE KEY UPDATE setting_value = '14'"
+        );
+        $stmt->execute();
+
+        return true;
+    }
+
+    /**
      * Fast-path idempotent schema bootstrapper.
      * Normal requests do at most 1 tiny PK lookup on site_settings('schema_version').
      */
@@ -764,7 +792,7 @@ final class Database
 
         try {
             $ver = $pdo->query("SELECT setting_value FROM site_settings WHERE setting_key = 'schema_version' LIMIT 1")->fetchColumn();
-            if ($ver === '13') {
+            if ($ver === '14') {
                 self::$schemaEnsured = true;
                 return true;
             }
@@ -785,6 +813,7 @@ final class Database
         self::ensureWebHandoffSchema($pdo);
         self::ensureCallRevealSchema($pdo);
         self::ensureGuestModeSchema($pdo);
+        self::ensureMarketingOptInSchema($pdo);
         self::$schemaEnsured = true;
         return true;
     }

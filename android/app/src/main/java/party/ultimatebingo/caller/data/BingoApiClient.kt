@@ -252,11 +252,12 @@ class BingoApiClient(private val tokenStore: TokenStore) {
         )
     }
 
-    suspend fun register(email: String, username: String, password: String): UserProfile {
+    suspend fun register(email: String, username: String, password: String, marketingOptIn: Boolean = false): UserProfile {
         val body = buildJsonObject {
             put("email", email.trim())
             put("username", username.trim())
             put("password", password)
+            put("marketingOptIn", marketingOptIn)
             put("issueToken", true)
             put("deviceName", deviceLabel())
         }.toString()

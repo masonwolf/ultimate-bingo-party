@@ -22,6 +22,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -61,7 +62,7 @@ fun AuthScreen(
     busy: Boolean,
     errorMessage: String?,
     onSignIn: (String, String) -> Unit,
-    onRegister: (String, String, String) -> Unit,
+    onRegister: (String, String, String, Boolean) -> Unit,
     onPlayAsGuest: (String) -> Unit = {},
     customServerEnabled: Boolean = false,
     initialServerUrl: String = "",
@@ -75,6 +76,15 @@ fun AuthScreen(
     var guestName by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
+    var marketingOptIn by remember {
+        val tz = runCatching { java.util.TimeZone.getDefault().id.orEmpty() }.getOrDefault("")
+        val isGdprTz = tz.startsWith("Europe/") ||
+            tz == "Atlantic/Reykjavik" ||
+            tz == "Atlantic/Canary" ||
+            tz == "Atlantic/Madeira" ||
+            tz == "Atlantic/Azores"
+        mutableStateOf(!isGdprTz)
+    }
     var localError by remember { mutableStateOf<String?>(null) }
     var showPassword by remember { mutableStateOf(false) }
 
@@ -116,7 +126,7 @@ fun AuthScreen(
             password != confirmPassword -> localError = "Passwords do not match."
             else -> {
                 autofillManager?.commit()
-                onRegister(email, username, password)
+                onRegister(email, username, password, marketingOptIn)
             }
         }
     }
@@ -478,7 +488,25 @@ fun AuthScreen(
                                 contentType = ContentType.NewPassword
                             }
                     )
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { marketingOptIn = !marketingOptIn },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = marketingOptIn,
+                            onCheckedChange = { marketingOptIn = it }
+                        )
+                        Text(
+                            "Opt-in to receive updates and special offers by email (unsubscribe anytime).",
+                            fontSize = 12.sp,
+                            color = BingoColors.Muted,
+                            lineHeight = 16.sp
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
                     Button(
                         onClick = { submitRegister() },
                         enabled = !busy,
