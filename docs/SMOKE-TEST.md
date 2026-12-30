@@ -23,6 +23,14 @@ $env:SITE_URL = "https://stage.ultimatebingoparty.com"
 node tests/smoke.mjs
 ```
 
+For open-core / self-hosted deployments **without** `ultimate-bingo-pro` (for example `spotlightbingo.com`), set `EXPECT_PRO=false` so the suite asserts `/api/v1/pro/*` routes return `404`:
+
+```powershell
+$env:EXPECT_PRO = "false"
+$env:BASE_URL = "https://spotlightbingo.com"
+node tests/smoke.mjs
+```
+
 Optional authenticated E2E (creates & cleans up throwaway libraries, paper-seed bundles, and live game session):
 
 ```powershell

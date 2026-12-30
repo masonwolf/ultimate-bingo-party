@@ -282,8 +282,8 @@ class MainActivity : AppCompatActivity() {
         @Volatile
         private var coilConfigured = false
 
-        private const val IMAGE_USER_AGENT =
-            "UltimateBingoParty/1.0 (https://ultimatebingo.party/; support@ultimatebingoparty.com)"
+        private val IMAGE_USER_AGENT =
+            "UltimateBingoParty/1.0 (${BuildConfig.PLAY_BASE_URL}/)"
         private const val IMAGE_ACCEPT =
             "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"
 

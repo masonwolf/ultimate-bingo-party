@@ -86,6 +86,85 @@ jobs:
           SMOKE_ADMIN_TOKEN: ${{ secrets.SMOKE_ADMIN_TOKEN }}
         run: node tests/smoke.mjs
 
+  build-standalone-zip:
+    needs: smoke-test
+    if: github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Package ultimatebingoparty.zip (standalone, no Pro plugin)
+        run: |
+          set -euo pipefail
+          STAGE_DIR="/tmp/ubp-standalone"
+          rm -rf "$STAGE_DIR" ultimatebingoparty.zip
+          mkdir -p "$STAGE_DIR/play" "$STAGE_DIR/.well-known" "$STAGE_DIR/docs" "$STAGE_DIR/api"
+
+          cp -r backend/src "$STAGE_DIR/src"
+          cp -r backend/public/api/v1 "$STAGE_DIR/api/v1"
+          cp backend/config.example.php "$STAGE_DIR/config.example.php"
+
+          cp -r web/shared "$STAGE_DIR/shared"
+          cp -r web/studio "$STAGE_DIR/studio"
+          cp -r web/display "$STAGE_DIR/display"
+          cp -r web/cast-receiver "$STAGE_DIR/cast-receiver"
+          cp -r web/admin "$STAGE_DIR/admin"
+          cp -r web/assets/badges "$STAGE_DIR/assets-badges-tmp"
+          mkdir -p "$STAGE_DIR/assets"
+          mv "$STAGE_DIR/assets-badges-tmp" "$STAGE_DIR/assets/badges"
+          cp -r web/assets/curated "$STAGE_DIR/assets/curated"
+
+          cp web/.htaccess "$STAGE_DIR/.htaccess"
+          cp web/.well-known/assetlinks.json "$STAGE_DIR/.well-known/assetlinks.json"
+          cp web/favicon.svg "$STAGE_DIR/favicon.svg"
+          cp web/delete-account.html "$STAGE_DIR/delete-account.html"
+          cp web/play/play.html "$STAGE_DIR/play.html"
+          cp web/play/play.css "$STAGE_DIR/play/play.css"
+          cp web/play/play.js "$STAGE_DIR/play/play.js"
+
+          cp README.md LICENSE.md NOTICE "$STAGE_DIR/"
+          cp docs/SELF-HOSTING.md "$STAGE_DIR/docs/"
+          if [ -f docs/CAST-PROTOCOL.md ]; then cp docs/CAST-PROTOCOL.md "$STAGE_DIR/docs/"; fi
+          if [ -f docs/PACK-ARCHIVE-FORMAT.md ]; then cp docs/PACK-ARCHIVE-FORMAT.md "$STAGE_DIR/docs/"; fi
+
+          # Safety check: ensure no Pro plugin or secrets slipped in
+          if [ -d "$STAGE_DIR/plugins" ] || [ -f "$STAGE_DIR/config.php" ]; then
+            echo "ERROR: Unexpected plugins/ or config.php found in standalone package"
+            exit 1
+          fi
+
+          (cd "$STAGE_DIR" && zip -r -q "$GITHUB_WORKSPACE/ultimatebingoparty.zip" .)
+          ls -lh "$GITHUB_WORKSPACE/ultimatebingoparty.zip"
+
+      - name: Upload zip artifact to workflow run
+        uses: actions/upload-artifact@v4
+        with:
+          name: ultimatebingoparty
+          path: ultimatebingoparty.zip
+          retention-days: 30
+
+      - name: Upload ultimatebingoparty.zip to private FTP repo
+        env:
+          PRIVATE_FTP_HOST: ${{ secrets.PRIVATE_FTP_HOST }}
+          PRIVATE_FTP_USER: ${{ secrets.PRIVATE_FTP_USER }}
+          PRIVATE_FTP_PASSWORD: ${{ secrets.PRIVATE_FTP_PASSWORD }}
+          PRIVATE_FTP_PATH: ${{ secrets.PRIVATE_FTP_PATH }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PRIVATE_FTP_HOST:-}" ] || [ -z "${PRIVATE_FTP_USER:-}" ] || [ -z "${PRIVATE_FTP_PASSWORD:-}" ]; then
+            echo "ERROR: Missing PRIVATE_FTP_HOST, PRIVATE_FTP_USER, or PRIVATE_FTP_PASSWORD secret in GitHub production environment."
+            exit 1
+          fi
+          REMOTE_PATH="${PRIVATE_FTP_PATH:-ultimatebingoparty.zip}"
+          REMOTE_PATH="${REMOTE_PATH#/}"
+          curl --fail --show-error --silent --ssl-reqd --ftp-create-dirs \
+            --user "${PRIVATE_FTP_USER}:${PRIVATE_FTP_PASSWORD}" \
+            -T ultimatebingoparty.zip \
+            "ftp://${PRIVATE_FTP_HOST}/${REMOTE_PATH}"
+          echo "Uploaded ultimatebingoparty.zip to ftp://${PRIVATE_FTP_HOST}/${REMOTE_PATH}"
+
   ui-e2e-stage:
     needs: smoke-test
     if: github.ref_name == 'stage'

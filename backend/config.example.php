@@ -30,15 +30,4 @@ return [
 
     // Optional Google Cast Custom Web Receiver Application ID (from cast.google.com/publish)
     'cast_app_id' => '',
-
-    // Optional Google AdSense settings for Free-plan Web Studio banner (never shown in Player View / Cast TV)
-    'studio_adsense_client' => '', // e.g. 'ca-pub-1234567890123456'
-    'studio_adsense_slot' => '',   // e.g. '1234567890'
-
-    // Optional SMTP settings (for password reset emails in Milestone 1+)
-    'mail_from' => '',
-    'smtp_host' => '',
-    'smtp_port' => 587,
-    'smtp_user' => '',
-    'smtp_pass' => '',
 ];

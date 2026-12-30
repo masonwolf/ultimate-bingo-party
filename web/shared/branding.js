@@ -10,7 +10,7 @@
   const DEFAULTS = {
     siteName: 'Ultimate Bingo Party',
     tagline: 'Custom Bingo Studio',
-    primaryDomain: 'ultimatebingo.party',
+    primaryDomain: (window.location && window.location.hostname) ? window.location.hostname : 'ultimatebingo.party',
     logoUrl: '',
     faviconUrl: '',
     themePreset: 'midnight',
