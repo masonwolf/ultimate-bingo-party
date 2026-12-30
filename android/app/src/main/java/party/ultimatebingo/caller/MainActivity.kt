@@ -73,6 +73,7 @@ class MainActivity : AppCompatActivity() {
                 val ui by vm.ui.collectAsState()
                 val cast by vm.castState.collectAsState()
                 val ctx = LocalContext.current
+                val tokenStore = remember(ctx) { TokenStore(ctx) }
                 if (BuildConfig.DEBUG) {
                     var crashTrace by remember { mutableStateOf(initialCrash) }
 
@@ -136,7 +137,15 @@ class MainActivity : AppCompatActivity() {
                         errorMessage = ui.errorMessage,
                         onSignIn = vm::signIn,
                         onRegister = vm::register,
-                        onPlayAsGuest = vm::playAsGuest
+                        onPlayAsGuest = vm::playAsGuest,
+                        customServerEnabled = BuildConfig.ALLOW_CUSTOM_SERVER,
+                        initialServerUrl = tokenStore.getCustomServerUrl(),
+                        initialCastAppId = tokenStore.getCustomCastAppId(),
+                        onSaveServerSettings = { rawUrl, rawCastId ->
+                            val savedUrl = tokenStore.saveCustomServerUrl(rawUrl)
+                            val savedCastId = tokenStore.saveCustomCastAppId(rawCastId)
+                            savedUrl to savedCastId
+                        }
                     )
 
                     AppScreen.LIBRARIES -> LibraryPickerScreen(
@@ -157,7 +166,10 @@ class MainActivity : AppCompatActivity() {
                             }
                         },
                         onDeleteAccount = {
-                            openTrustedStudioUrl(ctx, "${BuildConfig.PLAY_BASE_URL.trimEnd('/')}/delete-account.html")
+                            val base = TokenStore(ctx).getEffectivePlayBaseUrl().trimEnd('/')
+                            if (base.isNotEmpty()) {
+                                openTrustedStudioUrl(ctx, "$base/delete-account.html")
+                            }
                         },
                         onRegisterFromGuest = vm::registerFromGuest
                     )
@@ -231,8 +243,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openTrustedStudioUrl(ctx: Context, rawUrl: String) {
-        val trustedBase = BuildConfig.PLAY_BASE_URL.trimEnd('/')
-        val trustedHost = runCatching { Uri.parse(trustedBase).host }.getOrNull() ?: "ultimatebingo.party"
+        val trustedBase = TokenStore(ctx).getEffectivePlayBaseUrl().trimEnd('/')
+        if (trustedBase.isEmpty()) {
+            Toast.makeText(ctx, "Configure your server URL in Server Settings first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val trustedHost = runCatching { Uri.parse(trustedBase).host }.getOrNull().orEmpty()
         val parsed = runCatching { Uri.parse(rawUrl) }.getOrNull()
         val safeUri = if (parsed != null &&
             parsed.scheme.equals("https", ignoreCase = true) &&
@@ -259,8 +275,8 @@ class MainActivity : AppCompatActivity() {
         if (intent?.action != Intent.ACTION_VIEW) return null
         val uri = intent.data ?: return null
         if (!uri.scheme.equals("https", ignoreCase = true)) return null
-        val trustedHost = runCatching { Uri.parse(BuildConfig.PLAY_BASE_URL).host }.getOrNull() ?: "ultimatebingo.party"
-        if (!uri.host.equals(trustedHost, ignoreCase = true)) return null
+        val trustedHost = runCatching { Uri.parse(TokenStore(this).getEffectivePlayBaseUrl()).host }.getOrNull().orEmpty()
+        if (trustedHost.isEmpty() || !uri.host.equals(trustedHost, ignoreCase = true)) return null
         val path = uri.path ?: return null
         val isCallerPath = path == "/caller" || path.startsWith("/caller/")
         if (!isCallerPath) return null
@@ -283,7 +299,7 @@ class MainActivity : AppCompatActivity() {
         private var coilConfigured = false
 
         private val IMAGE_USER_AGENT =
-            "UltimateBingoParty/1.0 (${BuildConfig.PLAY_BASE_URL}/)"
+            "UltimateBingoParty/1.0 (${BuildConfig.PLAY_BASE_URL.ifBlank { "self-hosted" }})"
         private const val IMAGE_ACCEPT =
             "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"
 

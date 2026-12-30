@@ -52,7 +52,14 @@ class BingoApiClient(private val tokenStore: TokenStore) {
         .build()
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
-    private val baseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
+    private val baseUrl: String
+        get() {
+            val resolved = tokenStore.getEffectiveApiBaseUrl().trimEnd('/')
+            if (resolved.isEmpty()) {
+                throw ApiException(0, "Enter and save your Server URL in Server Settings first.")
+            }
+            return resolved
+        }
 
     @Serializable
     private data class ErrorEnvelope(val ok: Boolean = false, val error: String? = null)
@@ -535,7 +542,8 @@ class BingoApiClient(private val tokenStore: TokenStore) {
         if (s.isEmpty()) return ""
         if (s.startsWith("https://", ignoreCase = true)) return s
         if (s.startsWith("http://", ignoreCase = true)) return ""
-        val playRoot = BuildConfig.PLAY_BASE_URL.trimEnd('/')
+        val playRoot = tokenStore.getEffectivePlayBaseUrl().trimEnd('/')
+        if (playRoot.isEmpty()) return ""
         return "$playRoot/${s.trimStart('/')}"
     }
 }

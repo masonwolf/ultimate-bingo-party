@@ -898,7 +898,7 @@ final class Auth
             Http::json(403, ['ok' => false, 'error' => 'This account has been suspended. Please contact the administrator.']);
         }
 
-        if (($row['role'] ?? 'user') !== 'owner' && empty($row['email_verified_at']) && self::shouldRequireEmailConfirmation($pdo)) {
+        if (($row['role'] ?? 'user') !== 'owner' && empty($row['email_verified_at']) && empty($row['last_login_at']) && self::shouldRequireEmailConfirmation($pdo)) {
             Http::json(403, [
                 'ok' => false,
                 'error' => 'Please confirm your email address using the link we sent before signing in.',

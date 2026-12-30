@@ -266,7 +266,7 @@ async function run() {
     '/libraries/paper-seeds/bundles',
     '/libraries/paper-seeds/bundle-seeds',
     '/sessions',
-    ...(EXPECT_PRO ? ['/pro/store', '/pro/subscription', '/pro/admin/settings'] : []),
+    ...(EXPECT_PRO ? ['/pro/store', '/pro/subscription', '/pro/standalone/download', '/pro/admin/settings'] : []),
     '/admin/overview',
     '/admin/settings',
     '/admin/users',
@@ -289,7 +289,7 @@ async function run() {
     await expectStatus(`POST ${p} (unauth -> 401)`, `${API}${p}`, 401, { method: 'POST' }, requireJson);
   }
   if (!EXPECT_PRO) {
-    for (const p of ['/pro/store', '/pro/subscription', '/pro/admin/settings']) {
+    for (const p of ['/pro/store', '/pro/subscription', '/pro/standalone/download', '/pro/admin/settings']) {
       await expectStatus(`GET ${p} (no-Pro -> 404)`, `${API}${p}`, 404, {}, requireJson);
     }
     for (const p of ['/pro/subscription/portal', '/pro/subscription/cancel']) {
@@ -338,6 +338,33 @@ async function run() {
             ok('Pro entitlement consistent across login/me/subscription/store', `isPro=${loginIsPro}`);
           } else {
             fail('Pro entitlement mismatch', `login=${loginIsPro} me=${meIsPro} sub=${subIsPro} store=${storeIsPro}`);
+          }
+
+          // Standalone download proxy smoke check (redirect: 'manual' verifies 302 signed URL without downloading 54MB)
+          const ownsStandalone = Boolean(storeRes?.json?.standalone?.owned);
+          const expectStandalone = ['1', 'true', 'yes'].includes(String(process.env.SMOKE_EXPECT_STANDALONE || '').toLowerCase());
+          if (ownsStandalone || expectStandalone) {
+            await expectStatus(
+              'GET /pro/standalone/download (authed -> 302 signed URL, 0 bytes downloaded)',
+              `${API}/pro/standalone/download`,
+              302,
+              { headers: authHeaders, redirect: 'manual' },
+              (r) => {
+                const loc = r.headers.get('location') || '';
+                if (!loc.startsWith('https://')) {
+                  return `expected https:// Location redirect header, got "${loc.slice(0, 80)}"`;
+                }
+                return null;
+              }
+            );
+          } else {
+            await expectStatus(
+              'GET /pro/standalone/download (non-owner -> 403)',
+              `${API}/pro/standalone/download`,
+              403,
+              { headers: authHeaders, redirect: 'manual' },
+              requireJson
+            );
           }
         } else {
           await expectStatus('GET /pro/store (authed no-Pro -> 404)', `${API}/pro/store`, 404, { headers: authHeaders }, requireJson);
@@ -615,6 +642,55 @@ async function run() {
     });
     for (const filter of ['admin', 'pro', 'free', 'card-authorized', 'live']) {
       await expectStatus(`GET /admin/users?filter=${filter}`, `${API}/admin/users?filter=${filter}&page=1&pageSize=10`, 200, { headers: adminHeaders }, requireJson);
+    }
+
+    // Standalone license grant -> 302 download redirect (0 bytes) -> revoke -> 403
+    if (EXPECT_PRO) {
+      const adminMe = await expectStatus('GET /auth/me (admin for standalone test)', `${API}/auth/me`, 200, { headers: adminHeaders }, requireJson);
+      const adminStore = await expectStatus('GET /pro/store (admin for standalone test)', `${API}/pro/store`, 200, { headers: adminHeaders }, requireJson);
+      const targetUserId = Number(adminMe?.json?.user?.id || 0);
+      const hadStandalone = Boolean(adminStore?.json?.standalone?.owned);
+      if (targetUserId > 0) {
+        let grantedBySmoke = false;
+        try {
+          if (!hadStandalone) {
+            const grantRes = await expectStatus('POST /pro/admin/standalone/grant (admin)', `${API}/pro/admin/standalone/grant`, 200, {
+              method: 'POST',
+              headers: adminJsonHeaders,
+              body: JSON.stringify({ userId: targetUserId }),
+            }, requireJson);
+            grantedBySmoke = Boolean(grantRes?.json?.ok);
+          }
+          await expectStatus(
+            'GET /pro/standalone/download (granted -> 302 signed URL, 0 bytes)',
+            `${API}/pro/standalone/download`,
+            302,
+            { headers: adminHeaders, redirect: 'manual' },
+            (r) => {
+              const loc = r.headers.get('location') || '';
+              if (!loc.startsWith('https://')) {
+                return `expected https:// Location redirect header, got "${loc.slice(0, 80)}"`;
+              }
+              return null;
+            }
+          );
+        } finally {
+          if (grantedBySmoke && !hadStandalone) {
+            await expectStatus('POST /pro/admin/standalone/revoke (cleanup)', `${API}/pro/admin/standalone/revoke`, 200, {
+              method: 'POST',
+              headers: adminJsonHeaders,
+              body: JSON.stringify({ userId: targetUserId }),
+            }, requireJson);
+            await expectStatus(
+              'GET /pro/standalone/download (revoked -> 403)',
+              `${API}/pro/standalone/download`,
+              403,
+              { headers: adminHeaders, redirect: 'manual' },
+              requireJson
+            );
+          }
+        }
+      }
     }
 
     // Guard check: POST /account/delete without password -> 400

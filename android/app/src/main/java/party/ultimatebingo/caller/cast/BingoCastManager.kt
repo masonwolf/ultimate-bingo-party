@@ -53,7 +53,8 @@ data class AutoDrawTimerPayload(
 class BingoCastManager(
     context: Context,
     private val resolveAssetUrl: (String) -> String,
-    private val onRequestFullSync: () -> Unit
+    private val onRequestFullSync: () -> Unit,
+    private val getPlayBaseUrl: () -> String = { BuildConfig.PLAY_BASE_URL.trimEnd('/') }
 ) {
     private val namespace = BuildConfig.CAST_NAMESPACE
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -214,7 +215,7 @@ class BingoCastManager(
         val shortCodes = BingoPrng.resolveColumnShortCodes(library.columns.labels)
         val fullNames = BingoPrng.resolveColumnFullNames(library.columns.fullNames)
         val colors = BingoPrng.resolveColumnColors(library.columns.colors)
-        val playBase = BuildConfig.PLAY_BASE_URL.trimEnd('/')
+        val playBase = getPlayBaseUrl().trimEnd('/')
         val joinUrl = gameCode?.let { "$playBase/?code=${android.net.Uri.encode(it)}" }
         val joinUrlShort = playBase.removePrefix("https://").removePrefix("http://")
 
@@ -322,7 +323,7 @@ class BingoCastManager(
         val byKey = library.items.associateBy { BingoPrng.getItemKey(it) }
         val currentKey = drawnKeys.lastOrNull()
         val currentItem = currentKey?.let { byKey[it] }
-        val playBase = BuildConfig.PLAY_BASE_URL.trimEnd('/')
+        val playBase = getPlayBaseUrl().trimEnd('/')
         val payload = buildJsonObject {
             put("drawnKeys", buildJsonArray { drawnKeys.forEach { add(JsonPrimitive(it)) } })
             if (currentKey != null) put("currentKey", currentKey)
