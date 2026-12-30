@@ -91,6 +91,8 @@ jobs:
     if: github.ref_name == 'main'
     runs-on: ubuntu-latest
     environment: production
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -124,8 +126,8 @@ jobs:
           cp web/play/play.css "$STAGE_DIR/play/play.css"
           cp web/play/play.js "$STAGE_DIR/play/play.js"
 
-          cp README.md LICENSE.md NOTICE "$STAGE_DIR/"
-          cp docs/SELF-HOSTING.md "$STAGE_DIR/docs/"
+          cp LICENSE.md NOTICE "$STAGE_DIR/"
+          cp docs/SELF-HOSTING.md "$STAGE_DIR/README.md"
           if [ -f docs/CAST-PROTOCOL.md ]; then cp docs/CAST-PROTOCOL.md "$STAGE_DIR/docs/"; fi
           if [ -f docs/PACK-ARCHIVE-FORMAT.md ]; then cp docs/PACK-ARCHIVE-FORMAT.md "$STAGE_DIR/docs/"; fi
 
@@ -145,44 +147,23 @@ jobs:
           path: ultimatebingoparty.zip
           retention-days: 30
 
-      - name: Upload ultimatebingoparty.zip to private FTP repo
+      - name: Publish ultimatebingoparty.zip to GitHub Release (standalone-latest)
         env:
-          PRIVATE_FTP_HOST: ${{ secrets.PRIVATE_FTP_HOST }}
-          PRIVATE_FTP_USER: ${{ secrets.PRIVATE_FTP_USER }}
-          PRIVATE_FTP_PASSWORD: ${{ secrets.PRIVATE_FTP_PASSWORD }}
-          PRIVATE_FTP_PATH: ${{ secrets.PRIVATE_FTP_PATH }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [ -z "${PRIVATE_FTP_HOST:-}" ] || [ -z "${PRIVATE_FTP_USER:-}" ] || [ -z "${PRIVATE_FTP_PASSWORD:-}" ]; then
-            echo "ERROR: Missing PRIVATE_FTP_HOST, PRIVATE_FTP_USER, or PRIVATE_FTP_PASSWORD secret in GitHub production environment."
-            exit 1
+          TAG="standalone-latest"
+          NOTES="Latest standalone (no-Pro) Ultimate Bingo Party server archive built from commit ${GITHUB_SHA::7}."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" ultimatebingoparty.zip --clobber
+            gh release edit "$TAG" --notes "$NOTES" --target "$GITHUB_SHA"
+          else
+            gh release create "$TAG" ultimatebingoparty.zip \
+              --title "Ultimate Bingo Party — Standalone (Latest)" \
+              --notes "$NOTES" \
+              --target "$GITHUB_SHA"
           fi
-          CLEAN_HOST="${PRIVATE_FTP_HOST#ftp://}"
-          CLEAN_HOST="${CLEAN_HOST#ftps://}"
-          CLEAN_HOST="${CLEAN_HOST%/}"
-          REMOTE_PATH="${PRIVATE_FTP_PATH:-ultimatebingoparty.zip}"
-          REMOTE_PATH="${REMOTE_PATH#/}"
-          LOCAL_SIZE=$(wc -c < ultimatebingoparty.zip | tr -d ' ')
-          echo "Local archive size: ${LOCAL_SIZE} bytes"
-
-          curl --fail --show-error --silent --ssl-reqd --ftp-create-dirs \
-            --connect-timeout 20 --retry 2 \
-            --write-out "UPLOAD_STATS size_upload=%{size_upload} speed_upload=%{speed_upload}B/s time_total=%{time_total}s\n" \
-            --user "${PRIVATE_FTP_USER}:${PRIVATE_FTP_PASSWORD}" \
-            -T ultimatebingoparty.zip \
-            "ftp://${CLEAN_HOST}/${REMOTE_PATH}"
-
-          echo "Verifying remote file size via FTP SIZE..."
-          REMOTE_HEADERS=$(curl --fail --show-error --silent --ssl-reqd --connect-timeout 20 --head \
-            --user "${PRIVATE_FTP_USER}:${PRIVATE_FTP_PASSWORD}" \
-            "ftp://${CLEAN_HOST}/${REMOTE_PATH}")
-          echo "$REMOTE_HEADERS"
-          REMOTE_SIZE=$(echo "$REMOTE_HEADERS" | awk -F': ' 'tolower($1)=="content-length"{gsub(/\r/,"",$2); print $2}' | tail -n 1)
-          if [ -z "${REMOTE_SIZE:-}" ] || [ "$REMOTE_SIZE" != "$LOCAL_SIZE" ]; then
-            echo "ERROR: Remote file size (${REMOTE_SIZE:-missing}) does not match local size (${LOCAL_SIZE})."
-            exit 1
-          fi
-          echo "Verified remote ultimatebingoparty.zip matches ${LOCAL_SIZE} bytes."
+          echo "Published ultimatebingoparty.zip to release ${TAG}."
 
   ui-e2e-stage:
     needs: smoke-test

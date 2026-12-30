@@ -1,103 +1,173 @@
-# Self-Hosting Guide — Ultimate Bingo Party (Open-Core / No-Pro)
+# Ultimate Bingo Party — Self-Hosting & Installation Guide
 
-This guide covers deploying **Ultimate Bingo Party** (`bingo-studio`) on your own server **without** the commercial `ultimate-bingo-pro` plugin, verifying the deployment with automated smoke tests, and building the standalone Android Caller APK pointed at your domain.
+This archive is the complete, standalone (open-core, no-Pro-plugin) server package for **Ultimate Bingo Party**. No Composer install, build step, or manual SQL import is required — the database schema initializes automatically on the first API request.
 
-## 1. Requirements
+## License & Attribution
 
-- PHP 8.2+ with `pdo_mysql`, `openssl`, `mbstring`, `json`, `curl`, and `zip` extensions
-- MySQL 8.0+ / MariaDB 10.6+ (`utf8mb4` InnoDB)
-- Apache with `mod_rewrite` enabled (for `.htaccess` routing) and HTTPS / TLS certificate
-- Node.js 18+ (optional, for running automated smoke tests)
-- JDK 17 + Android SDK (optional, for building your own Android Caller APK)
+Licensed under the **PolyForm Shield License 1.0.0** (see `LICENSE.md`).
+Deployments must keep the `"Powered by Ultimate Bingo Party"` footer on printed cards and link on electronic player cards intact (see `NOTICE`).
 
-## 2. Server Layout & Secrets Setup
+## 1. Archive Layout
 
-Keep database credentials and encryption keys **outside** your public web root (`public_html/`).
+The archive is already structured for your web root. Do **not** upload `config.example.php`, `README.md`, `LICENSE.md`, `NOTICE`, or `docs/` to a public URL if you prefer keeping docs off your web server (leaving `README.md` / `docs/` out of `public_html` is recommended; keep `config.php` strictly outside `public_html`).
+
+```text
+.htaccess                  # Apache routing, HTTPS redirect, security headers (DOTFILE — do not skip!)
+.well-known/
+  assetlinks.json          # Optional Android App Links verification (DOTFILE dir — do not skip!)
+admin/                     # Admin Portal (/admin/)
+api/v1/                    # Versioned REST API (/api/v1/)
+assets/
+  badges/                  # Shared UI badges
+  curated/                 # Royalty-free starter pack images
+cast-receiver/             # Optional Google Cast Custom Web Receiver (/cast-receiver/)
+delete-account.html        # Account deletion info page
+display/                   # 2-screen Audience / TV Display (/display/)
+favicon.svg
+play/                      # Player card CSS/JS assets
+play.html                  # Player join/card page (/)
+shared/                    # Shared JS modules (PRNG, card renderer, PDF builder, sync, branding)
+src/                       # Private PHP classes (blocked from direct HTTP access via .htaccess)
+studio/                    # Web Studio & Live Caller (/studio/)
+config.example.php         # Secrets & DB template (COPY outside public_html as config.php)
+```
+
+## 2. Requirements
+
+- **PHP 8.2+** with extensions: `pdo_mysql`, `openssl`, `mbstring`, `json`, `curl`, `zip`
+- **MySQL 8.0+** or **MariaDB 10.6+** (`utf8mb4` InnoDB)
+- **Apache** with `mod_rewrite` enabled (`.htaccess` required for `/login`, `/studio/`, `/admin/`, `/api/v1/health`, and 3-letter join codes)
+- **HTTPS / TLS** certificate for your domain
+
+## 3. Step-by-Step Installation
+
+### Step 1: Create a Database
+
+Create an empty MySQL database and database user with **ALL PRIVILEGES** on that database. You do **not** need to import any `.sql` files — tables are created automatically on the first request to `/api/v1/health`.
+
+### Step 2: Create `config.php` Outside Your Web Root
+
+**Never** place `config.php` inside `public_html/` or commit it to Git.
 
 1. Create a secrets folder above your web root:
-   ```text
-   /home/<user>/bingo-secrets/config.php   (chmod 0600)
+   ```bash
+   mkdir -p /path/outside/public_html/bingo-secrets
+   chmod 700 /path/outside/public_html/bingo-secrets
    ```
-   `backend/src/Config.php` searches up to 6 parent directories above `DOCUMENT_ROOT` and `__DIR__` for `bingo-secrets/config.php`. You can also set the Apache env var `BINGO_CONFIG_PATH` to point directly to your file (fail-closed: if `BINGO_CONFIG_PATH` is set and missing, it will **not** fall back to a parent `bingo-secrets/config.php` — important on shared hosting accounts hosting multiple UBP instances), or use `backend/config.local.php` for local dev.
-2. Copy [`backend/config.example.php`](../backend/config.example.php) into `config.php` and fill in:
-   - `db_host`, `db_port`, `db_name`, `db_user`, `db_pass`
-   - `app_secret` — 64-hex-character random key (`php -r "echo bin2hex(random_bytes(32));"`)
-   - `app_encryption_key` — 64-hex-character random key for AES-256-GCM encryption of SMTP/Stripe secrets stored in `site_settings`
-   - Optional: `cast_app_id` (if you register your own Google Cast Custom Web Receiver)
+   `src/Config.php` automatically searches up to **6 parent directories** above `DOCUMENT_ROOT` and `__DIR__` for `bingo-secrets/config.php`.
+2. Generate two random 64-hex-character keys:
+   ```bash
+   php -r "echo bin2hex(random_bytes(32)) . PHP_EOL;"
+   php -r "echo bin2hex(random_bytes(32)) . PHP_EOL;"
+   ```
+3. Copy `config.example.php` to `bingo-secrets/config.php`, set permissions `chmod 600`, and fill in:
+   ```php
+   <?php
+   return [
+       'app_env' => 'production',
 
-## 3. Upload Application Files
+       'db_host' => 'localhost',
+       'db_port' => 3306,
+       'db_name' => 'YOUR_DATABASE_NAME',
+       'db_user' => 'YOUR_DATABASE_USER',
+       'db_pass' => 'YOUR_DATABASE_PASSWORD',
+       'db_charset' => 'utf8mb4',
 
-Upload the following directories/files to your domain's web root (do **not** upload a `plugins/pro/` directory):
+       // First random 64-hex key
+       'app_secret' => 'REPLACE_WITH_64_HEX_CHARACTER_RANDOM_SECRET',
 
-| Local Path | Remote Path |
-| --- | --- |
-| `backend/src/` | `src/` |
-| `backend/public/api/v1/` | `api/v1/` |
-| `web/shared/` | `shared/` |
-| `web/studio/` | `studio/` |
-| `web/display/` | `display/` |
-| `web/cast-receiver/` | `cast-receiver/` |
-| `web/admin/` | `admin/` |
-| `web/assets/badges/` | `assets/badges/` |
-| `web/assets/curated/` | `assets/curated/` |
-| `web/.htaccess` | `.htaccess` |
-| `web/.well-known/assetlinks.json` | `.well-known/assetlinks.json` |
-| `web/favicon.svg` | `favicon.svg` |
-| `web/delete-account.html` | `delete-account.html` |
-| `web/play/play.html` | `play.html` |
-| `web/play/play.css` | `play/play.css` |
-| `web/play/play.js` | `play/play.js` |
+       // Second random 64-hex key (AES-256-GCM encryption for secrets saved in Admin → Settings)
+       'app_encryption_key' => 'REPLACE_WITH_64_HEX_CHARACTER_RANDOM_KEY',
 
-### First-Run Setup
+       // Optional: Google Cast Custom Web Receiver App ID (leave '' if not using Chromecast)
+       'cast_app_id' => '',
+   ];
+   ```
 
-1. Visit `https://<your-domain>/api/v1/health` — it automatically creates all required InnoDB tables (`001`–`014`) and returns `"ok": true, "database": "connected"`.
-2. Visit `https://<your-domain>/login` — the first account registered becomes the **Owner** account.
-3. Complete mandatory Authenticator App (TOTP 2FA) setup for the Owner account.
-4. Open **Admin → Settings → Site Branding** and confirm your **Primary Domain** (`<your-domain>`), Site Name, Tagline, Logo, and Colors.
+#### Shared Hosting With Multiple UBP Sites (Important)
 
-## 4. Domain & Hardcoded Locations Reference
+If you host more than one Ultimate Bingo Party instance under the same account (e.g., an addon domain), add this line to the **top** of that domain's `.htaccess` so it never inherits another site's `bingo-secrets/config.php`:
 
-Most URLs automatically follow your **Primary Domain** setting (defaulting to the request's `HTTP_HOST` / browser `window.location.host`). The few places that require manual configuration when changing domains are:
-
-| Location | What to Update |
-| --- | --- |
-| **Admin → Settings → Site Branding** | Set `Primary Domain`, `Site Name`, `Tagline`, `Email From` |
-| `web/.well-known/assetlinks.json` | Update Android `package_name` and `sha256_cert_fingerprints` for your signed APK |
-| `web/cast-receiver/` & `config.php` (`cast_app_id`) | Optional: register your own Google Cast Custom Web Receiver App ID pointing to `https://<your-domain>/cast-receiver/` |
-| `android/app/build.gradle.kts` (`selfHosted` build type) | Pass Gradle properties (`-PubpHost`, `-PubpAppName`, `-PubpAppIdSuffix`, `-PubpCastAppId`) — see Section 6 |
-| `web/play/play.html` (`Powered by Ultimate Bingo Party`) | Required attribution per [`NOTICE`](../NOTICE) — leave intact |
-
-## 5. Smoke Testing (No-Pro Mode)
-
-Run the API & functional smoke suite with `EXPECT_PRO=false`:
-
-```powershell
-$env:EXPECT_PRO = "false"
-$env:BASE_URL = "https://spotlightbingo.com"
-node tests/smoke.mjs
+```apache
+SetEnv BINGO_CONFIG_PATH /path/outside/public_html/bingo-secrets-yoursite/config.php
 ```
 
-In no-Pro mode, the suite verifies that:
-- All core static routes, health checks, branding, auth guardrails, and protected endpoints work.
-- All `/api/v1/pro/*` commercial plugin routes return `404` (confirming no Pro plugin is installed).
+`BINGO_CONFIG_PATH` is **fail-closed**: if it is set and the file is missing or unreadable, the app returns HTTP 500 instead of falling back to another site's database.
 
-## 6. Building the Standalone Android App (No Pro Features)
+### Step 3: Upload Web Files to Your Document Root
 
-Use [`build-selfhosted-apk.ps1`](../build-selfhosted-apk.ps1) to compile the `selfHosted` build type (`PRO_FEATURES_ENABLED = false`) pointed at any domain:
+Upload all web root files and directories listed in Section 1 into your domain's document root (`public_html/` or addon domain folder):
 
-```powershell
-powershell.exe -ExecutionPolicy Bypass -File .\build-selfhosted-apk.ps1 `
-  -Domain "spotlightbingo.com" `
-  -AppName "Spotlight Bingo" `
-  -AppIdSuffix ".spotlight"
+- **Include dotfiles:** make sure `.htaccess` and `.well-known/assetlinks.json` are copied. Many GUI extractors and FTP clients skip dotfiles unless hidden files are enabled.
+- **Do not leave `config.example.php` or `config.php`** in your public web root.
+- Ensure Apache `AllowOverride All` (or at least `FileInfo` + `Options`) is enabled so `.htaccess` runs.
+
+## 4. Verify the Deployment
+
+Run these checks against your domain (replace `your-domain.com`):
+
+```bash
+# 1. Health & auto-schema initialization (creates all tables on first hit)
+# Expect HTTP 200 and "ok":true,"database":"connected"
+curl -i "https://your-domain.com/api/v1/health"
+
+# 2. First-run state check
+# Expect HTTP 200 and "needsOwnerSetup":true,"defaultCastAppId":""
+curl -sS "https://your-domain.com/api/v1/auth/me"
+
+# 3. Public branding check
+# Expect HTTP 200, "primaryDomain":"your-domain.com", and "proTiersEnabled":false
+curl -sS "https://your-domain.com/api/v1/branding"
+
+# 4. Confirm commercial Pro plugin is NOT installed
+# Expect HTTP 404
+curl -o /dev/null -s -w "%{http_code}\n" "https://your-domain.com/api/v1/pro/store"
+
+# 5. Core pages return HTTP 200
+for path in "/" "/login" "/studio/" "/admin/" "/display/" "/cast-receiver/" "/delete-account.html"; do
+  code=$(curl -o /dev/null -s -L -w "%{http_code}" "https://your-domain.com${path}")
+  echo "${path} -> HTTP ${code}"
+done
 ```
 
-Output APK: `android/app/build/outputs/apk/selfHosted/app-selfHosted.apk`
+### Quick Troubleshooting
 
-Optional flags:
-- `-CastAppId "<id>"` — embeds your Google Cast Custom Web Receiver App ID.
-- `-Install` — installs directly onto a connected `adb` device.
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| `/api/v1/health` returns `500` | `config.php` not found or unreadable (or `BINGO_CONFIG_PATH` wrong) | Verify file path, PHP readability, and `chmod 600` ownership |
+| `/api/v1/health` returns `503` | MySQL connection failed | Check `db_host` (`localhost`), `db_name`, `db_user`, `db_pass`, and confirm the DB user has **ALL PRIVILEGES** on the database |
+| `/login` or `/studio/` returns `404` | `.htaccess` missing or `mod_rewrite` disabled | Re-upload `.htaccess` (enable hidden files) and verify Apache `mod_rewrite` + `AllowOverride All` |
+| `needsOwnerSetup` is `false` on a new install | Inherited a parent `bingo-secrets/config.php` from another site | Set a unique `SetEnv BINGO_CONFIG_PATH` in this site's `.htaccess` |
 
-### Release Signing for Distribution
+## 5. First-Run Admin Setup
 
-The `selfHosted` build type inherits from `release` (currently using the debug keystore for local sideload testing). Before distributing to end users or publishing to Google Play, configure your own release keystore in `android/app/build.gradle.kts` and update `web/.well-known/assetlinks.json` with your signing certificate's SHA-256 fingerprint.
+1. Open `https://your-domain.com/login` in a browser.
+2. **Register the first account** — it automatically becomes the **Owner** account (no email confirmation is required for the Owner).
+3. **Complete mandatory TOTP 2FA setup** with an Authenticator App and save your recovery codes offline.
+4. Open **Admin → Settings → Site Branding** and configure:
+   - **Site Name** & **Tagline**
+   - **Primary Domain** (`your-domain.com` — defaults automatically to the request host)
+   - **Logo**, **Favicon**, and **Color Theme**
+5. **Optional — Email Gateway** (**Admin → Settings → Email Gateway**): Configure SMTP, SendGrid, Mailgun, or Postmark if you want password reset emails or signup email verification. Credentials are encrypted in the database with `app_encryption_key`.
+6. **Optional — Google Cast Receiver** (**Admin → Settings**): If you register a Google Cast Custom Web Receiver in the Google Cast SDK Developer Console (**$5 one-time fee**), set its Receiver URL to `https://your-domain.com/cast-receiver/` and enter the resulting App ID in **Admin → Settings** (or `cast_app_id` in `config.php`).
+
+## 6. Calling Games & Audience Display (No App Required)
+
+- **Web Studio & Live Caller:** `https://your-domain.com/studio/` works on desktop, tablet, and phone browsers with no native app needed.
+- **Audience / TV Display:** `https://your-domain.com/display/` drives a second monitor or TV over HDMI / Cast tab mirroring with no Cast registration required.
+- **Player Cards:** Players join at `https://your-domain.com/` with the 3-letter session code (e.g. `https://your-domain.com/ABC`).
+
+## 7. Optional Files & Hardcoded Locations
+
+Most URLs automatically follow your **Primary Domain** setting. The only places requiring manual edits if you customize deeply are:
+
+| File | Purpose |
+| --- | --- |
+| `.well-known/assetlinks.json` | Optional Android App Links (`package_name` and `sha256_cert_fingerprints`) if you use a custom Android Caller APK |
+| `config.php` (`cast_app_id`) | Optional default Google Cast Receiver App ID (can also be set in **Admin → Settings**) |
+| `play.html` (`Powered by Ultimate Bingo Party`) | Required attribution link per `NOTICE` — leave intact |
+
+## 8. Additional Reference Docs (Included in `docs/`)
+
+- `docs/CAST-PROTOCOL.md` — Google Cast custom JSON namespace specification
+- `docs/PACK-ARCHIVE-FORMAT.md` — `.zip` catalog pack import/export format
