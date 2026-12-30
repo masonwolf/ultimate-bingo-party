@@ -98,13 +98,13 @@ SetEnv BINGO_CONFIG_PATH /path/outside/public_html/bingo-secrets-yoursite/config
 
 Upload all web root files and directories listed in Section 1 into your domain's document root (`public_html/` or addon domain folder):
 
-- **Include dotfiles:** make sure `.htaccess` and `.well-known/assetlinks.json` are copied. Many GUI extractors and FTP clients skip dotfiles unless hidden files are enabled.
+- **Include dotfiles:** make sure **all** `.htaccess` files (root `.htaccess`, `api/v1/.htaccess`, and `src/.htaccess`) and `.well-known/assetlinks.json` are copied. Many GUI extractors and FTP clients skip dotfiles unless hidden files are enabled.
 - **Do not leave `config.example.php` or `config.php`** in your public web root.
 - Ensure Apache `AllowOverride All` (or at least `FileInfo` + `Options`) is enabled so `.htaccess` runs.
 
 ## 4. Verify the Deployment
 
-Run these checks against your domain (replace `your-domain.com`):
+Run these checks against your domain using bash (replace `your-domain.com`; adapt the final loop if using PowerShell):
 
 ```bash
 # 1. Health & auto-schema initialization (creates all tables on first hit)
