@@ -1192,7 +1192,8 @@ try {
         $body = Http::readJsonBody();
         $code = (string)($body['code'] ?? ($_GET['code'] ?? ''));
         $tok = (string)($body['playerToken'] ?? '');
-        $res = SessionRepo::publicClaimBingo($pdo, $code, $tok);
+        $seed = isset($body['seed']) ? (int)$body['seed'] : 0;
+        $res = SessionRepo::publicClaimBingo($pdo, $code, $tok, $seed);
         Http::json(201, $res);
     }
 

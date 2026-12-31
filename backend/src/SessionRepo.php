@@ -201,7 +201,7 @@ final class SessionRepo
             'roundSummary' => null,
             'boardResetSeq' => 0,
             'activePaperBatches' => null,
-            'disqualifiedPlayerIds' => [],
+            'disqualifiedSeeds' => [],
         ];
     }
 
@@ -318,17 +318,17 @@ final class SessionRepo
                 $out['activePaperBatches'] = $cleanBatches;
             }
         }
-        if (array_key_exists('disqualifiedPlayerIds', $raw) && is_array($raw['disqualifiedPlayerIds'])) {
-            $dqIds = [];
+        if (array_key_exists('disqualifiedSeeds', $raw) && is_array($raw['disqualifiedSeeds'])) {
+            $dqSeeds = [];
             $seenDq = [];
-            foreach ($raw['disqualifiedPlayerIds'] as $idVal) {
-                $pidInt = (int)$idVal;
-                if ($pidInt > 0 && !isset($seenDq[$pidInt])) {
-                    $seenDq[$pidInt] = true;
-                    $dqIds[] = $pidInt;
+            foreach ($raw['disqualifiedSeeds'] as $sVal) {
+                $seedInt = (int)$sVal;
+                if ($seedInt > 0 && !isset($seenDq[$seedInt])) {
+                    $seenDq[$seedInt] = true;
+                    $dqSeeds[] = $seedInt;
                 }
             }
-            $out['disqualifiedPlayerIds'] = $dqIds;
+            $out['disqualifiedSeeds'] = $dqSeeds;
         }
         return $out;
     }
@@ -3282,7 +3282,7 @@ final class SessionRepo
      *
      * @return array<string, mixed>
      */
-    public static function publicClaimBingo(PDO $pdo, string $rawCode, string $rawPlayerToken): array
+    public static function publicClaimBingo(PDO $pdo, string $rawCode, string $rawPlayerToken, int $claimedSeed = 0): array
     {
         $code = self::sanitizeCode($rawCode);
         $tok = trim($rawPlayerToken);
@@ -3334,12 +3334,13 @@ final class SessionRepo
         $playerId = (int)$player['id'];
         $displayName = (string)$player['display_name'];
 
-        $dqList = is_array($claimCallerState['disqualifiedPlayerIds'] ?? null) ? $claimCallerState['disqualifiedPlayerIds'] : [];
-        if (in_array($playerId, $dqList, true)) {
+        $dqSeeds = is_array($claimCallerState['disqualifiedSeeds'] ?? null) ? $claimCallerState['disqualifiedSeeds'] : [];
+        if ($claimedSeed > 0 && in_array($claimedSeed, $dqSeeds, true)) {
             Http::json(403, [
                 'ok' => false,
                 'disqualified' => true,
-                'error' => 'You are disqualified for this round due to a false Bingo call.',
+                'disqualifiedSeed' => $claimedSeed,
+                'error' => 'Card #' . $claimedSeed . ' is disqualified for this round due to a false Bingo call.',
             ]);
         }
 
@@ -3368,8 +3369,8 @@ final class SessionRepo
         try {
             $ins = $pdo->prepare(
                 "INSERT INTO session_bingo_claims
-                    (session_id, round_number, player_id, display_name, status, drawn_count_at_claim)
-                 VALUES (:sid, :rnd, :pid, :name, 'pending', :dc)"
+                    (session_id, round_number, player_id, display_name, status, drawn_count_at_claim, winning_seed)
+                 VALUES (:sid, :rnd, :pid, :name, 'pending', :dc, :ws)"
             );
             $ins->execute([
                 ':sid' => $sid,
@@ -3377,6 +3378,7 @@ final class SessionRepo
                 ':pid' => $playerId,
                 ':name' => $displayName,
                 ':dc' => $drawnCount,
+                ':ws' => $claimedSeed > 0 ? $claimedSeed : null,
             ]);
             $claimId = (int)$pdo->lastInsertId();
         } catch (\PDOException $e) {
@@ -3460,15 +3462,20 @@ final class SessionRepo
         $csStmt->execute([':sid' => (int)$row['session_id']]);
         $csRow = $csStmt->fetch() ?: [];
         $statusCallerState = self::callerStateFromRow(is_array($csRow) ? $csRow : []);
-        $isDq = in_array((int)$row['player_id'], is_array($statusCallerState['disqualifiedPlayerIds'] ?? null) ? $statusCallerState['disqualifiedPlayerIds'] : [], true);
+        $dqSeeds = is_array($statusCallerState['disqualifiedSeeds'] ?? null) ? $statusCallerState['disqualifiedSeeds'] : [];
+        $claimSeed = $row['winning_seed'] !== null ? (int)$row['winning_seed'] : 0;
+        $isDq = ($claimSeed > 0 && in_array($claimSeed, $dqSeeds, true));
         return [
             'ok' => true,
             'wonSeeds' => $wonSeeds,
             'disqualified' => $isDq,
+            'disqualifiedSeed' => $isDq ? $claimSeed : null,
+            'disqualifiedSeeds' => $dqSeeds,
             'claim' => [
                 'id' => (int)$row['id'],
                 'status' => (string)$row['status'],
                 'disqualified' => $isDq,
+                'disqualifiedSeed' => $isDq ? $claimSeed : null,
                 'winningSeed' => $row['winning_seed'] !== null ? (int)$row['winning_seed'] : null,
                 'winningDetail' => $detail,
                 'winningCards' => $winningCards,
@@ -3910,7 +3917,7 @@ final class SessionRepo
             $stateVersion = max(1, (int)($sess['state_version'] ?? 1));
             $callerState = self::callerStateFromRow($sess);
 
-            $cSel = $pdo->prepare('SELECT id, round_number, player_id, display_name, status FROM session_bingo_claims WHERE id = :cid AND session_id = :sid LIMIT 1 FOR UPDATE');
+            $cSel = $pdo->prepare('SELECT id, round_number, player_id, display_name, status, winning_seed FROM session_bingo_claims WHERE id = :cid AND session_id = :sid LIMIT 1 FOR UPDATE');
             $cSel->execute([':cid' => $claimId, ':sid' => $sid]);
             $claim = $cSel->fetch();
             if (!is_array($claim)) {
@@ -4061,22 +4068,25 @@ final class SessionRepo
                         ? json_decode($sess['display_settings_json'], true)
                         : null;
                     $dqOnFalse = is_array($hostDsRaw) && !empty($hostDsRaw['disqualifyOnFalseBingo']);
-                    $claimPlayerId = (int)($claim['player_id'] ?? 0);
-                    if ($dqOnFalse && $claimPlayerId > 0) {
-                        $dqList = is_array($callerState['disqualifiedPlayerIds'] ?? null) ? $callerState['disqualifiedPlayerIds'] : [];
-                        if (!in_array($claimPlayerId, $dqList, true)) {
-                            $dqList[] = $claimPlayerId;
+                    $claimSeed = (int)($claim['winning_seed'] ?? 0);
+                    if ($dqOnFalse && $claimSeed > 0) {
+                        $dqSeeds = is_array($callerState['disqualifiedSeeds'] ?? null) ? $callerState['disqualifiedSeeds'] : [];
+                        if (!in_array($claimSeed, $dqSeeds, true)) {
+                            $dqSeeds[] = $claimSeed;
                         }
-                        $callerState['disqualifiedPlayerIds'] = $dqList;
+                        $callerState['disqualifiedSeeds'] = $dqSeeds;
                     }
                     $callerState['overlayState'] = [
                         'status' => 'no-bingo',
                         'type' => 'no-bingo',
                         'overlayId' => $overlayId,
                         'claimId' => $claimId,
+                        'seed' => $claimSeed > 0 ? $claimSeed : null,
                         'playerName' => $claimName,
-                        'disqualified' => $dqOnFalse,
-                        'detailText' => $dqOnFalse ? 'False Bingo — disqualified for this round' : 'Not a valid Bingo yet',
+                        'disqualified' => ($dqOnFalse && $claimSeed > 0),
+                        'detailText' => ($dqOnFalse && $claimSeed > 0)
+                            ? ('Card #' . $claimSeed . ' disqualified for this round')
+                            : 'Not a valid Bingo yet',
                     ];
                     $callerState['overlayExpiresAtMs'] = $nowMs + 4000;
                     $eventType = 'VERIFY_OVERLAY';
@@ -4271,7 +4281,7 @@ final class SessionRepo
             $callerState['overlayState'] = null;
             $callerState['overlayExpiresAtMs'] = null;
             $callerState['roundSummary'] = null;
-            $callerState['disqualifiedPlayerIds'] = [];
+            $callerState['disqualifiedSeeds'] = [];
 
             $upd = $pdo->prepare(
                 "UPDATE game_sessions

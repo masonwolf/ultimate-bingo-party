@@ -2278,7 +2278,7 @@ fun LiveCallerScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Disqualify on False Bingo", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                    Text("Disqualify Card on False Bingo", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                     Switch(
                         checked = ds.disqualifyOnFalseBingo,
                         onCheckedChange = { enabled ->

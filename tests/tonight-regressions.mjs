@@ -50,8 +50,9 @@ const playJs = read('web/play/play.js');
 check(playJs.includes('let isRoundEnded = false;'), 'play.js tracks isRoundEnded');
 check(playJs.includes('isRoundEnded = Boolean(hb.re);'), 'play.js reads hb.re round-ended flag from heartbeat');
 check(playJs.includes('if (isRoundEnded || isHostPaused)') || playJs.includes('if (isDisqualified || isRoundEnded || isHostPaused)'), 'play.js blocks submitBingoClaim when round ended or disqualified');
-check(playJs.includes('let isDisqualified = false;'), 'play.js tracks isDisqualified');
-check(playJs.includes('if (isDisqualified) {') && playJs.includes("ctx.strokeStyle = '#dc2626';"), 'play.js draws red X overlay on cards when disqualified');
+check(playJs.includes('let disqualifiedSeeds = new Set();'), 'play.js tracks per-card disqualifiedSeeds');
+check(playJs.includes('if (disqualifiedSeeds.has(cardEntry.card.seed >>> 0)) {') && playJs.includes("ctx.strokeStyle = '#dc2626';"), 'play.js draws red X overlay only on disqualified card seed');
+check(playJs.includes('btn-card-bingo-vertical'), 'play.js renders vertical per-card B/I/N/G/O button');
 check(playJs.includes("Disqualified — False Bingo"), 'play.js disables BINGO button with Disqualified label');
 
 const studioHtml = read('web/studio/index.html');

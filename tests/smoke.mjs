@@ -864,10 +864,11 @@ async function run() {
     if (!t.includes('renderOverlayVerifiedCard')) return 'missing renderOverlayVerifiedCard';
     return null;
   });
-  await expectStatus('GET /play/play.js has round-ended & disqualify guards', `${BASE_URL}/play/play.js`, 200, {}, (r) => {
+  await expectStatus('GET /play/play.js has round-ended, per-card BINGO & disqualify guards', `${BASE_URL}/play/play.js`, 200, {}, (r) => {
     const t = r.text || '';
     if (!t.includes('isRoundEnded')) return 'missing isRoundEnded';
-    if (!t.includes('isDisqualified')) return 'missing isDisqualified';
+    if (!t.includes('disqualifiedSeeds')) return 'missing disqualifiedSeeds';
+    if (!t.includes('btn-card-bingo-vertical')) return 'missing btn-card-bingo-vertical';
     return null;
   });
   await expectStatus('GET /cast-receiver/receiver.js has verified card overlay', `${BASE_URL}/cast-receiver/receiver.js`, 200, {}, (r) => {

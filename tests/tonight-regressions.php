@@ -61,7 +61,7 @@ assertTrue($dsEnabled['disqualifyOnFalseBingo'] === true, 'disqualifyOnFalseBing
 // 2. SessionRepo::normalizeCallerState defaults & sanitization
 $csDefault = SessionRepo::normalizeCallerState(null);
 assertTrue($csDefault['activePaperBatches'] === null, 'activePaperBatches defaults to null');
-assertTrue($csDefault['disqualifiedPlayerIds'] === [], 'disqualifiedPlayerIds defaults to empty array');
+assertTrue($csDefault['disqualifiedSeeds'] === [], 'disqualifiedSeeds defaults to empty array');
 
 $csBatches = SessionRepo::normalizeCallerState([
     'activePaperBatches' => [' Bundle A ', 'Bundle B', 'Bundle A', ''],
@@ -75,11 +75,11 @@ $csBatchNull = SessionRepo::normalizeCallerState(['activePaperBatches' => null])
 assertTrue($csBatchNull['activePaperBatches'] === null, 'activePaperBatches preserves explicit null');
 
 $csDq = SessionRepo::normalizeCallerState([
-    'disqualifiedPlayerIds' => [12, '12', 0, -5, '42', 7],
+    'disqualifiedSeeds' => [123456, '123456', 0, -5, '482917', 7],
 ]);
 assertTrue(
-    $csDq['disqualifiedPlayerIds'] === [12, 42, 7],
-    'disqualifiedPlayerIds keeps unique positive integers only'
+    $csDq['disqualifiedSeeds'] === [123456, 482917, 7],
+    'disqualifiedSeeds keeps unique positive card seed integers only'
 );
 
 // 3. Static schema/contract checks on source files
@@ -98,7 +98,7 @@ assertTrue(str_contains($sessSrc, "'re' => \$roundEnded"), 'SessionRepo::writeLi
 assertTrue(str_contains($sessSrc, "'roundEnded' => true"), 'publicClaimBingo rejects claims after round end with roundEnded: true');
 assertTrue(str_contains($sessSrc, "'disqualified' => true"), 'publicClaimBingo rejects disqualified players with disqualified: true');
 assertTrue(str_contains($sessSrc, "case 'set_active_paper_batches':"), 'callerAction supports set_active_paper_batches');
-assertTrue(str_contains($sessSrc, "disqualifiedPlayerIds'] = [];"), 'startNewRound clears disqualifiedPlayerIds');
+assertTrue(str_contains($sessSrc, "disqualifiedSeeds'] = [];"), 'startNewRound clears disqualifiedSeeds');
 assertTrue(str_contains($sessSrc, "'playerLimitReached' => true"), 'publicIssueCard returns playerLimitReached: true when cap hit');
 assertTrue(str_contains($sessSrc, 'ProStoreRepo::getEffectiveMaxPlayers($pdo, $sessionRow)'), 'resolveMaxPlayers delegates to ProStoreRepo::getEffectiveMaxPlayers');
 

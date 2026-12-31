@@ -162,7 +162,8 @@ data class CallerStateDto(
     val overlayState: JsonObject? = null,
     val overlayExpiresAtMs: Long? = null,
     val roundSummary: JsonObject? = null,
-    val activePaperBatches: List<String>? = null
+    val activePaperBatches: List<String>? = null,
+    val disqualifiedSeeds: List<Long> = emptyList()
 )
 
 @Serializable
