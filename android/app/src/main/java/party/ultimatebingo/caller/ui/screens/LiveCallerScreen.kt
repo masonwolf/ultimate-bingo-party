@@ -111,6 +111,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import party.ultimatebingo.caller.BuildConfig
 import party.ultimatebingo.caller.cast.CastUiState
 import party.ultimatebingo.caller.core.BingoLibrary
 import party.ultimatebingo.caller.core.BingoPrng
@@ -140,6 +141,7 @@ fun LiveCallerScreen(
     onToggleFlashboard: () -> Unit,
     onToggleHistory: () -> Unit,
     onTogglePaperVerifier: () -> Unit,
+    onTogglePaperBatch: (String) -> Unit = {},
     onPublishCode: (Boolean) -> Unit,
     onEndCode: (String) -> Unit,
     onShowQr: (Boolean) -> Unit,
@@ -302,22 +304,29 @@ fun LiveCallerScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // ==================== TOP ROOM CODE / QR PILL ====================
-            if (isAttached && ui.activeSession != null) {
+            val canDisableElectronic = !BuildConfig.PRO_FEATURES_ENABLED || ui.user?.isPro == true
+            val electronicDisabled = canDisableElectronic && !ui.showQrLobby
+            if (isAttached) {
                 val sess = ui.activeSession
                 val playerWord = if (ui.lobbyPlayers.size == 1) "player" else "players"
+                val pillText = if (!electronicDisabled) {
+                    "Room: ${sess.code} · ${ui.lobbyPlayers.size} $playerWord · Show QR"
+                } else {
+                    "Room: ${sess.code} · Paper cards only"
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(999.dp))
                         .background(Color(0xFF131C33))
                         .border(1.dp, BingoColors.Primary.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
-                        .clickable { onShowQr(true) }
+                        .then(if (!electronicDisabled) Modifier.clickable { onShowQr(true) } else Modifier)
                         .padding(horizontal = 14.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
                     Text(
-                        text = "Room: ${sess.code} · ${ui.lobbyPlayers.size} $playerWord · Show QR",
+                        text = pillText,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF93C5FD),
@@ -478,29 +487,6 @@ fun LiveCallerScreen(
                         }
 
                         HorizontalDivider(color = BingoColors.Border)
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    "Show QR Code for New Players",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.5.sp
-                                )
-                                Text(
-                                    "Displays join QR on the TV between rounds.",
-                                    fontSize = 11.5.sp,
-                                    color = BingoColors.Muted
-                                )
-                            }
-                            Switch(
-                                checked = ui.showQrLobby,
-                                onCheckedChange = onSetShowQrLobby
-                            )
-                        }
 
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1302,6 +1288,33 @@ fun LiveCallerScreen(
                         }
 
                         if (ui.showPaperVerifier || ui.verifyResult != null) {
+                            val bundles = ui.selectedLibrary?.paperBundles.orEmpty()
+                            if (bundles.isNotEmpty()) {
+                                val selectedSet = ui.activePaperBatches?.toSet()
+                                    ?: if (bundles.size == 1) setOf(bundles[0].batchLabel) else emptySet()
+                                val needsPick = bundles.size > 1 && selectedSet.isEmpty()
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = if (needsPick) "Select paper bundle(s) in play:" else "Paper bundle(s) in play:",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (needsPick) Color(0xFFFBBF24) else androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    androidx.compose.foundation.layout.FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        bundles.forEach { b ->
+                                            val isSelected = b.batchLabel in selectedSet
+                                            FilterChip(
+                                                selected = isSelected,
+                                                onClick = { onTogglePaperBatch(b.batchLabel) },
+                                                label = { Text("${b.displayLabel} (${b.seedCount})", fontSize = 12.sp) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1611,6 +1624,30 @@ fun LiveCallerScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("📱 Room Code & Players", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                    if (canDisableElectronic) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "Disable electronic participation",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.5.sp
+                                )
+                                Text(
+                                    "Paper cards only — hides QR code, join link, and room code on TV/display.",
+                                    fontSize = 11.5.sp,
+                                    color = BingoColors.Muted
+                                )
+                            }
+                            Switch(
+                                checked = !ui.showQrLobby,
+                                onCheckedChange = { onSetShowQrLobby(!it) }
+                            )
+                        }
+                    }
                     val sess = ui.activeSession
                     if (sess == null) {
                         Button(
@@ -1621,7 +1658,10 @@ fun LiveCallerScreen(
                         ) {
                             Icon(Icons.Default.Share, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Publish Game Code & Show QR", fontWeight = FontWeight.Bold)
+                            Text(
+                                if (!electronicDisabled) "Publish Game Code & Show QR" else "Start Session",
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     } else {
                         Box(
@@ -1649,16 +1689,25 @@ fun LiveCallerScreen(
                                             color = Color(0xFF93C5FD)
                                         )
                                     }
-                                    Button(onClick = { onShowQr(true) }, shape = RoundedCornerShape(9.dp)) {
-                                        Icon(Icons.Default.Share, null, Modifier.size(18.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Show QR")
+                                    if (!electronicDisabled) {
+                                        Button(onClick = { onShowQr(true) }, shape = RoundedCornerShape(9.dp)) {
+                                            Icon(Icons.Default.Share, null, Modifier.size(18.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Show QR")
+                                        }
                                     }
                                 }
                                 val paperCardCnt = maxOf(ui.sessionSeedCounts.paper, lib.paperSeeds.size)
                                 val showPaperCards = ui.user?.isPro == true || paperCardCnt > 0
+                                val statusSuffix = if (electronicDisabled) {
+                                    "Paper cards only"
+                                } else if (sess.started || drawnItems.isNotEmpty()) {
+                                    "Locked (Started)"
+                                } else {
+                                    "Open for Joins"
+                                }
                                 Text(
-                                    "${ui.sessionSeedCounts.mobile} phone card(s)${if (showPaperCards) " · $paperCardCnt paper card(s)" else ""} · ${if (sess.started || drawnItems.isNotEmpty()) "Locked (Started)" else "Open for Joins"}",
+                                    "${ui.sessionSeedCounts.mobile} phone card(s)${if (showPaperCards) " · $paperCardCnt paper card(s)" else ""} · $statusSuffix",
                                     fontSize = 12.sp,
                                     color = BingoColors.Muted
                                 )
@@ -2227,6 +2276,34 @@ fun LiveCallerScreen(
                         checked = ds.enableBingoFlash,
                         onCheckedChange = { enabled ->
                             onUpdateDisplaySettings { it.copy(enableBingoFlash = enabled) }
+                        }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Show Verified Card on TV", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                    Switch(
+                        checked = ds.showVerifiedCardOnDisplay,
+                        onCheckedChange = { enabled ->
+                            onUpdateDisplaySettings { it.copy(showVerifiedCardOnDisplay = enabled) }
+                        }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Disqualify Card on False Bingo", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                    Switch(
+                        checked = ds.disqualifyOnFalseBingo,
+                        onCheckedChange = { enabled ->
+                            onUpdateDisplaySettings { it.copy(disqualifyOnFalseBingo = enabled) }
                         }
                     )
                 }

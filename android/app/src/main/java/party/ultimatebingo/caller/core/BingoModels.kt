@@ -23,6 +23,8 @@ data class DisplaySettings(
     val showNumberOnOverlay: Boolean = false,
     val includeCurrentInHistory: Boolean = true,
     val enableBingoFlash: Boolean = true,
+    val showVerifiedCardOnDisplay: Boolean = false,
+    val disqualifyOnFalseBingo: Boolean = false,
     val bingoMessage: String = "BINGO",
     val bingoColor: String = "#fbbf24",
     val bingoFlashSpeed: Double = 0.65,
@@ -71,6 +73,15 @@ data class BingoItem(
 
 @Serializable
 data class PaperSeedMeta(
+    val hasFreeSpace: Boolean = true,
+    val batchLabel: String = ""
+)
+
+@Serializable
+data class PaperBundleSummary(
+    val batchLabel: String = "",
+    val displayLabel: String = "(Unlabeled Batch)",
+    val seedCount: Int = 0,
     val hasFreeSpace: Boolean = true
 )
 
@@ -94,10 +105,12 @@ data class BingoLibrary(
     val items: List<BingoItem> = emptyList(),
     val paperSeeds: List<Long> = emptyList(),
     val paperSeedMeta: Map<String, PaperSeedMeta> = emptyMap(),
+    val paperBundles: List<PaperBundleSummary> = emptyList(),
     val paperSeedCount: Int = 0,
     val callReveal: CallRevealSettings = CallRevealSettings()
 ) {
     fun paperSeedHasFreeSpace(seed: Long): Boolean? = paperSeedMeta[seed.toString()]?.hasFreeSpace
+    fun paperSeedBatchLabel(seed: Long): String = paperSeedMeta[seed.toString()]?.batchLabel.orEmpty()
 }
 
 @Serializable
@@ -148,7 +161,8 @@ data class CallerStateDto(
     val overlayId: String? = null,
     val overlayState: JsonObject? = null,
     val overlayExpiresAtMs: Long? = null,
-    val roundSummary: JsonObject? = null
+    val roundSummary: JsonObject? = null,
+    val activePaperBatches: List<String>? = null
 )
 
 @Serializable

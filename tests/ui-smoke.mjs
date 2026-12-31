@@ -10,6 +10,8 @@
  *   6. Admin Console login shell
  *   7. Sales Landing Page (stage.ultimatebingoparty.com): live packs stay on-page (#pricing),
  *      no stale open-core / github / first-25 copy
+ *   8. Admin Catalog UI (mocked API): column short & full names render/save,
+ *      curated image upload reads backend `imageRef` field
  *
  * Usage:
  *   BASE_URL=https://stage.ultimatebingo.party SITE_URL=https://stage.ultimatebingoparty.com node tests/ui-smoke.mjs
@@ -331,6 +333,178 @@ async function run() {
 
       if (errs.length > 0) fail('Sales page zero uncaught JS errors', errs.join(' | '));
       else ok('Sales page zero uncaught JS errors');
+      await ctx.close();
+    }
+
+    // 8. Admin Catalog UI (mocked API — no credentials/2FA required)
+    console.log('\n[8] Admin Catalog UI (column names, short names & image upload)');
+    {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      const page = await ctx.newPage();
+      const errs = collectErrors(page);
+
+      const mockPack = {
+        id: 101,
+        slug: 'ci-smoke-pack',
+        name: 'CI Smoke Pack',
+        description: 'Smoke test catalog pack',
+        accessTier: 'draft',
+        isPublished: false,
+        uniqueUserCount: 0,
+        libraryCount: 0,
+        defaultColumns: {
+          labels: ['B', 'I', 'N', 'G', 'O'],
+          fullNames: ['Blue', 'Indigo', 'Neon', 'Green', 'Orange'],
+          colors: ['#2563eb', '#7c3aed', '#db2777', '#ea580c', '#059669'],
+        },
+        defaultCallReveal: {
+          showColumn: true,
+          waitToShowColumn: false,
+          showLabel: true,
+          waitToShowLabel: false,
+          showNumber: false,
+        },
+        items: [
+          { number: 1, label: 'Sample Item', column: 1, imageRef: '' },
+        ],
+      };
+
+      let savedPayload = null;
+      const uploadedImageRef = 'assets/curated/ci-smoke-pack/test-upload.png';
+
+      await page.route('**/api/v1/**', async (route) => {
+        const req = route.request();
+        const url = new URL(req.url());
+        const path = url.pathname.replace(/^.*\/api\/v1/, '');
+
+        const respond = (status, body) =>
+          route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+
+        if (path === '/branding') {
+          return respond(200, { ok: true, siteName: 'Ultimate Bingo Party', colors: {} });
+        }
+        if (path === '/auth/me') {
+          return respond(200, {
+            ok: true,
+            authenticated: true,
+            authMode: 'session',
+            csrfToken: 'ci-csrf-token',
+            user: {
+              id: 1,
+              email: 'admin@example.com',
+              username: 'admin',
+              role: 'owner',
+              isAdmin: true,
+              totpEnabled: true,
+              requires2faSetup: false,
+              status: 'active',
+            },
+          });
+        }
+        if (path === '/admin/overview' || path === '/admin/users' || path === '/admin/audit-logs') {
+          return respond(200, { ok: true, users: [], logs: [], stats: {} });
+        }
+        if (path === '/admin/settings') {
+          return respond(200, { ok: true, settings: {} });
+        }
+        if (path === '/catalog' || path === '/admin/catalogs') {
+          return respond(200, { ok: true, packs: [mockPack] });
+        }
+        if (path === `/catalog/${mockPack.id}` || path === `/admin/catalogs/${mockPack.id}`) {
+          return respond(200, { ok: true, pack: mockPack });
+        }
+        if (path === '/catalog/save') {
+          savedPayload = req.postDataJSON();
+          Object.assign(mockPack, {
+            name: savedPayload.name,
+            description: savedPayload.description,
+            defaultColumns: savedPayload.defaultColumns,
+          });
+          return respond(200, { ok: true, pack: mockPack });
+        }
+        if (path === '/curated/upload') {
+          return respond(201, {
+            ok: true,
+            uploaded: [
+              {
+                filename: 'test-upload.png',
+                originalName: 'test-upload.png',
+                imageRef: uploadedImageRef,
+                size: 67,
+              },
+            ],
+          });
+        }
+        return respond(200, { ok: true });
+      });
+
+      await page.goto(`${BASE_URL}/admin/`, { waitUntil: 'networkidle' });
+      await page.click('.tab[data-tab="catalogs"]');
+      await page.waitForSelector('.cat-pack-row, #catPackList tr, #catPackList .pack-row, #catColumnsGrid .cat-col-lbl', { timeout: 5000 }).catch(() => {});
+
+      // Click the mock pack row if the editor isn't already showing it
+      const lblCountBefore = await page.locator('#catColumnsGrid .cat-col-lbl').count();
+      if (lblCountBefore === 0) {
+        await page.locator('text=CI Smoke Pack').first().click();
+        await page.waitForSelector('#catColumnsGrid .cat-col-lbl', { timeout: 5000 });
+      }
+
+      const shortCount = await page.locator('#catColumnsGrid .cat-col-lbl').count();
+      const fullCount = await page.locator('#catColumnsGrid .cat-col-fullname').count();
+      if (shortCount === 5 && fullCount === 5) {
+        ok('Catalog editor renders 5 short-name and 5 full-name inputs');
+      } else {
+        fail('Catalog editor column inputs', `expected 5 short & 5 full, got short=${shortCount}, full=${fullCount}`);
+      }
+
+      const firstShort = await page.locator('#catColumnsGrid .cat-col-lbl').nth(0).inputValue();
+      const firstFull = await page.locator('#catColumnsGrid .cat-col-fullname').nth(0).inputValue();
+      if (firstShort === 'B' && firstFull === 'Blue') {
+        ok('Catalog editor populates initial short and full column names');
+      } else {
+        fail('Catalog editor initial column values', `got short="${firstShort}", full="${firstFull}"`);
+      }
+
+      // Edit column 1 short + full names and save
+      await page.locator('#catColumnsGrid .cat-col-lbl').nth(0).fill('S');
+      await page.locator('#catColumnsGrid .cat-col-fullname').nth(0).fill('Sapphire');
+      await page.click('#btnCatSavePack');
+      await page.waitForTimeout(400);
+
+      if (
+        savedPayload &&
+        savedPayload.defaultColumns &&
+        savedPayload.defaultColumns.labels &&
+        savedPayload.defaultColumns.labels[0] === 'S' &&
+        savedPayload.defaultColumns.fullNames &&
+        savedPayload.defaultColumns.fullNames[0] === 'Sapphire'
+      ) {
+        ok('Catalog Save Pack sends updated labels & fullNames');
+      } else {
+        fail('Catalog Save Pack payload', JSON.stringify(savedPayload));
+      }
+
+      // Upload image via file input and verify backend imageRef is populated
+      const tinyPng = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64'
+      );
+      await page.setInputFiles('#catAddImgFile', {
+        name: 'test-upload.png',
+        mimeType: 'image/png',
+        buffer: tinyPng,
+      });
+      await page.waitForTimeout(400);
+
+      const imgInputVal = await page.locator('#catItemImg').inputValue();
+      if (imgInputVal === uploadedImageRef) {
+        ok('Catalog image upload populates imageRef into item input');
+      } else {
+        fail('Catalog image upload', `expected "${uploadedImageRef}", got "${imgInputVal}"`);
+      }
+
+      if (errs.length > 0) fail('Admin Catalog UI zero uncaught JS errors', errs.join(' | '));
+      else ok('Admin Catalog UI zero uncaught JS errors');
       await ctx.close();
     }
   } finally {

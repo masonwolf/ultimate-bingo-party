@@ -30,4 +30,7 @@ return [
 
     // Optional Google Cast Custom Web Receiver Application ID (from cast.google.com/publish)
     'cast_app_id' => '',
+
+    // Optional Google OAuth 2.0 Web Client ID (for "Continue with Google" sign-in across Web, Android, and sales site)
+    'google_client_id' => '',
 ];

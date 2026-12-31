@@ -858,9 +858,13 @@ body.is-resizing {
   background: rgba(3, 6, 16, 0.84);
   backdrop-filter: blur(8px);
   display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: center;
-  padding: 28px;
+  gap: 12px;
+  padding: 18px 24px;
+  overflow-y: auto;
   text-align: center;
 }
 
@@ -873,33 +877,37 @@ body.is-resizing {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 20px;
+  gap: 8px;
+  flex: 0 0 auto;
+  min-width: 0;
   max-width: 92vw;
 }
 
 .result-overlay-player {
-  font-size: 7vw;
-  font-size: clamp(42px, 7vw, 116px);
+  font-size: clamp(24px, 3.2vw, 48px);
   font-weight: 900;
   line-height: 1.02;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: #ffffff;
   text-shadow: 0 6px 32px rgba(0, 0, 0, 0.9);
-  word-break: break-word;
+  white-space: nowrap;
 }
 
 .result-overlay-title {
-  font-size: 14vw;
-  font-size: clamp(72px, 14vw, 210px);
+  white-space: nowrap;
+  font-size: clamp(44px, 7.5vw, 108px);
   font-weight: 900;
-  line-height: 0.96;
+  line-height: 1;
   letter-spacing: 0.05em;
   color: var(--overlay-color, #fbbf24);
   text-shadow:
     0 0 36px var(--overlay-color, #fbbf24),
     0 8px 34px rgba(0, 0, 0, 0.9);
-  word-break: break-word;
+}
+
+.result-overlay.no-flash .result-overlay-title {
+  animation: none !important;
 }
 
 .result-overlay.is-verifying .result-overlay-player {

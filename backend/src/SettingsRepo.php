@@ -147,6 +147,7 @@ final class SettingsRepo
             'requireEmailConfirmation' => false,
             'maxLibrariesPerUser' => 10,
             'maxItemsPerLibrary' => 100,
+            'maxPlayersPerGame' => 100,
             'googlePlayUrl' => '',
             'appleAppStoreUrl' => '',
             'androidPackageName' => 'party.ultimatebingo.caller',
@@ -281,6 +282,7 @@ final class SettingsRepo
             'requireEmailConfirmation' => $bool('requireEmailConfirmation', $d['requireEmailConfirmation']),
             'maxLibrariesPerUser' => max(1, $int('maxLibrariesPerUser', $d['maxLibrariesPerUser'])),
             'maxItemsPerLibrary' => max(1, $int('maxItemsPerLibrary', $d['maxItemsPerLibrary'])),
+            'maxPlayersPerGame' => max(1, $int('maxPlayersPerGame', $d['maxPlayersPerGame'])),
             'googlePlayUrl' => $str('googlePlayUrl', $d['googlePlayUrl']),
             'appleAppStoreUrl' => $str('appleAppStoreUrl', $d['appleAppStoreUrl']),
             'androidPackageName' => $str('androidPackageName', $d['androidPackageName']),
@@ -289,9 +291,9 @@ final class SettingsRepo
     }
 
     /**
-     * Returns base (tier-agnostic) library and item limits configured by Admin.
+     * Returns base (tier-agnostic) library, item, and player limits configured by Admin.
      *
-     * @return array{maxLibrariesPerUser: int, maxItemsPerLibrary: int}
+     * @return array{maxLibrariesPerUser: int, maxItemsPerLibrary: int, maxPlayersPerGame: int}
      */
     public static function getBaseLimits(PDO $pdo): array
     {
@@ -301,11 +303,13 @@ final class SettingsRepo
             return [
                 'maxLibrariesPerUser' => max(1, (int)($h['maxLibrariesPerUser'] ?? 10)),
                 'maxItemsPerLibrary' => max(1, (int)($h['maxItemsPerLibrary'] ?? 100)),
+                'maxPlayersPerGame' => max(1, (int)($h['maxPlayersPerGame'] ?? 100)),
             ];
         } catch (\Throwable $e) {
             return [
                 'maxLibrariesPerUser' => 10,
                 'maxItemsPerLibrary' => 100,
+                'maxPlayersPerGame' => 100,
             ];
         }
     }
@@ -327,6 +331,26 @@ final class SettingsRepo
     }
 
     /**
+     * Returns the effective Google OAuth 2.0 Web Client ID:
+     * site_settings.google_client_id if non-blank, otherwise config google_client_id.
+     */
+    public static function getEffectiveGoogleClientId(PDO $pdo): string
+    {
+        try {
+            $stmt = $pdo->prepare('SELECT setting_value FROM site_settings WHERE setting_key = :k LIMIT 1');
+            $stmt->execute([':k' => 'google_client_id']);
+            $row = $stmt->fetch();
+            $val = ($row !== false && $row['setting_value'] !== null) ? trim((string)$row['setting_value']) : '';
+            if ($val !== '') {
+                return $val;
+            }
+        } catch (\Throwable $e) {
+            // Fall through to config file
+        }
+        return trim((string)Config::get('google_client_id', ''));
+    }
+
+    /**
      * Public endpoint payload — NO secrets.
      *
      * @return array<string, mixed>
@@ -345,6 +369,7 @@ final class SettingsRepo
             'googlePlayUrl' => $h['googlePlayUrl'],
             'appleAppStoreUrl' => $h['appleAppStoreUrl'],
             'androidPackageName' => $h['androidPackageName'],
+            'googleClientId' => self::getEffectiveGoogleClientId($pdo),
             'allowPublicSignups' => $h['allowPublicSignups'],
             'requireEmailConfirmation' => $h['requireEmailConfirmation'],
             'defaultMaxCards' => Constants::DEFAULT_MAX_CARDS_PER_PLAYER,
@@ -693,6 +718,10 @@ final class SettingsRepo
             if (array_key_exists('maxItemsPerLibrary', $body)) {
                 $mi = max(1, min(500, (int)$body['maxItemsPerLibrary']));
                 self::upsert($pdo, 'maxItemsPerLibrary', (string)$mi, false);
+            }
+            if (array_key_exists('maxPlayersPerGame', $body)) {
+                $mp = max(1, min(10000, (int)$body['maxPlayersPerGame']));
+                self::upsert($pdo, 'maxPlayersPerGame', (string)$mp, false);
             }
             if (array_key_exists('googlePlayUrl', $body)) {
                 self::upsert($pdo, 'googlePlayUrl', self::sanitizeUrl($body['googlePlayUrl']), false);

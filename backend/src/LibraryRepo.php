@@ -46,11 +46,14 @@ final class LibraryRepo
 
         $seedsByLib = [];
         $seedMetaByLib = [];
-        foreach ($pdo->query("SELECT library_id, seed, has_free_space FROM library_paper_seeds WHERE library_id IN ($inClause) AND expired_at IS NULL ORDER BY library_id ASC, id ASC")->fetchAll() as $row) {
+        foreach ($pdo->query("SELECT library_id, seed, batch_label, has_free_space FROM library_paper_seeds WHERE library_id IN ($inClause) AND expired_at IS NULL ORDER BY library_id ASC, id ASC")->fetchAll() as $row) {
             $lid = (int)$row['library_id'];
             $seedInt = (int)$row['seed'];
             $seedsByLib[$lid][] = $seedInt;
-            $seedMetaByLib[$lid][(string)$seedInt] = ['hasFreeSpace' => !isset($row['has_free_space']) || !empty($row['has_free_space'])];
+            $seedMetaByLib[$lid][(string)$seedInt] = [
+                'hasFreeSpace' => !isset($row['has_free_space']) || !empty($row['has_free_space']),
+                'batchLabel' => trim((string)($row['batch_label'] ?? '')),
+            ];
         }
 
         $out = [];
@@ -92,14 +95,17 @@ final class LibraryRepo
             ];
         }
 
-        $seedStmt = $pdo->prepare('SELECT seed, has_free_space FROM library_paper_seeds WHERE library_id = :lid AND expired_at IS NULL ORDER BY id ASC');
+        $seedStmt = $pdo->prepare('SELECT seed, batch_label, has_free_space FROM library_paper_seeds WHERE library_id = :lid AND expired_at IS NULL ORDER BY id ASC');
         $seedStmt->execute([':lid' => $libraryId]);
         $seeds = [];
         $seedMeta = [];
         foreach ($seedStmt->fetchAll() as $sr) {
             $seedInt = (int)$sr['seed'];
             $seeds[] = $seedInt;
-            $seedMeta[(string)$seedInt] = ['hasFreeSpace' => !isset($sr['has_free_space']) || !empty($sr['has_free_space'])];
+            $seedMeta[(string)$seedInt] = [
+                'hasFreeSpace' => !isset($sr['has_free_space']) || !empty($sr['has_free_space']),
+                'batchLabel' => trim((string)($sr['batch_label'] ?? '')),
+            ];
         }
 
         return self::formatLibraryRow($row, $items, $seeds, $seedMeta);
@@ -138,6 +144,24 @@ final class LibraryRepo
             $fallbackReveal
         );
 
+        $bundleMap = [];
+        foreach ($paperSeedMeta as $meta) {
+            $rawLbl = trim((string)($meta['batchLabel'] ?? ''));
+            if (!isset($bundleMap[$rawLbl])) {
+                $bundleMap[$rawLbl] = [
+                    'batchLabel' => $rawLbl,
+                    'displayLabel' => $rawLbl !== '' ? $rawLbl : '(Unlabeled Batch)',
+                    'seedCount' => 0,
+                    'hasFreeSpace' => true,
+                ];
+            }
+            $bundleMap[$rawLbl]['seedCount']++;
+            if (empty($meta['hasFreeSpace'])) {
+                $bundleMap[$rawLbl]['hasFreeSpace'] = false;
+            }
+        }
+        $paperBundles = array_values($bundleMap);
+
         return [
             'id' => (int)$row['id'],
             'ownerUserId' => (int)$row['owner_user_id'],
@@ -156,6 +180,7 @@ final class LibraryRepo
             'items' => $items,
             'paperSeeds' => $paperSeeds,
             'paperSeedMeta' => (object)$paperSeedMeta,
+            'paperBundles' => $paperBundles,
             'createdAt' => $row['created_at'],
             'updatedAt' => $row['updated_at'],
         ];
@@ -445,6 +470,22 @@ final class LibraryRepo
         if ($saved === null) {
             throw new \RuntimeException('Failed to reload saved library.');
         }
+
+        // Refresh live display snapshots for any active sessions using this library
+        // so updated columns, labels, or title propagate immediately to Audience Display / Cast.
+        try {
+            $sessStmt = $pdo->prepare(
+                "SELECT id FROM game_sessions
+                 WHERE library_id = :lid AND status = 'active' AND expires_at > UTC_TIMESTAMP()"
+            );
+            $sessStmt->execute([':lid' => $libraryId]);
+            foreach ($sessStmt->fetchAll(\PDO::FETCH_COLUMN) as $sid) {
+                SessionRepo::writeDisplaySnapshot($pdo, (int)$sid, 'STATE_SYNC');
+            }
+        } catch (\Throwable $e) {
+            // Non-fatal: library save already committed
+        }
+
         return $saved;
     }
 

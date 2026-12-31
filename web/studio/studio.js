@@ -90,6 +90,8 @@
       showNumberOnOverlay: false,
       includeCurrentInHistory: true,
       enableBingoFlash: true,
+      showVerifiedCardOnDisplay: false,
+      disqualifyOnFalseBingo: false,
       bingoMessage: 'BINGO',
       bingoColor: '#fbbf24',
       bingoFlashSpeed: 0.65,
@@ -237,8 +239,8 @@
 
   function effectiveShowQrLobby() {
     if (!isProUser()) return true;
-    const chk = $('chkCallerShowQr');
-    return chk ? Boolean(chk.checked) : Boolean(state.showQrLobby !== false);
+    const chk = $('chkDisableElectronic');
+    return chk ? !chk.checked : Boolean(state.showQrLobby !== false);
   }
 
   let proPluginLoaded = false;
@@ -282,14 +284,14 @@
     const pro = isProUser();
     const owner = isOwnerUser();
 
-    // Pro-only "Show QR code" checkbox next to Cast to TV
-    const qrWrap = $('callerShowQrWrap');
-    const qrChk = $('chkCallerShowQr');
+    const disWrap = $('callerDisableElectronicWrap');
+    const disChk = $('chkDisableElectronic');
     if (pro) {
-      if (qrWrap) qrWrap.style.display = 'inline-flex';
+      if (disWrap) disWrap.style.display = 'inline-flex';
+      if (disChk) disChk.checked = state.showQrLobby === false;
     } else {
-      if (qrWrap) qrWrap.style.display = 'none';
-      if (qrChk) qrChk.checked = true;
+      if (disWrap) disWrap.style.display = 'none';
+      if (disChk) disChk.checked = false;
       state.showQrLobby = true;
     }
 
@@ -596,8 +598,8 @@
     if (msg.type === 'REQUEST_STATE') {
       broadcastDisplayState();
     } else if (msg.type === 'CMD_DRAW_NEXT') {
-      if (isAttachedToActiveLibrary() && !state.isPaused) {
-        handleDrawNext();
+      if (isAttachedToActiveLibrary()) {
+        handleContinueFromDisplay();
       }
     } else if (msg.type === 'CMD_RESET_GAME') {
       if (isAttachedToActiveLibrary() && !state.isPaused) {
@@ -605,6 +607,11 @@
       }
     } else if (msg.type === 'CMD_DISMISS_OVERLAY') {
       dismissOverlayAndResumeTimer();
+    } else if (msg.type === 'CMD_END_ROUND') {
+      if (isAttachedToActiveLibrary()) {
+        dismissOverlayAndResumeTimer();
+        triggerEndRoundSummary();
+      }
     } else if ((msg.type === 'CMD_VERIFY_CARD' || msg.type === 'CMD_VERIFY_SEED') && msg.payload) {
       const res = runCardVerification(msg.payload.seed, true, { triggerOverlay: true });
       sync.send('VERIFY_RESULT', res);
@@ -674,6 +681,7 @@
       autoDrawTimer: buildAutoDrawTimerPayload(),
       finalDrawCompleted: Boolean(state.callerState && state.callerState.finalDrawCompleted),
       finalDrawCompletedAtMs: (state.callerState && state.callerState.finalDrawCompletedAtMs) || null,
+      roundSummary: state.roundSummary || null,
       pauseState: buildPauseStatePayload(),
       players: Array.isArray(state.lobbyPlayers) ? state.lobbyPlayers : [],
       freeSpace: getEffectiveSessionFreeSpace(lib),
@@ -764,6 +772,7 @@
       autoDrawTimer: buildAutoDrawTimerPayload(),
       finalDrawCompleted: Boolean(state.callerState && state.callerState.finalDrawCompleted),
       finalDrawCompletedAtMs: (state.callerState && state.callerState.finalDrawCompletedAtMs) || null,
+      roundSummary: state.roundSummary || null,
       pauseState: buildPauseStatePayload(),
       players: Array.isArray(state.lobbyPlayers) ? state.lobbyPlayers : [],
       displaySettings: Object.assign({}, state.displayConfig, {
@@ -1070,6 +1079,7 @@
     const cs = ss.callerState;
     if (cs && typeof cs === 'object') {
       state.callerState = cs;
+      renderVerifyBundlePicker(getActiveLib());
       const revealPatch = {};
       if (typeof cs.showColumn === 'boolean') {
         state.showColumn = cs.showColumn;
@@ -1105,8 +1115,8 @@
       }
       if (typeof cs.showQrLobby === 'boolean') {
         state.showQrLobby = cs.showQrLobby;
-        const qrChk = $('chkCallerShowQr');
-        if (qrChk) qrChk.checked = cs.showQrLobby;
+        const disChk = $('chkDisableElectronic');
+        if (disChk) disChk.checked = !cs.showQrLobby;
       }
       if (typeof cs.timedDrawsEnabled === 'boolean') {
         state.timedDrawsEnabled = cs.timedDrawsEnabled;
@@ -2546,6 +2556,8 @@
     if (roundChip) roundChip.textContent = 'Round ' + roundNum;
     if (cardsChip) cardsChip.textContent = maxCards + ' card' + (maxCards === 1 ? '' : 's') + ' / phone';
     if (freeChip) freeChip.textContent = 'FREE: ' + (effectiveFree ? 'On' : 'Off');
+    const stripQrBtn = $('btnStripShowQr');
+    if (stripQrBtn) stripQrBtn.style.display = (state.showQrLobby === false) ? 'none' : '';
 
     const phaseKey = getCurrentRoomPhaseKey();
     if (state.roomSetupOverridePhase !== phaseKey) {
@@ -2579,6 +2591,86 @@
     if (body) body.classList.toggle('is-collapsed', !isExpanded);
     if (toggle) toggle.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
     if (caret) caret.textContent = isExpanded ? '▾' : '▸';
+    renderVerifyBundlePicker(lib);
+  }
+
+  function getActivePaperBundleSelection(lib) {
+    const bundles = (lib && Array.isArray(lib.paperBundles)) ? lib.paperBundles : [];
+    const validLabels = new Set(bundles.map((b) => String(b.batchLabel || '')));
+    if (bundles.length === 0) {
+      return { bundles, selectedSet: new Set(), needsSelection: false, autoSelected: false };
+    }
+    const raw = (state.callerState && Array.isArray(state.callerState.activePaperBatches))
+      ? state.callerState.activePaperBatches
+      : null;
+    if (raw !== null) {
+      const selected = new Set(raw.map((s) => String(s || '')).filter((s) => validLabels.has(s)));
+      return {
+        bundles,
+        selectedSet: selected,
+        needsSelection: selected.size === 0 && bundles.length > 1,
+        autoSelected: false
+      };
+    }
+    if (bundles.length === 1) {
+      return {
+        bundles,
+        selectedSet: new Set([String(bundles[0].batchLabel || '')]),
+        needsSelection: false,
+        autoSelected: true
+      };
+    }
+    return { bundles, selectedSet: new Set(), needsSelection: true, autoSelected: false };
+  }
+
+  function renderVerifyBundlePicker(lib) {
+    const wrap = $('verifyBundlePicker');
+    const list = $('verifyBundleList');
+    const hint = $('verifyBundleHint');
+    if (!wrap || !list || !hint) return;
+    const sel = getActivePaperBundleSelection(lib);
+    if (sel.bundles.length === 0) {
+      wrap.style.display = 'none';
+      list.innerHTML = '';
+      return;
+    }
+    wrap.style.display = 'block';
+    if (sel.needsSelection) {
+      hint.textContent = 'Select paper bundle(s) in play before verifying paper cards:';
+      hint.style.color = '#fbbf24';
+    } else if (sel.autoSelected) {
+      hint.textContent = 'Paper bundle in play (auto-selected):';
+      hint.style.color = '';
+    } else {
+      hint.textContent = 'Paper bundle(s) in play (' + sel.selectedSet.size + ' of ' + sel.bundles.length + ' selected):';
+      hint.style.color = '';
+    }
+    list.innerHTML = '';
+    sel.bundles.forEach((b) => {
+      const rawLabel = String(b.batchLabel || '');
+      const lbl = document.createElement('label');
+      lbl.style.cssText = 'display:inline-flex; align-items:center; gap:6px; font-size:12.5px; cursor:pointer; user-select:none;';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = sel.selectedSet.has(rawLabel);
+      cb.addEventListener('change', async () => {
+        const cur = getActivePaperBundleSelection(getActiveLib()).selectedSet;
+        if (cb.checked) cur.add(rawLabel);
+        else cur.delete(rawLabel);
+        const nextBatches = Array.from(cur);
+        if (!state.callerState) state.callerState = {};
+        state.callerState.activePaperBatches = nextBatches;
+        renderVerifyBundlePicker(getActiveLib());
+        if (state.gameCode) {
+          await postCallerState({ action: 'set_active_paper_batches', batches: nextBatches });
+        }
+      });
+      const txt = document.createElement('span');
+      txt.textContent = (b.displayLabel || '(Unlabeled Batch)') + ' (' + Number(b.seedCount || 0) + ')';
+      lbl.appendChild(cb);
+      lbl.appendChild(txt);
+      list.appendChild(lbl);
+    });
   }
 
   function renderCallerControlCollapseStates() {
@@ -2904,12 +2996,15 @@
     const activeBox = $('gameCodeActiveBox');
     const btnPub = $('btnPublishGameCode');
     const btnEnd = $('btnEndGameCode');
+    const electronicDisabled = isProUser() && state.showQrLobby === false;
+    const disChk = $('chkDisableElectronic');
+    if (disChk) disChk.checked = electronicDisabled;
 
     if (!s) {
       lockBadge.style.display = 'none';
       activeBox.style.display = 'none';
       btnPub.style.display = 'inline-flex';
-      btnPub.textContent = 'Start Session & Show QR';
+      btnPub.textContent = electronicDisabled ? 'Start Session' : 'Start Session & Show QR';
       btnEnd.style.display = 'none';
       return;
     }
@@ -2927,18 +3022,29 @@
 
     const joinUrl = buildJoinUrlFull(s.code);
     $('activeGameCodeText').textContent = s.code;
-    $('activeGameCodeUrl').textContent = joinUrl;
-    $('linkOpenPlayerPreview').href = joinUrl;
+    const urlEl = $('activeGameCodeUrl');
+    urlEl.textContent = joinUrl;
+    urlEl.style.display = electronicDisabled ? 'none' : '';
+    const linkPreview = $('linkOpenPlayerPreview');
+    linkPreview.href = joinUrl;
+    linkPreview.style.display = electronicDisabled ? 'none' : '';
+    const btnShowQr = $('btnShowQrPopup');
+    if (btnShowQr) btnShowQr.style.display = electronicDisabled ? 'none' : '';
+    const btnCopyJoin = $('btnCopyJoinLink');
+    if (btnCopyJoin) btnCopyJoin.style.display = electronicDisabled ? 'none' : '';
 
     const mobileCnt = state.sessionSeedCounts ? state.sessionSeedCounts.mobile : (s.seedCounts ? s.seedCounts.mobile : 0);
     const paperCnt = Math.max(
       state.sessionSeedCounts ? state.sessionSeedCounts.paper : 0,
       (lib && lib.paperSeeds) ? lib.paperSeeds.length : 0
     );
+    const joinStatusText = electronicDisabled
+      ? 'Electronic participation disabled (paper cards only)'
+      : (isStarted ? 'New joins locked until next round' : 'Accepting new phone players');
     $('gameCodeLedgerInfo').textContent =
       mobileCnt + ' phone card' + (mobileCnt === 1 ? '' : 's') +
       ' · ' + paperCnt + ' paper card' + (paperCnt === 1 ? '' : 's') +
-      ' · ' + (isStarted ? 'New joins locked until next round' : 'Accepting new phone players');
+      ' · ' + joinStatusText;
   }
 
   function renderSessionBanners() {
@@ -3138,6 +3244,30 @@
     broadcastDisplayState();
   }
 
+  async function handleContinueFromDisplay() {
+    if (!isAttachedToActiveLibrary()) return;
+    const code = state.activeSession.code;
+    const hadOverlay = Boolean(state.overlayState);
+    if (hadOverlay) {
+      await dismissOverlayAndResumeTimer();
+      try {
+        const res = await Api.request('/sessions/' + encodeURIComponent(code) + '/poll');
+        if (!state.activeSession || state.activeSession.code !== code) return;
+        const pending = Array.isArray(res && res.pendingClaims) ? res.pendingClaims : [];
+        const nextClaim = pending.find((c) => c && c.id && c.status === 'pending' && !resolvingClaimIds.has(Number(c.id)));
+        if (nextClaim) {
+          await handleIncomingBingoClaim(code, nextClaim);
+          return;
+        }
+      } catch (e) {
+        // Fall through to normal draw if poll fails briefly
+      }
+    }
+    if (!state.isPaused) {
+      await handleDrawNext();
+    }
+  }
+
   async function handleIncomingBingoClaim(code, claim) {
     if (!claim || !claim.id) return;
     const claimId = Number(claim.id);
@@ -3156,6 +3286,7 @@
         body: { claimId: claimId, result: 'verifying' }
       });
       if (leaseRes && leaseRes.alreadyClaimed) {
+        resolvingClaimIds.delete(claimId);
         if (leaseRes.sessionState) {
           await applyAuthoritativeSessionState(leaseRes.sessionState);
         }
@@ -3732,20 +3863,41 @@
     }
     state.activeVerifiedSeed = seed;
 
-    const paperSet = new Set((lib && lib.paperSeeds) || []);
+    const paperSetAll = new Set((lib && lib.paperSeeds) || []);
+    const paperMeta = (lib && lib.paperSeedMeta) || {};
+    const bundleSel = getActivePaperBundleSelection(lib);
+    const paperSet = new Set();
+    paperSetAll.forEach((s) => {
+      const meta = paperMeta[String(s)];
+      const bLbl = meta && typeof meta.batchLabel === 'string' ? meta.batchLabel : '';
+      if (bundleSel.bundles.length === 0 || bundleSel.selectedSet.has(bLbl)) {
+        paperSet.add(s);
+      }
+    });
     const sessionSeedsMap = state.sessionIssuedSeeds || {};
     const regSeeds = new Set(paperSet);
     Object.keys(sessionSeedsMap).forEach((k) => {
       const n = parseInt(k, 10);
       if (n > 0) regSeeds.add(n);
     });
-    const hasLedger = regSeeds.size > 0;
-    const isRegistered = !hasLedger || regSeeds.has(seed);
+    const isPhoneSeed = Boolean(sessionSeedsMap[String(seed)] && sessionSeedsMap[String(seed)].source === 'mobile');
+    if (!isPhoneSeed && bundleSel.needsSelection && paperSetAll.has(seed)) {
+      const verdictEl = $('verifyVerdict');
+      verdictEl.style.display = 'block';
+      verdictEl.className = 'verify-verdict nobingo';
+      $('verdictTitle').textContent = '⚠️ Select Paper Bundle(s) First';
+      $('verdictDetail').textContent = 'This library has multiple paper bundles. Check which bundle(s) are in play before verifying paper Card #' + seed + '.';
+      renderVerifyBundlePicker(lib);
+      if (!silent) toast('Select the paper bundle(s) in play before verifying.', 'warn');
+      return { ok: false, error: 'Paper bundle selection required.' };
+    }
+    const isWrongBundle = !isPhoneSeed && bundleSel.bundles.length > 0 && paperSetAll.has(seed) && !paperSet.has(seed);
+    const hasLedger = regSeeds.size > 0 || paperSetAll.size > 0;
+    const isRegistered = !isWrongBundle && (!hasLedger || regSeeds.has(seed));
     const seedSource = sessionSeedsMap[String(seed)]
       ? (sessionSeedsMap[String(seed)].source === 'mobile' ? 'Phone Card' : 'Paper Card')
       : (paperSet.has(seed) ? 'Paper Card' : null);
 
-    const paperMeta = (lib && lib.paperSeedMeta) || {};
     const seedMetaEntry = paperMeta[String(seed)];
     const verifyFreeSpace = (seedSource === 'Paper Card' && seedMetaEntry && typeof seedMetaEntry.hasFreeSpace === 'boolean')
       ? seedMetaEntry.hasFreeSpace
@@ -3762,8 +3914,14 @@
     verdict.className = 'verify-verdict ' + (validWin ? 'bingo' : 'nobingo');
     const srcTag = seedSource ? (' (' + seedSource + ')') : '';
     if (!isRegistered) {
-      $('verdictTitle').textContent = '⚠️ Unregistered Card #' + seed;
-      $('verdictDetail').textContent = 'Card #' + seed + " wasn't found in this game's printed or phone cards.";
+      if (isWrongBundle) {
+        const bLbl = (seedMetaEntry && seedMetaEntry.batchLabel) ? seedMetaEntry.batchLabel : '(Unlabeled Batch)';
+        $('verdictTitle').textContent = '⚠️ Wrong Bundle — Card #' + seed;
+        $('verdictDetail').textContent = 'Card #' + seed + ' belongs to bundle "' + bLbl + '", which is not selected for this game.';
+      } else {
+        $('verdictTitle').textContent = '⚠️ Unregistered Card #' + seed;
+        $('verdictDetail').textContent = 'Card #' + seed + " wasn't found in this game's printed or phone cards.";
+      }
     } else if (check.hasBingo) {
       $('verdictTitle').textContent = '🎉 BINGO! Card #' + seed + srcTag;
       $('verdictDetail').textContent = 'Winning line(s): ' + (check.winningLines.length > 1 ? 'Multiple' : check.winningLines.map((l) => l.name).join(', '));
@@ -3805,6 +3963,7 @@
         type: validWin ? 'bingo' : 'no-bingo',
         status: validWin ? 'bingo' : 'no-bingo',
         seed: seed,
+        hasFreeSpace: verifyFreeSpace,
         linesText: validWin ? (check.winningLines.length > 1 ? 'Multiple' : check.winningLines.map((l) => l.name).join(', ')) : '',
         detailText: !isRegistered ? ('Card #' + seed + ' is not registered') : ('Card #' + seed),
         ts: Date.now()
@@ -4318,6 +4477,8 @@
     $('dispIncludeCurrent').checked = state.includeCurrentInHistory !== false;
     syncLabelRevealControls();
     $('dispEnableBingoFlash').checked = d.enableBingoFlash !== false;
+    if ($('dispShowVerifiedCard')) $('dispShowVerifiedCard').checked = Boolean(d.showVerifiedCardOnDisplay);
+    if ($('dispDisqualifyOnFalseBingo')) $('dispDisqualifyOnFalseBingo').checked = Boolean(d.disqualifyOnFalseBingo);
     $('dispBingoMsg').value = d.bingoMessage || 'BINGO';
     $('dispFlashSpeed').value = String(d.bingoFlashSpeed || 0.65);
     $('dispBingoColor').value = d.bingoColor || '#fbbf24';
@@ -4505,6 +4666,7 @@
       const me = await Api.request('/auth/me');
       Api.setCsrfToken(me.csrfToken || null);
       state.defaultCastAppId = me.defaultCastAppId || '';
+      state.googleClientId = me.googleClientId || '';
       state.studioAdConfig = me.studioAdConfig || { adsenseClient: '', adsenseSlot: '' };
       if (me.authenticated && me.user) {
         state.user = me.user;
@@ -4514,6 +4676,9 @@
         document.body.classList.add('auth-locked');
         $('studioShell').style.display = 'none';
         $('authGate').style.display = 'flex';
+        if (state.googleClientId) {
+          initStudioGoogleSignIn(state.googleClientId);
+        }
       }
     } catch (err) {
       $('authError').style.display = 'block';
@@ -4532,6 +4697,83 @@
     $('authSuccess').style.display = msg ? 'block' : 'none';
     $('authSuccess').textContent = msg || '';
     if (msg) $('authError').style.display = 'none';
+  }
+
+  let studioGsiInitialized = false;
+  function initStudioGoogleSignIn(clientId) {
+    const wrap = $('googleSignInWrap');
+    const btn = $('googleSignInBtn');
+    if (!wrap || !btn || !clientId) return;
+    if (resetTokenParam) {
+      wrap.style.display = 'none';
+      return;
+    }
+    wrap.style.display = 'block';
+
+    const renderBtn = () => {
+      if (!window.google || !window.google.accounts || !window.google.accounts.id || studioGsiInitialized) return;
+      studioGsiInitialized = true;
+      try {
+        window.google.accounts.id.initialize({
+          client_id: clientId,
+          callback: async (response) => {
+            if (!response || !response.credential) return;
+            showAuthErr('');
+            try {
+              const optIn = Boolean($('regMarketingOptIn') && $('regMarketingOptIn').checked);
+              const res = await Api.request('/auth/google', {
+                method: 'POST',
+                body: { idToken: response.credential, marketingOptIn: optIn }
+              });
+              if (res.csrfToken) Api.setCsrfToken(res.csrfToken);
+              if (res.requires2fa && res.challengeToken) {
+                state.pending2faChallengeToken = res.challengeToken;
+                $('authModeTabs').style.display = 'none';
+                $('loginForm').style.display = 'none';
+                $('registerForm').style.display = 'none';
+                if (wrap) wrap.style.display = 'none';
+                $('studio2faVerifyForm').style.display = 'flex';
+                $('studio2faCodeInput').value = '';
+                setTimeout(() => $('studio2faCodeInput').focus(), 50);
+                return;
+              }
+              state.user = res.user;
+              await enterStudio();
+            } catch (err) {
+              showAuthErr((err && err.message) || 'Google sign-in failed.');
+            }
+          },
+          auto_select: false
+        });
+        window.google.accounts.id.renderButton(btn, {
+          type: 'standard',
+          theme: 'filled_black',
+          size: 'large',
+          shape: 'rectangular',
+          text: 'continue_with',
+          width: Math.min(340, Math.max(240, wrap.clientWidth || 320))
+        });
+      } catch (e) {
+        studioGsiInitialized = false;
+      }
+    };
+
+    if (window.google && window.google.accounts && window.google.accounts.id) {
+      renderBtn();
+      return;
+    }
+    const existingScript = document.querySelector('script[data-ubp-gsi="1"]');
+    if (existingScript) {
+      existingScript.addEventListener('load', renderBtn, { once: true });
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.setAttribute('data-ubp-gsi', '1');
+    script.addEventListener('load', renderBtn, { once: true });
+    document.head.appendChild(script);
   }
 
   // Handle ?resetToken=... and ?verifyEmailToken=... on boot
@@ -4647,6 +4889,7 @@
         $('authModeTabs').style.display = 'none';
         $('loginForm').style.display = 'none';
         $('registerForm').style.display = 'none';
+        if ($('googleSignInWrap')) $('googleSignInWrap').style.display = 'none';
         $('studio2faVerifyForm').style.display = 'flex';
         $('studio2faCodeInput').value = '';
         setTimeout(() => $('studio2faCodeInput').focus(), 50);
@@ -4698,6 +4941,7 @@
     $('studio2faVerifyForm').style.display = 'none';
     $('authModeTabs').style.display = 'flex';
     $('loginForm').style.display = 'flex';
+    if (state.googleClientId && $('googleSignInWrap')) $('googleSignInWrap').style.display = 'block';
     showAuthErr('');
   });
 
@@ -6086,10 +6330,12 @@
     }
     if (Cast) Cast.toggleCast();
   });
-  const chkShowQr = $('chkCallerShowQr');
-  if (chkShowQr) {
-    chkShowQr.addEventListener('change', () => {
+  const chkDisableElectronic = $('chkDisableElectronic');
+  if (chkDisableElectronic) {
+    chkDisableElectronic.addEventListener('change', () => {
       state.showQrLobby = effectiveShowQrLobby();
+      renderPhoneCardsPanel();
+      renderRoomStripAndCollapse(getActiveLib());
       if (isAttachedToActiveLibrary()) {
         postCallerState({ showQrLobby: state.showQrLobby });
       } else {
@@ -6703,7 +6949,7 @@
   $('gameMaxCardsPerPlayer').addEventListener('change', () => applyPricingSettingChange(false));
   $('gameMaxCardsPerPlayer').addEventListener('input', updatePricingSummaryHint);
 
-  $('btnPublishGameCode').addEventListener('click', () => publishGameCode({ forceNewCode: false, openQrPopup: true }));
+  $('btnPublishGameCode').addEventListener('click', () => publishGameCode({ forceNewCode: false, openQrPopup: effectiveShowQrLobby() }));
   $('btnEndGameCode').addEventListener('click', () => {
     if (state.activeSession) endSessionByCode(state.activeSession.code, false);
   });
@@ -6829,6 +7075,8 @@
     broadcastDisplayState();
   });
   bindDisplayCtrl('dispEnableBingoFlash', 'enableBingoFlash');
+  if ($('dispShowVerifiedCard')) bindDisplayCtrl('dispShowVerifiedCard', 'showVerifiedCardOnDisplay');
+  if ($('dispDisqualifyOnFalseBingo')) bindDisplayCtrl('dispDisqualifyOnFalseBingo', 'disqualifyOnFalseBingo');
   bindDisplayCtrl('dispBingoMsg', 'bingoMessage');
   bindDisplayCtrl('dispFlashSpeed', 'bingoFlashSpeed', (el) => parseFloat(el.value) || 0.65);
   bindDisplayCtrl('dispBingoColor', 'bingoColor');

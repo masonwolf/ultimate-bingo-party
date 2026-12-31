@@ -161,6 +161,76 @@ jobs:
           fi
           echo "Published ultimatebingoparty.zip to private repo ${TARGET_REPO} (${TAG})."
 
+  deploy-spotlight:
+    needs: smoke-test
+    if: github.ref_name == 'stage'
+    runs-on: ubuntu-latest
+    environment: stage
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Copy play.html to web root
+        run: cp ./web/play/play.html ./web/play.html
+
+      - name: Deploy backend src to spotlightbingo.com
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.OPEN_FTP_HOST }}
+          username: ${{ secrets.OPEN_FTP_USER }}
+          password: ${{ secrets.OPEN_FTP_PASSWORD }}
+          protocol: ftps
+          state-name: .ftp-deploy-open-src.json
+          local-dir: ./backend/src/
+          server-dir: ./src/
+          exclude: |
+            **/.git*
+
+      - name: Deploy backend public API to spotlightbingo.com
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.OPEN_FTP_HOST }}
+          username: ${{ secrets.OPEN_FTP_USER }}
+          password: ${{ secrets.OPEN_FTP_PASSWORD }}
+          protocol: ftps
+          state-name: .ftp-deploy-open-api.json
+          local-dir: ./backend/public/api/v1/
+          server-dir: ./api/v1/
+          exclude: |
+            **/.git*
+            **/config.php
+
+      - name: Deploy web frontend to spotlightbingo.com (preserving .htaccess BINGO_CONFIG_PATH)
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.OPEN_FTP_HOST }}
+          username: ${{ secrets.OPEN_FTP_USER }}
+          password: ${{ secrets.OPEN_FTP_PASSWORD }}
+          protocol: ftps
+          state-name: .ftp-deploy-open-web.json
+          local-dir: ./web/
+          server-dir: ./
+          exclude: |
+            **/.git*
+            **/README.md
+            .htaccess
+            api/**
+            src/**
+            plugins/**
+            cgi-bin/**
+            .well-known/acme-challenge/**
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Run no-Pro smoke tests against spotlightbingo.com
+        env:
+          EXPECT_PRO: 'false'
+          BASE_URL: https://spotlightbingo.com
+        run: node tests/smoke.mjs
+
   ui-e2e-stage:
     needs: smoke-test
     if: github.ref_name == 'stage'

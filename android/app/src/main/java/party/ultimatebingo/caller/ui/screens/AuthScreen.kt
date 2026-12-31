@@ -24,12 +24,15 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +41,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalAutofillManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -64,6 +75,8 @@ fun AuthScreen(
     onSignIn: (String, String) -> Unit,
     onRegister: (String, String, String, Boolean) -> Unit,
     onPlayAsGuest: (String) -> Unit = {},
+    googleClientId: String = "",
+    onGoogleSignIn: (String, Boolean) -> Unit = { _, _ -> },
     customServerEnabled: Boolean = false,
     initialServerUrl: String = "",
     initialCastAppId: String = "",
@@ -98,6 +111,8 @@ fun AuthScreen(
 
     val shownError = localError ?: errorMessage
     val autofillManager = LocalAutofillManager.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     fun ensureServerConfigured(): Boolean {
         if (customServerEnabled && savedServerUrl.isBlank()) {
@@ -106,6 +121,37 @@ fun AuthScreen(
             return false
         }
         return true
+    }
+
+    fun launchGoogleSignIn() {
+        if (busy || googleClientId.isBlank() || !ensureServerConfigured()) return
+        localError = null
+        scope.launch {
+            runCatching {
+                val cm = CredentialManager.create(context)
+                val option = GetGoogleIdOption.Builder()
+                    .setFilterByAuthorizedAccounts(false)
+                    .setServerClientId(googleClientId)
+                    .setAutoSelectEnabled(false)
+                    .build()
+                val req = GetCredentialRequest.Builder()
+                    .addCredentialOption(option)
+                    .build()
+                val result = cm.getCredential(context, req)
+                val cred = result.credential
+                if (cred is CustomCredential && cred.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                    GoogleIdTokenCredential.createFrom(cred.data).idToken
+                } else {
+                    throw IllegalStateException("Unexpected credential type returned by Google.")
+                }
+            }.onSuccess { idToken ->
+                onGoogleSignIn(idToken, marketingOptIn)
+            }.onFailure { err ->
+                if (err !is GetCredentialCancellationException) {
+                    localError = err.message ?: "Google sign-in failed."
+                }
+            }
+        }
     }
 
     fun submitSignIn() {
@@ -517,6 +563,38 @@ fun AuthScreen(
                     ) {
                         if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
                         else Text("Create Account", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                if (googleClientId.isNotBlank() && activeTab != AuthTab.GUEST) {
+                    Spacer(Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        HorizontalDivider(modifier = Modifier.weight(1f), color = Color.White.copy(alpha = 0.16f))
+                        Text(
+                            "  or  ",
+                            fontSize = 12.sp,
+                            color = BingoColors.Muted
+                        )
+                        HorizontalDivider(modifier = Modifier.weight(1f), color = Color.White.copy(alpha = 0.16f))
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = { launchGoogleSignIn() },
+                        enabled = !busy,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(
+                            "Continue with Google",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = BingoColors.Text
+                        )
                     }
                 }
             }

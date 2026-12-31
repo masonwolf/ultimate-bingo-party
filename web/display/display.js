@@ -28,6 +28,8 @@
     stageBox: document.getElementById('stageBox'),
     stageWaiting: document.getElementById('stageWaiting'),
     stageWaitingDefault: document.getElementById('stageWaitingDefault'),
+    stageWaitingTitle: document.getElementById('stageWaitingTitle'),
+    stageWaitingSubtitle: document.getElementById('stageWaitingSubtitle'),
     stageJoinQrWrap: document.getElementById('stageJoinQrWrap'),
     stageJoinQrBox: document.getElementById('stageJoinQrBox'),
     stageJoinQrUrl: document.getElementById('stageJoinQrUrl'),
@@ -53,6 +55,7 @@
     resultOverlayPlayer: document.getElementById('resultOverlayPlayer'),
     resultOverlayTitle: document.getElementById('resultOverlayTitle'),
     resultOverlayDetail: document.getElementById('resultOverlayDetail'),
+    resultOverlayEndRoundBtn: document.getElementById('resultOverlayEndRoundBtn'),
     resultOverlayHints: document.getElementById('resultOverlayHints'),
     roundSummaryOverlay: document.getElementById('roundSummaryOverlay'),
     roundSummaryHeading: document.getElementById('roundSummaryHeading'),
@@ -477,6 +480,9 @@
     return String(Number(it.number)) + '|' + String(it.label || '').trim().toLowerCase();
   }
 
+  const preloadedImageCache = new Map();
+  let pendingDisplayTimer = null;
+
   function preloadImages(items) {
     if (!Array.isArray(items)) return;
     items.forEach(function (item) {
@@ -484,8 +490,16 @@
       if (!imageUrl || preloadedImageUrls.has(imageUrl)) return;
       preloadedImageUrls.add(imageUrl);
       const image = new Image();
+      image.decoding = 'async';
+      preloadedImageCache.set(imageUrl, image);
+      image.onload = function () {
+        if (typeof image.decode === 'function') {
+          image.decode().catch(function () {});
+        }
+      };
       image.onerror = function () {
         preloadedImageUrls.delete(imageUrl);
+        preloadedImageCache.delete(imageUrl);
       };
       image.src = imageUrl;
     });
@@ -832,19 +846,165 @@
     dom.sessionOutroOverlay.style.display = 'flex';
   }
 
-  function renderResultOverlay(overlayState, cfg) {
-    const enabled = cfg.enableBingoFlash !== false;
+  function renderOverlayVerifiedCard(overlayState, cfg) {
+    try {
+    const existing = dom.resultOverlay ? dom.resultOverlay.querySelector('.verify-overlay-card') : null;
     const st = overlayState ? String(overlayState.type || overlayState.status || '').toLowerCase() : '';
-    if (!overlayState || (!enabled && st !== 'verifying' && st !== 'false_x')) {
+    const seed = overlayState && Number(overlayState.seed) > 0 ? Number(overlayState.seed) : 0;
+    const cardEnabled = !(cfg && cfg.showVerifiedCardOnDisplay === false);
+    const shouldShow = Boolean(
+      dom.resultOverlay &&
+      cardEnabled &&
+      (st === 'bingo' || st === 'no-bingo') &&
+      seed > 0 &&
+      window.BingoCore && typeof window.BingoCore.verifyCardBingo === 'function' &&
+      lastState && Array.isArray(lastState.allItems) && lastState.allItems.length >= 24
+    );
+    if (!shouldShow) {
+      if (existing) existing.remove();
+      return;
+    }
+
+    const drawnKeys = new Set();
+    (lastState.drawnItems || []).forEach(function (it) {
+      if (it) drawnKeys.add(it.key || itemKey(it));
+    });
+    const freeSpace = (typeof overlayState.hasFreeSpace === 'boolean')
+      ? overlayState.hasFreeSpace
+      : (lastState.freeSpace !== false);
+    const check = window.BingoCore.verifyCardBingo(lastState.allItems, seed, drawnKeys, {
+      freeSpace: freeSpace,
+      freeText: 'FREE'
+    });
+    const cells = (check && check.card && Array.isArray(check.card.cells)) ? check.card.cells : [];
+    if (cells.length === 0) {
+      if (existing) existing.remove();
+      return;
+    }
+    const colLabels = resolveColumnLabels(lastState.columnLabels);
+    const colColors = resolveColumnColors(lastState.columnColors);
+    const winSet = new Set();
+    if (check.hasBingo && Array.isArray(check.winningLines)) {
+      check.winningLines.forEach(function (line) {
+        if (line && Array.isArray(line.indices)) {
+          line.indices.forEach(function (idx) { winSet.add(idx); });
+        }
+      });
+    }
+
+    const wrap = existing || document.createElement('div');
+    wrap.className = 'verify-overlay-card';
+    wrap.style.cssText = 'margin-top: 4px; flex: 0 0 auto; width: min(760px, 90vw); max-width: min(760px, 90vw); background: rgba(15,23,42,0.94); border: 2px solid rgba(255,255,255,0.22); border-radius: 14px; padding: 10px; box-shadow: 0 16px 40px rgba(0,0,0,0.45);';
+    wrap.innerHTML = '';
+
+    const hdrGrid = document.createElement('div');
+    hdrGrid.style.cssText = 'display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:6px; margin-bottom:6px;';
+    for (let c = 0; c < 5; c++) {
+      const hdr = document.createElement('div');
+      hdr.style.cssText = 'text-align:center; font-weight:900; font-size:15px; padding:5px 4px; border-radius:7px; background:' + colColors[c] + '; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
+      hdr.textContent = colLabels[c];
+      hdrGrid.appendChild(hdr);
+    }
+    wrap.appendChild(hdrGrid);
+
+    const cellsWrap = document.createElement('div');
+    cellsWrap.style.cssText = 'position:relative; display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:6px;';
+    cells.forEach(function (cell, idx) {
+      const d = document.createElement('div');
+      const isWin = winSet.has(idx);
+      const isMatched = Boolean(cell.isFree || cell.matched);
+      let bg = 'rgba(255,255,255,0.08)';
+      let fg = '#f8fafc';
+      let border = '1px solid rgba(255,255,255,0.14)';
+      if (isWin) {
+        bg = '#fbbf24';
+        fg = '#0f172a';
+        border = '2px solid #fef08a';
+      } else if (isMatched) {
+        bg = 'rgba(34,197,94,0.28)';
+        fg = '#dcfce7';
+        border = '1px solid rgba(74,222,128,0.65)';
+      }
+      d.style.cssText = 'min-height: clamp(38px, 6.2vh, 58px); display: flex; align-items: center; justify-content: center; text-align: center; padding: 4px 6px; border-radius: 7px; font-weight: 800; font-size: clamp(11px, 1.55vh, 16px); line-height: 1.15; word-break: break-word; overflow: hidden; background:' + bg + '; color:' + fg + '; border:' + border + ';';
+      d.textContent = cell.isFree ? 'FREE' : (cell.label || String(cell.number || ''));
+      cellsWrap.appendChild(d);
+    });
+
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    const addLine = function (svg, x1, y1, x2, y2, stroke, width) {
+      const el = document.createElementNS(SVG_NS, 'line');
+      el.setAttribute('x1', String(x1));
+      el.setAttribute('y1', String(y1));
+      el.setAttribute('x2', String(x2));
+      el.setAttribute('y2', String(y2));
+      el.setAttribute('stroke', stroke);
+      el.setAttribute('stroke-width', String(width));
+      el.setAttribute('stroke-linecap', 'round');
+      el.setAttribute('vector-effect', 'non-scaling-stroke');
+      svg.appendChild(el);
+    };
+
+    if (st === 'bingo' && Array.isArray(check.winningLines) && check.winningLines.length > 0) {
+      const svg = document.createElementNS(SVG_NS, 'svg');
+      svg.setAttribute('viewBox', '0 0 100 100');
+      svg.setAttribute('preserveAspectRatio', 'none');
+      svg.style.cssText = 'position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:1;';
+      let drewLine = false;
+      check.winningLines.forEach(function (line) {
+        if (!line || !Array.isArray(line.indices) || line.indices.length !== 5) return;
+        const rows = new Set(line.indices.map(function (idx) { return Math.floor(idx / 5); }));
+        const cols = new Set(line.indices.map(function (idx) { return idx % 5; }));
+        const isMainDiag = line.indices.every(function (idx) { return idx % 6 === 0; });
+        const isAntiDiag = line.indices.every(function (idx) { return idx % 4 === 0 && idx > 0 && idx < 24; });
+        if (rows.size !== 1 && cols.size !== 1 && !isMainDiag && !isAntiDiag) return;
+        const i0 = Math.min.apply(null, line.indices);
+        const i1 = Math.max.apply(null, line.indices);
+        const x1 = ((i0 % 5) + 0.5) * 20;
+        const y1 = (Math.floor(i0 / 5) + 0.5) * 20;
+        const x2 = ((i1 % 5) + 0.5) * 20;
+        const y2 = (Math.floor(i1 / 5) + 0.5) * 20;
+        addLine(svg, x1, y1, x2, y2, 'rgba(220, 38, 38, 0.55)', 6);
+        drewLine = true;
+      });
+      if (drewLine) cellsWrap.appendChild(svg);
+    } else if (st === 'no-bingo') {
+      const svg = document.createElementNS(SVG_NS, 'svg');
+      svg.setAttribute('viewBox', '0 0 100 100');
+      svg.setAttribute('preserveAspectRatio', 'none');
+      svg.style.cssText = 'position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:1;';
+      addLine(svg, 8, 8, 92, 92, 'rgba(239, 68, 68, 0.72)', 10);
+      addLine(svg, 92, 8, 8, 92, 'rgba(239, 68, 68, 0.72)', 10);
+      cellsWrap.appendChild(svg);
+    }
+
+    wrap.appendChild(cellsWrap);
+    if (!existing) {
+      dom.resultOverlay.appendChild(wrap);
+    }
+    } catch (err) {
+      console.error('[OverlayCard]', err);
+    }
+  }
+
+  function renderResultOverlay(overlayState, cfg) {
+    const flashEnabled = cfg.enableBingoFlash !== false;
+    const cardEnabled = cfg.showVerifiedCardOnDisplay !== false;
+    const st = overlayState ? String(overlayState.type || overlayState.status || '').toLowerCase() : '';
+    if (!overlayState || (!flashEnabled && !cardEnabled && st !== 'verifying' && st !== 'false_x')) {
+      renderOverlayVerifiedCard(null, cfg);
       dom.resultOverlay.style.display = 'none';
       dom.resultOverlay.style.visibility = 'hidden';
       dom.resultOverlay.hidden = true;
-      dom.resultOverlay.classList.remove('is-bingo', 'is-no-bingo', 'is-verifying', 'is-false-x');
+      dom.resultOverlay.classList.remove('is-bingo', 'is-no-bingo', 'is-verifying', 'is-false-x', 'no-flash');
       dom.resultOverlayTitle.textContent = '';
+      dom.resultOverlayTitle.style.display = '';
       dom.resultOverlayDetail.textContent = '';
       if (dom.resultOverlayPlayer) {
         dom.resultOverlayPlayer.textContent = '';
         dom.resultOverlayPlayer.style.display = 'none';
+      }
+      if (dom.resultOverlayEndRoundBtn) {
+        dom.resultOverlayEndRoundBtn.style.display = 'none';
       }
       return;
     }
@@ -852,12 +1012,16 @@
     const isVerifying = st === 'verifying';
     const isFalseX = st === 'false_x';
     const isBingo = st === 'bingo';
+    if (dom.resultOverlayEndRoundBtn) {
+      dom.resultOverlayEndRoundBtn.style.display = isBingo ? 'inline-flex' : 'none';
+    }
     const speedSec = Math.max(0.15, Math.min(3, parseFloat(cfg.bingoFlashSpeed) || 0.65));
 
     dom.resultOverlay.hidden = false;
     dom.resultOverlay.style.visibility = 'visible';
     dom.resultOverlay.style.display = 'flex';
     dom.resultOverlay.classList.remove('is-bingo', 'is-no-bingo', 'is-verifying', 'is-false-x');
+    dom.resultOverlay.classList.toggle('no-flash', !flashEnabled && !isVerifying && !isFalseX);
     void dom.resultOverlay.offsetWidth;
 
     if (dom.resultOverlayPlayer) {
@@ -877,12 +1041,14 @@
     if (isVerifying) {
       dom.resultOverlay.classList.add('is-verifying');
       dom.resultOverlay.style.setProperty('--overlay-color', '#93c5fd');
+      dom.resultOverlayTitle.style.display = '';
       dom.resultOverlayTitle.textContent = 'Verifying...';
       dom.resultOverlayDetail.textContent = '';
       dom.resultOverlayHints.innerHTML = '';
     } else if (isFalseX) {
       dom.resultOverlay.classList.add('is-false-x');
       dom.resultOverlay.style.setProperty('--overlay-color', '#ef4444');
+      dom.resultOverlayTitle.style.display = '';
       dom.resultOverlayTitle.textContent = '✕';
       dom.resultOverlayDetail.textContent = '';
       dom.resultOverlayHints.innerHTML = '';
@@ -895,6 +1061,7 @@
       const color = cfg.bingoColor || '#fbbf24';
       dom.resultOverlay.style.setProperty('--overlay-color', color);
       dom.resultOverlay.style.setProperty('--flash-speed', speedSec + 's');
+      dom.resultOverlayTitle.style.display = flashEnabled ? '' : 'none';
       dom.resultOverlayTitle.textContent = msg;
       const formatLineLabel = function (raw) {
         const s = String(raw || '').trim();
@@ -921,11 +1088,13 @@
         : 'No Bingo';
       const color = cfg.noBingoColor || '#f87171';
       dom.resultOverlay.style.setProperty('--overlay-color', color);
+      dom.resultOverlayTitle.style.display = flashEnabled ? '' : 'none';
       dom.resultOverlayTitle.textContent = msg;
       dom.resultOverlayDetail.textContent = overlayState.detailText || (overlayState.playerName ? String(overlayState.playerName).toUpperCase() : (overlayState.seed ? ('Card #' + overlayState.seed) : ''));
       dom.resultOverlayHints.innerHTML =
         'Press <kbd>+</kbd> to draw next · Press <kbd>V</kbd> to verify another · <kbd>Esc</kbd> to dismiss';
     }
+    renderOverlayVerifiedCard(overlayState, cfg);
   }
 
   function buildFallbackJoinUrl(code) {
@@ -1049,7 +1218,8 @@
     // Projected Game Code badge for mobile players (always shown when a Game Code is active)
     const effectiveGameCode = state.gameCode || urlGameCode || null;
     const showCode = Boolean(effectiveGameCode);
-    if (showCode) {
+    const showCodeBadge = showCode && (state.showQrLobby !== false);
+    if (showCodeBadge) {
       dom.gameCodeBadge.style.display = 'inline-flex';
       dom.gameCodeVal.textContent = String(effectiveGameCode);
       if (state.joinUrlShort && !/^127\.0\.0\.1|^localhost/i.test(state.joinUrlShort)) {
@@ -1070,7 +1240,45 @@
     // Left Stage: Current drawn picture with label overlaid on top (or column gradient for text-only, or pre-game QR)
     const allDrawn = allItems.length > 0 && drawnItems.length >= allItems.length;
     if (!keepTimer && state.autoDrawTimer !== undefined) {
-      applyAutoDrawTimer(state.autoDrawTimer);
+      const curImgUrl = (current && current.imageDataUrl) ? String(current.imageDataUrl).trim() : '';
+      const cachedCur = curImgUrl ? preloadedImageCache.get(curImgUrl) : null;
+      const curNeedsWait = Boolean(curImgUrl && state.autoDrawTimer && state.autoDrawTimer.active && !(cachedCur && cachedCur.complete && cachedCur.naturalWidth > 0));
+      if (curNeedsWait) {
+        pendingDisplayTimer = state.autoDrawTimer;
+        applyAutoDrawTimer(null);
+        const loader = cachedCur || new Image();
+        if (!cachedCur) {
+          loader.decoding = 'async';
+          preloadedImageCache.set(curImgUrl, loader);
+          preloadedImageUrls.add(curImgUrl);
+        }
+        const releaseTimer = function () {
+          if (pendingDisplayTimer) {
+            const t = Object.assign({}, pendingDisplayTimer, { _receivedAt: undefined, nextAtMs: null, remainingMs: Number(pendingDisplayTimer.durationSec || 15) * 1000 });
+            pendingDisplayTimer = null;
+            applyAutoDrawTimer(t);
+          }
+        };
+        if (loader.complete && loader.naturalWidth > 0) {
+          releaseTimer();
+        } else {
+          const prevLoad = loader.onload;
+          const prevErr = loader.onerror;
+          loader.onload = function (ev) {
+            if (typeof prevLoad === 'function') prevLoad.call(this, ev);
+            if (typeof loader.decode === 'function') loader.decode().then(releaseTimer, releaseTimer);
+            else releaseTimer();
+          };
+          loader.onerror = function (ev) {
+            if (typeof prevErr === 'function') prevErr.call(this, ev);
+            releaseTimer();
+          };
+          if (!cachedCur) loader.src = curImgUrl;
+        }
+      } else {
+        pendingDisplayTimer = null;
+        applyAutoDrawTimer(state.autoDrawTimer);
+      }
     }
     const finalDrawTimerRunning = allDrawn && autoDrawTimerMeta.active && (
       autoDrawTimerMeta.paused ||
@@ -1104,6 +1312,12 @@
       dom.stageBackdrop.style.display = 'none';
       dom.stageImageWrap.style.display = 'none';
       dom.stageOverlay.style.display = 'none';
+      if (dom.stageWaitingTitle) {
+        dom.stageWaitingTitle.textContent = 'Waiting to Begin';
+      }
+      if (dom.stageWaitingSubtitle) {
+        dom.stageWaitingSubtitle.textContent = (cfg.title || state.libraryName || '');
+      }
       renderPreGameQr(showCode, effectiveGameCode, state.joinUrlFull || null, state.joinUrlShort || null, state.showQrLobby, state.players);
     } else {
       dom.stageWaiting.style.display = 'none';
@@ -2162,17 +2376,25 @@
       }
       hideDisplayJoinOverlay();
       const seq = Number(data.eventSeq) || 0;
+      const localStudioActive = isLocalStudioConnected() && receivedCallerState;
       if (!remoteHydrated || seq > lastRemoteEventSeq + 1) {
-        // When local Studio is still actively connected and we just started polling in the
-        // background, sync seq without overwriting a potentially newer in-memory local state.
-        if (!isLocalStudioConnected() || !receivedCallerState) {
+        // When local Studio is still actively connected, avoid overwriting a potentially
+        // newer in-memory local state and leave remoteHydrated=false so we fully hydrate
+        // immediately if local Studio later disconnects.
+        if (!localStudioActive) {
           hydrateRemoteState(data.state || {});
+          remoteHydrated = true;
         }
-        remoteHydrated = true;
         lastRemoteEventSeq = seq;
       } else if (seq > lastRemoteEventSeq && data.lastEvent && data.lastEvent.type) {
         lastRemoteEventSeq = seq;
-        applyRemoteEvent(String(data.lastEvent.type), data.lastEvent.payload || {});
+        if (!localStudioActive) {
+          if (remoteState.items.length === 0 && data.state && Array.isArray(data.state.items) && data.state.items.length > 0) {
+            hydrateRemoteState(data.state);
+          } else {
+            applyRemoteEvent(String(data.lastEvent.type), data.lastEvent.payload || {});
+          }
+        }
       }
     } catch (e) {
       remotePollFailedCount += 1;
@@ -2219,6 +2441,14 @@
     dom.displayJoinForm.addEventListener('submit', function (e) {
       e.preventDefault();
       startRemoteDisplaySync(dom.displayCodeInput ? dom.displayCodeInput.value : '');
+    });
+  }
+
+  if (dom.resultOverlayEndRoundBtn) {
+    dom.resultOverlayEndRoundBtn.addEventListener('click', function () {
+      if (typeof sync !== 'undefined' && sync && typeof sync.send === 'function') {
+        sync.send('CMD_END_ROUND', { ts: Date.now() });
+      }
     });
   }
 

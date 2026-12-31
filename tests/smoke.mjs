@@ -326,12 +326,12 @@ async function run() {
       try {
         // Subscription & Pro Entitlement Consistency
         const meRes = await expectStatus('GET /auth/me (authed)', `${API}/auth/me`, 200, { headers: authHeaders }, requireJson);
+        const loginIsPro = Boolean(loginRes.json.user?.isPro);
         if (EXPECT_PRO) {
           const [storeRes, subRes] = await Promise.all([
             expectStatus('GET /pro/store (authed)', `${API}/pro/store`, 200, { headers: authHeaders }, requireJson),
             expectStatus('GET /pro/subscription (authed)', `${API}/pro/subscription`, 200, { headers: authHeaders }, requireJson),
           ]);
-          const loginIsPro = Boolean(loginRes.json.user?.isPro);
           const meIsPro = Boolean(meRes?.json?.user?.isPro);
           const subIsPro = Boolean(subRes?.json?.isPro);
           const storeIsPro = Boolean(storeRes?.json?.proLifetime?.alreadyPro);
@@ -846,6 +846,45 @@ async function run() {
     }
   } else {
     console.log('\n[7] Admin API checks skipped (SMOKE_ADMIN_TOKEN not set)');
+  }
+
+  // [8] Live feature & regression checks (read-only HTML/JS/settings assertions)
+  console.log('\n[8] Feature & regression smoke checks');
+  await expectStatus('GET /studio/ has Gameplay Settings & new toggles', `${BASE_URL}/studio/`, 200, {}, (r) => {
+    const t = r.text || '';
+    if (!t.includes('Gameplay Settings')) return 'missing "Gameplay Settings" heading';
+    if (!t.includes('id="verifyBundlePicker"')) return 'missing #verifyBundlePicker';
+    if (!t.includes('id="dispShowVerifiedCard"')) return 'missing #dispShowVerifiedCard';
+    if (!t.includes('id="dispDisqualifyOnFalseBingo"')) return 'missing #dispDisqualifyOnFalseBingo';
+    return null;
+  });
+  await expectStatus('GET /display/display.js has preloadedImageCache & verified card overlay', `${BASE_URL}/display/display.js`, 200, {}, (r) => {
+    const t = r.text || '';
+    if (!t.includes('preloadedImageCache')) return 'missing preloadedImageCache';
+    if (!t.includes('renderOverlayVerifiedCard')) return 'missing renderOverlayVerifiedCard';
+    return null;
+  });
+  await expectStatus('GET /play/play.js has round-ended, per-card BINGO & disqualify guards', `${BASE_URL}/play/play.js`, 200, {}, (r) => {
+    const t = r.text || '';
+    if (!t.includes('isRoundEnded')) return 'missing isRoundEnded';
+    if (!t.includes('disqualifiedSeeds')) return 'missing disqualifiedSeeds';
+    if (!t.includes('btn-card-bingo-vertical')) return 'missing btn-card-bingo-vertical';
+    return null;
+  });
+  await expectStatus('GET /cast-receiver/receiver.js has verified card overlay', `${BASE_URL}/cast-receiver/receiver.js`, 200, {}, (r) => {
+    const t = r.text || '';
+    if (!t.includes('renderOverlayVerifiedCard')) return 'missing renderOverlayVerifiedCard';
+    return null;
+  });
+  if (SMOKE_ADMIN_TOKEN && EXPECT_PRO) {
+    await expectStatus('GET /pro/admin/settings exposes guestMaxPlayers & freeMaxPlayers', `${API}/pro/admin/settings`, 200, { headers: { Authorization: `Bearer ${SMOKE_ADMIN_TOKEN}` } }, (r) => {
+      const err = requireJson(r);
+      if (err) return err;
+      const s = r.json.settings || {};
+      if (!(Number(s.guestMaxPlayers) >= 1)) return `invalid guestMaxPlayers=${s.guestMaxPlayers}`;
+      if (!(Number(s.freeMaxPlayers) >= 1)) return `invalid freeMaxPlayers=${s.freeMaxPlayers}`;
+      return null;
+    });
   }
 
   console.log(`\n=== API Smoke Results: ${passed} passed, ${failed} failed ===\n`);

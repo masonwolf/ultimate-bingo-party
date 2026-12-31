@@ -61,6 +61,7 @@ data class CallerUiState(
     val busy: Boolean = false,
     val errorMessage: String? = null,
     val statusToast: String? = null,
+    val googleClientId: String = "",
     val user: UserProfile? = null,
     val displaySettings: DisplaySettings = DisplaySettings(),
     val libraries: List<BingoLibrary> = emptyList(),
@@ -71,6 +72,7 @@ data class CallerUiState(
     val sessionIssuedSeeds: Map<String, IssuedSeedEntry> = emptyMap(),
     val sessionSeedCounts: SeedCounts = SeedCounts(),
     val sessionHasFreeSpace: Boolean = true,
+    val activePaperBatches: List<String>? = null,
     val drawnKeys: List<String> = emptyList(),
     val verifyResult: VerificationResult? = null,
     val showFlashboard: Boolean = true,
@@ -202,12 +204,21 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
             if (tokenStore.getToken() == null) {
                 if (!handoffInProgress) {
                     _ui.update { it.copy(screen = AppScreen.AUTH) }
+                    // Best-effort fetch of public auth config (e.g., googleClientId)
+                    runCatching { api.getMe() }.onSuccess { me ->
+                        if (me.googleClientId.isNotBlank()) {
+                            _ui.update { it.copy(googleClientId = me.googleClientId) }
+                        }
+                    }
                 }
                 return@launch
             }
             runCatching { api.getMe() }
                 .onSuccess { me ->
                     if (handoffInProgress) return@onSuccess
+                    if (me.googleClientId.isNotBlank()) {
+                        _ui.update { it.copy(googleClientId = me.googleClientId) }
+                    }
                     if (me.authenticated && me.user != null && !me.user.isGuest) {
                         onAuthenticated(me.user)
                     } else {
@@ -228,6 +239,15 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
             runCatching { api.login(login, password) }
                 .onSuccess { (_, user) -> onAuthenticated(user) }
                 .onFailure { e -> _ui.update { it.copy(busy = false, errorMessage = e.message ?: "Sign in failed.") } }
+        }
+    }
+
+    fun signInWithGoogle(idToken: String, marketingOptIn: Boolean = false) {
+        viewModelScope.launch {
+            _ui.update { it.copy(busy = true, errorMessage = null) }
+            runCatching { api.signInWithGoogle(idToken, marketingOptIn) }
+                .onSuccess { (_, user) -> onAuthenticated(user) }
+                .onFailure { e -> _ui.update { it.copy(busy = false, errorMessage = e.message ?: "Google sign-in failed.") } }
         }
     }
 
@@ -473,12 +493,18 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
             try {
                 val libs = api.listLibraries()
                 val sessions = api.listActiveSessions()
+                val prevSelected = _ui.value.selectedLibrary
+                val refreshedSelected = prevSelected?.let { sel -> libs.firstOrNull { it.id == sel.id } ?: sel }
                 _ui.update {
                     it.copy(
                         busy = false,
                         libraries = libs,
+                        selectedLibrary = refreshedSelected,
                         activeSessions = sessions
                     )
+                }
+                if (prevSelected != null && refreshedSelected != null && refreshedSelected != prevSelected) {
+                    pushFullCastSync()
                 }
                 if (hasPendingDeepLink) {
                     val targetId = pendingDeepLinkLibraryId
@@ -895,6 +921,7 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                 autoDrawRunning = isRunning,
                 autoDrawRemainingSec = remainingSec,
                 roundSummaryMode = cs.roundSummary != null,
+                activePaperBatches = cs.activePaperBatches,
                 verifyResult = if (cs.overlayState == null) null else st.verifyResult,
                 activeSession = st.activeSession?.copy(
                     libraryId = if (libraryId > 0) libraryId else st.activeSession.libraryId,
@@ -1938,6 +1965,8 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                         imageFit = remoteDs.imageFit,
                         boardFontScale = remoteDs.boardFontScale,
                         enableBingoFlash = remoteDs.enableBingoFlash,
+                        showVerifiedCardOnDisplay = remoteDs.showVerifiedCardOnDisplay,
+                        disqualifyOnFalseBingo = remoteDs.disqualifyOnFalseBingo,
                         bingoMessage = remoteDs.bingoMessage,
                         bingoColor = remoteDs.bingoColor,
                         bingoFlashSpeed = remoteDs.bingoFlashSpeed,
@@ -2434,12 +2463,75 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun effectiveActivePaperBatches(lib: BingoLibrary): Set<String>? {
+        val bundles = lib.paperBundles
+        if (bundles.isEmpty()) return emptySet()
+        val valid = bundles.map { it.batchLabel }.toSet()
+        val raw = _ui.value.activePaperBatches
+        if (raw != null) {
+            val selected = raw.filter { it in valid }.toSet()
+            return if (selected.isEmpty() && bundles.size > 1) null else selected
+        }
+        return if (bundles.size == 1) setOf(bundles[0].batchLabel) else null
+    }
+
+    fun togglePaperBatch(batchLabel: String) {
+        val lib = _ui.value.selectedLibrary ?: return
+        val bundles = lib.paperBundles
+        val current = (_ui.value.activePaperBatches ?: if (bundles.size == 1) listOf(bundles[0].batchLabel) else emptyList()).toMutableSet()
+        if (batchLabel in current) {
+            current.remove(batchLabel)
+        } else {
+            current.add(batchLabel)
+        }
+        val nextList = current.toList()
+        _ui.update { it.copy(activePaperBatches = nextList) }
+        val sess = attachedSessionForSelectedLibrary() ?: return
+        viewModelScope.launch {
+            runCatching {
+                val patch = kotlinx.serialization.json.buildJsonObject {
+                    put("action", kotlinx.serialization.json.JsonPrimitive("set_active_paper_batches"))
+                    put(
+                        "batches",
+                        kotlinx.serialization.json.buildJsonArray {
+                            nextList.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) }
+                        }
+                    )
+                }
+                val resp = api.updateCallerState(sess.code, patch)
+                resp.sessionState?.let { applyAuthoritativeState(it) }
+            }
+        }
+    }
+
     fun verifyCard(rawSeed: String) {
         val lib = _ui.value.selectedLibrary ?: return
         val parsedSeed = rawSeed.filter { it.isDigit() }.toLongOrNull()
-        val isPaperSeed = parsedSeed != null && parsedSeed in lib.paperSeeds.toSet() &&
-            _ui.value.sessionIssuedSeeds[parsedSeed.toString()]?.source != "mobile"
-        val effectiveFreeSpace = if (isPaperSeed && parsedSeed != null) {
+        val allPaperSet = lib.paperSeeds.toSet()
+        val isPhoneSeed = parsedSeed != null &&
+            _ui.value.sessionIssuedSeeds[parsedSeed.toString()]?.source == "mobile"
+        val allowedBatches = effectiveActivePaperBatches(lib)
+        if (!isPhoneSeed && parsedSeed != null && parsedSeed in allPaperSet) {
+            if (allowedBatches == null) {
+                showToast("Select which paper bundle(s) are in play before verifying paper Card #$parsedSeed.")
+                return
+            }
+            val cardBatch = lib.paperSeedBatchLabel(parsedSeed)
+            if (lib.paperBundles.isNotEmpty() && cardBatch !in allowedBatches) {
+                val labelText = cardBatch.ifBlank { "(Unlabeled Batch)" }
+                showToast("Card #$parsedSeed belongs to bundle \"$labelText\", which is not in play.")
+                return
+            }
+        }
+        val filteredPaperSeeds = if (lib.paperBundles.isEmpty()) {
+            allPaperSet
+        } else if (allowedBatches == null) {
+            emptySet()
+        } else {
+            allPaperSet.filter { lib.paperSeedBatchLabel(it) in allowedBatches }.toSet()
+        }
+        val isPaperSeed = parsedSeed != null && parsedSeed in filteredPaperSeeds && !isPhoneSeed
+        val effectiveFreeSpace = if (isPaperSeed) {
             lib.paperSeedHasFreeSpace(parsedSeed) ?: _ui.value.sessionHasFreeSpace
         } else {
             _ui.value.sessionHasFreeSpace
@@ -2450,7 +2542,7 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                 rawSeed = rawSeed,
                 drawnKeys = _ui.value.drawnKeys.toSet(),
                 freeSpace = effectiveFreeSpace,
-                paperSeeds = lib.paperSeeds.toSet(),
+                paperSeeds = filteredPaperSeeds,
                 sessionSeeds = _ui.value.sessionIssuedSeeds
             )
         }.onSuccess { result ->
@@ -2704,7 +2796,7 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
         val s = _ui.value
         val lib = s.selectedLibrary
         val isAttached = lib != null && s.activeSession != null && s.activeSession.libraryId == lib.id
-        if (s.screen == AppScreen.CALLER && isAttached && lib != null) {
+        if (s.screen == AppScreen.CALLER && isAttached) {
             val summary = if (s.roundSummaryMode) RoundSummaryState(s.roundNumber, s.roundWinners) else null
             castManager.sendStateSync(
                 library = lib,

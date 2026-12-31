@@ -110,6 +110,15 @@
   let hostTokenParam = '';
   let hostNameParam = '';
   let isHostPaused = false;
+  let isRoundEnded = false;
+  let disqualifiedSeeds = new Set();
+
+  function allPlayerCardsDisqualified() {
+    if (activeCards.length === 0) return false;
+    return activeCards.every(function (entry) {
+      return disqualifiedSeeds.has(entry.card.seed >>> 0);
+    });
+  }
 
   function sanitizeCode(raw) {
     return String(raw || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
@@ -264,10 +273,21 @@
 
   function updateBingoButtonState() {
     const btn = dom.btnClaimBingo;
+    syncPerCardBingoButtons();
     if (!btn) return;
+    if (allPlayerCardsDisqualified()) {
+      btn.disabled = true;
+      btn.textContent = '❌ Disqualified — False Bingo';
+      return;
+    }
     if (allPlayerCardsWon()) {
       btn.disabled = true;
       btn.textContent = '🏆 WINNER — All Cards Won!';
+      return;
+    }
+    if (isRoundEnded) {
+      btn.disabled = true;
+      btn.textContent = 'Round Ended';
       return;
     }
     if (isHostPaused) {
@@ -292,6 +312,31 @@
     }
     btn.disabled = false;
     btn.textContent = '🎉 BINGO!';
+  }
+
+  function syncPerCardBingoButtons() {
+    const baseBlocked = isRoundEnded || isHostPaused || claimSubmitting || activeClaimId !== null || liveDrawnCount < liveMinDraws || liveDrawnCount <= lastClaimedDraw;
+    for (let i = 0; i < stageSlots.length; i++) {
+      const slotObj = stageSlots[i];
+      if (!slotObj || !slotObj.bingoBtn) continue;
+      const seedNum = Number(slotObj.bingoBtn.dataset.seed || 0) >>> 0;
+      const isWon = seedNum > 0 && wonSeeds.has(seedNum);
+      const isCardDq = seedNum > 0 && disqualifiedSeeds.has(seedNum);
+      slotObj.bingoBtn.classList.toggle('is-won', isWon);
+      slotObj.bingoBtn.classList.toggle('is-disqualified', isCardDq);
+      slotObj.bingoBtn.disabled = Boolean(baseBlocked || isWon || isCardDq || seedNum === 0);
+      slotObj.bingoBtn.setAttribute(
+        'aria-label',
+        isWon
+          ? ('Card #' + seedNum + ' already won')
+          : isCardDq
+            ? ('Card #' + seedNum + ' disqualified — False Bingo')
+            : ('Claim BINGO for Card #' + seedNum)
+      );
+    }
+    if (dom.btnClaimBingo && activeCards.length > 0) {
+      dom.btnClaimBingo.style.display = 'none';
+    }
   }
 
   function stopClaimPolling() {
@@ -367,7 +412,23 @@
             'bingo'
           );
         } else if (st === 'no_bingo') {
-          setClaimStatusBanner('No Bingo — unlocks on next draw', 'no-bingo');
+          if (Array.isArray(data.disqualifiedSeeds)) {
+            data.disqualifiedSeeds.forEach(function (ds) {
+              const n = Number(ds) >>> 0;
+              if (n > 0) disqualifiedSeeds.add(n);
+            });
+          }
+          const dqSeed = Number(data.disqualifiedSeed || (data.claim && data.claim.disqualifiedSeed) || 0) >>> 0;
+          if ((data.disqualified || (data.claim && data.claim.disqualified)) && dqSeed > 0) {
+            disqualifiedSeeds.add(dqSeed);
+            setClaimStatusBanner('False Bingo — Card #' + dqSeed + ' disqualified for this round', 'no-bingo');
+            renderPlayerCards();
+          } else if (data.disqualified || (data.claim && data.claim.disqualified)) {
+            setClaimStatusBanner('False Bingo — card disqualified for this round', 'no-bingo');
+            renderPlayerCards();
+          } else {
+            setClaimStatusBanner('No Bingo — unlocks on next draw', 'no-bingo');
+          }
         } else if (st === 'superseded') {
           lastClaimedDraw = -1;
           setClaimStatusBanner('Claim superseded — waiting for next draw', '');
@@ -391,6 +452,8 @@
     activeClaimId = null;
     claimSubmitting = false;
     lastClaimedDraw = -1;
+    isRoundEnded = false;
+    disqualifiedSeeds = new Set();
     wonSeeds = new Set();
     setClaimStatusBanner('', '');
 
@@ -415,6 +478,8 @@
     activeClaimId = null;
     claimSubmitting = false;
     lastClaimedDraw = -1;
+    isRoundEnded = false;
+    disqualifiedSeeds = new Set();
     wonSeeds = new Set();
     setClaimStatusBanner('', '');
 
@@ -526,12 +591,14 @@
           liveDrawnCount = newDraw;
           liveMinDraws = newMin;
           isHostPaused = Boolean(hb.ps);
+          isRoundEnded = Boolean(hb.re);
           handleBoardResetKeepCards();
           return;
         }
 
         if (newRound > currentRound) {
           currentBoardResetSeq = newBr;
+          isRoundEnded = false;
           handleNewRoundDetected(newRound, priceCents);
           return;
         }
@@ -540,6 +607,7 @@
         liveDrawnCount = newDraw;
         liveMinDraws = newMin;
         isHostPaused = Boolean(hb.ps);
+        isRoundEnded = Boolean(hb.re);
 
         if (drawAdvanced && activeClaimId === null && lastClaimedDraw >= 0 && liveDrawnCount > lastClaimedDraw) {
           setClaimStatusBanner('', '');
@@ -555,9 +623,11 @@
     livePollTimer = setInterval(pollLiveHeartbeatOnce, 2500);
   }
 
-  async function submitBingoClaim() {
-    if (isHostPaused) return;
+  async function submitBingoClaim(targetSeed) {
+    if (isRoundEnded || isHostPaused) return;
     if (!activeGame || !activeGame.code || claimSubmitting || activeClaimId !== null) return;
+    const seedInt = Number(targetSeed) > 0 ? (Number(targetSeed) >>> 0) : 0;
+    if (seedInt > 0 && (wonSeeds.has(seedInt) || disqualifiedSeeds.has(seedInt))) return;
     if (allPlayerCardsWon()) return;
     if (liveDrawnCount < liveMinDraws || liveDrawnCount <= lastClaimedDraw) return;
 
@@ -565,23 +635,35 @@
     const claimedAtDraw = liveDrawnCount;
     lastClaimedDraw = claimedAtDraw;
     updateBingoButtonState();
-    setClaimStatusBanner('Sending BINGO! claim…', 'verifying');
+    setClaimStatusBanner(seedInt > 0 ? ('Sending BINGO! claim for Card #' + seedInt + '…') : 'Sending BINGO! claim…', 'verifying');
 
     try {
+      const payload = {
+        code: activeGame.code,
+        playerToken: currentPlayerToken
+      };
+      if (seedInt > 0) {
+        payload.seed = seedInt;
+      }
       const resp = await fetch(apiUrl('/play/claim-bingo'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         cache: 'no-store',
-        body: JSON.stringify({
-          code: activeGame.code,
-          playerToken: currentPlayerToken
-        })
+        body: JSON.stringify(payload)
       });
       const data = await resp.json().catch(function () { return {}; });
       if (!resp.ok || !data || !data.ok || !data.claim) {
         claimSubmitting = false;
         if (resp.status === 400) {
           lastClaimedDraw = -1;
+        }
+        if (data && data.roundEnded) {
+          isRoundEnded = true;
+        }
+        if (data && data.disqualified) {
+          const dqS = Number(data.disqualifiedSeed || seedInt) >>> 0;
+          if (dqS > 0) disqualifiedSeeds.add(dqS);
+          renderPlayerCards();
         }
         setClaimStatusBanner((data && data.error) || 'Could not submit BINGO! claim.', 'no-bingo');
         updateBingoButtonState();
@@ -1088,11 +1170,30 @@
     winnerLabel.textContent = '🏆 WINNER';
     winnerStamp.appendChild(winnerLabel);
 
+    const playRow = document.createElement('div');
+    playRow.className = 'card-play-row';
+
+    const bingoBtn = document.createElement('button');
+    bingoBtn.type = 'button';
+    bingoBtn.className = 'btn-card-bingo-vertical';
+    bingoBtn.dataset.seed = '';
+    ['B', 'I', 'N', 'G', 'O'].forEach(function (letter) {
+      const sp = document.createElement('span');
+      sp.textContent = letter;
+      bingoBtn.appendChild(sp);
+    });
+    bingoBtn.addEventListener('click', function () {
+      const s = Number(bingoBtn.dataset.seed || 0) >>> 0;
+      if (s > 0) submitBingoClaim(s);
+    });
+
     frame.appendChild(canvas);
     frame.appendChild(overlay);
     frame.appendChild(winnerStamp);
+    playRow.appendChild(frame);
+    playRow.appendChild(bingoBtn);
     slot.appendChild(header);
-    slot.appendChild(frame);
+    slot.appendChild(playRow);
 
     return {
       slot: slot,
@@ -1102,7 +1203,8 @@
       frame: frame,
       canvas: canvas,
       overlay: overlay,
-      winnerStamp: winnerStamp
+      winnerStamp: winnerStamp,
+      bingoBtn: bingoBtn
     };
   }
 
@@ -1134,6 +1236,23 @@
     await Renderer.renderCard(ctx, cardEntry.card, tpl, 0, 0, cw, ch, {
       showDesignGuides: false
     });
+
+    if (disqualifiedSeeds.has(cardEntry.card.seed >>> 0)) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(127, 29, 29, 0.22)';
+      ctx.fillRect(0, 0, cw, ch);
+      ctx.strokeStyle = '#dc2626';
+      ctx.lineWidth = Math.max(8, Math.round(Math.min(cw, ch) * 0.055));
+      ctx.lineCap = 'round';
+      const pad = Math.round(Math.min(cw, ch) * 0.08);
+      ctx.beginPath();
+      ctx.moveTo(pad, pad);
+      ctx.lineTo(cw - pad, ch - pad);
+      ctx.moveTo(cw - pad, pad);
+      ctx.lineTo(pad, ch - pad);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     const cellsRect = Renderer.getCellsRect(cw, ch, tpl);
     const stampSize = Math.max(12, Math.floor(Math.min(cellsRect.w / 5, cellsRect.h / 5) * 0.78));
@@ -1246,7 +1365,7 @@
 
     if (isStacked) {
       ensureStageSlots(count);
-      const availW = Math.max(200, vpRect.width - 18);
+      const availW = Math.max(180, vpRect.width - 72);
 
       let cw, ch;
       let needsScroll = count > 2;
@@ -1285,9 +1404,11 @@
         slotObj.tag.textContent = (isWon ? '🏆 ' : '') + 'Card ' + (i + 1) + ' of ' + count;
         slotObj.tag.classList.toggle('is-winner', isWon);
         slotObj.seedText.textContent = '#' + activeCards[i].card.seed;
+        if (slotObj.bingoBtn) slotObj.bingoBtn.dataset.seed = String(activeCards[i].card.seed >>> 0);
         tasks.push(renderCardIntoSlot(slotObj, activeCards[i], cw, ch, tpl, false, 'Card ' + (i + 1) + ': '));
       }
       await Promise.all(tasks);
+      syncPerCardBingoButtons();
       return;
     }
 
@@ -1296,7 +1417,7 @@
     dom.cardsStage.classList.remove('is-scrollable');
     stageSlots[0].header.style.display = 'none';
 
-    const rawW = Math.max(160, vpRect.width - 14);
+    const rawW = Math.max(150, vpRect.width - 68);
     const rawH = Math.max(160, vpRect.height - 14);
     if (rawW > rawH * 1.05 && manualRotate90) {
       manualRotate90 = false;
@@ -1317,8 +1438,12 @@
 
     if (activeCardIdx < 0 || activeCardIdx >= count) activeCardIdx = 0;
     const currentEntry = activeCards[activeCardIdx];
+    if (stageSlots[0].bingoBtn && currentEntry && currentEntry.card) {
+      stageSlots[0].bingoBtn.dataset.seed = String(currentEntry.card.seed >>> 0);
+    }
     const prefix = hasMulti ? ('Card ' + (activeCardIdx + 1) + ': ') : '';
     await renderCardIntoSlot(stageSlots[0], currentEntry, cw, ch, tpl, shouldRotate, prefix);
+    syncPerCardBingoButtons();
     updateLandscapeLockButton();
   }
 

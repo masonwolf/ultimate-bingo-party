@@ -41,6 +41,21 @@ final class SessionRepo
         return self::platformFeePerCardCents($cardPriceCents, $hostRole) * $qty;
     }
 
+    /**
+     * Delegates per-session active player limits to the optional Pro plugin hook.
+     * Standalone open-core installs (without ultimate-bingo-pro) fall back to the
+     * core server-wide Platform Defaults limit.
+     *
+     * @param array<string, mixed> $sessionRow
+     */
+    public static function resolveMaxPlayers(PDO $pdo, array $sessionRow): ?int
+    {
+        if (class_exists('\\BingoStudioPro\\ProStoreRepo') && method_exists('\\BingoStudioPro\\ProStoreRepo', 'getEffectiveMaxPlayers')) {
+            return \BingoStudioPro\ProStoreRepo::getEffectiveMaxPlayers($pdo, $sessionRow);
+        }
+        return max(1, (int)(SettingsRepo::getBaseLimits($pdo)['maxPlayersPerGame'] ?? 100));
+    }
+
     public static function sanitizeCode(string $raw): ?string
     {
         $clean = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $raw) ?? '');
@@ -186,6 +201,8 @@ final class SessionRepo
             'overlayExpiresAtMs' => null,
             'roundSummary' => null,
             'boardResetSeq' => 0,
+            'activePaperBatches' => null,
+            'disqualifiedSeeds' => [],
         ];
     }
 
@@ -282,6 +299,37 @@ final class SessionRepo
         }
         if (array_key_exists('boardResetSeq', $raw) && is_numeric($raw['boardResetSeq'])) {
             $out['boardResetSeq'] = max(0, (int)$raw['boardResetSeq']);
+        }
+        if (array_key_exists('activePaperBatches', $raw)) {
+            if ($raw['activePaperBatches'] === null) {
+                $out['activePaperBatches'] = null;
+            } elseif (is_array($raw['activePaperBatches'])) {
+                $cleanBatches = [];
+                $seenBatches = [];
+                foreach ($raw['activePaperBatches'] as $b) {
+                    if (!is_string($b) && !is_numeric($b)) {
+                        continue;
+                    }
+                    $lbl = trim((string)$b);
+                    if (!isset($seenBatches[$lbl])) {
+                        $seenBatches[$lbl] = true;
+                        $cleanBatches[] = $lbl;
+                    }
+                }
+                $out['activePaperBatches'] = $cleanBatches;
+            }
+        }
+        if (array_key_exists('disqualifiedSeeds', $raw) && is_array($raw['disqualifiedSeeds'])) {
+            $dqSeeds = [];
+            $seenDq = [];
+            foreach ($raw['disqualifiedSeeds'] as $sVal) {
+                $seedInt = (int)$sVal;
+                if ($seedInt > 0 && !isset($seenDq[$seedInt])) {
+                    $seenDq[$seedInt] = true;
+                    $dqSeeds[] = $seedInt;
+                }
+            }
+            $out['disqualifiedSeeds'] = $dqSeeds;
         }
         return $out;
     }
@@ -426,7 +474,8 @@ final class SessionRepo
         int $cardPriceCents,
         string $status = 'active',
         bool $isPaused = false,
-        int $boardResetSeq = 0
+        int $boardResetSeq = 0,
+        bool $roundEnded = false
     ): void {
         $clean = self::sanitizeCode($code);
         if ($clean === null) {
@@ -442,6 +491,7 @@ final class SessionRepo
             'r' => max(1, $roundNumber),
             'p' => max(0, $cardPriceCents),
             'ps' => $isPaused,
+            're' => $roundEnded,
             'br' => max(0, $boardResetSeq),
             'st' => $status,
             'status' => $status,
@@ -1739,7 +1789,8 @@ final class SessionRepo
                 (int)$sessionState['cardPriceCents'],
                 'active',
                 !empty($callerState['timerPaused']) || !empty($callerState['pauseOverlayVisible']),
-                (int)($callerState['boardResetSeq'] ?? 0)
+                (int)($callerState['boardResetSeq'] ?? 0),
+                is_array($callerState['roundSummary'] ?? null)
             );
             self::writeDisplaySnapshot($pdo, $sessionId, $didDraw ? 'DRAW_UPDATE' : 'STATE_SYNC');
         }
@@ -1904,7 +1955,8 @@ final class SessionRepo
                 (int)$sessionState['cardPriceCents'],
                 'active',
                 !empty($callerState['timerPaused']) || !empty($callerState['pauseOverlayVisible']),
-                (int)($callerState['boardResetSeq'] ?? 0)
+                (int)($callerState['boardResetSeq'] ?? 0),
+                is_array($callerState['roundSummary'] ?? null)
             );
             self::writeDisplaySnapshot($pdo, $sessionId, $didUndo ? 'DRAW_UPDATE' : 'STATE_SYNC');
         }
@@ -2186,12 +2238,43 @@ final class SessionRepo
                     $callerState['timerRemainingMs'] = null;
                     $callerState['pauseOverlayVisible'] = false;
                     $callerState['wasRunningBeforeOverlay'] = false;
+                    $rnd = max(1, (int)($row['round_number'] ?? 1));
+                    $pdo->prepare(
+                        "UPDATE session_bingo_claims
+                         SET status = 'superseded', resolved_at = UTC_TIMESTAMP()
+                         WHERE session_id = :sid AND round_number = :rnd AND status IN ('pending', 'verifying')"
+                    )->execute([':sid' => $sessionId, ':rnd' => $rnd]);
                     $eventType = 'ROUND_SUMMARY';
                     $changed = true;
                     break;
 
                 case 'clear_round_summary':
                     $callerState['roundSummary'] = null;
+                    $eventType = 'STATE_SYNC';
+                    $changed = true;
+                    break;
+
+                case 'set_active_paper_batches':
+                    $rawBatches = $body['batches'] ?? null;
+                    if ($rawBatches === null) {
+                        $callerState['activePaperBatches'] = null;
+                    } elseif (is_array($rawBatches)) {
+                        $cleanBatches = [];
+                        $seenBatches = [];
+                        foreach ($rawBatches as $b) {
+                            if (!is_string($b) && !is_numeric($b)) {
+                                continue;
+                            }
+                            $lbl = mb_substr(trim((string)$b), 0, 160);
+                            if (!isset($seenBatches[$lbl])) {
+                                $seenBatches[$lbl] = true;
+                                $cleanBatches[] = $lbl;
+                            }
+                        }
+                        $callerState['activePaperBatches'] = $cleanBatches;
+                    } else {
+                        Http::json(400, ['ok' => false, 'error' => 'batches must be an array of bundle labels or null.']);
+                    }
                     $eventType = 'STATE_SYNC';
                     $changed = true;
                     break;
@@ -2240,7 +2323,8 @@ final class SessionRepo
                 (int)$sessionState['cardPriceCents'],
                 'active',
                 !empty($callerState['timerPaused']) || !empty($callerState['pauseOverlayVisible']),
-                (int)($callerState['boardResetSeq'] ?? 0)
+                (int)($callerState['boardResetSeq'] ?? 0),
+                is_array($callerState['roundSummary'] ?? null)
             );
             self::writeDisplaySnapshot($pdo, $sessionId, $eventType);
         }
@@ -2473,6 +2557,13 @@ final class SessionRepo
                 'error' => 'This game session has ended.',
             ]);
         }
+        if (array_key_exists('show_qr_lobby', $row) && empty($row['show_qr_lobby'])) {
+            Http::json(403, [
+                'ok' => false,
+                'electronicDisabled' => true,
+                'error' => 'Electronic participation is disabled for this game. Paper cards only.',
+            ]);
+        }
         $drawnCount = self::countDrawnKeys(is_string($row['drawn_keys_json'] ?? null) ? $row['drawn_keys_json'] : null);
         $effectiveFreeSpace = self::resolveHasFreeSpace($row);
         $minDraws = self::minDrawsForFreeSpace($effectiveFreeSpace);
@@ -2567,6 +2658,15 @@ final class SessionRepo
                 ]);
             }
 
+            if (array_key_exists('show_qr_lobby', $row) && empty($row['show_qr_lobby'])) {
+                $pdo->rollBack();
+                Http::json(403, [
+                    'ok' => false,
+                    'electronicDisabled' => true,
+                    'error' => 'Electronic participation is disabled for this game. Paper cards only.',
+                ]);
+            }
+
             $sessionId = (int)$row['id'];
             $priceCents = max(0, (int)$row['card_price_cents']);
             $maxCards = max(1, min(20, (int)$row['max_cards_per_player']));
@@ -2585,6 +2685,43 @@ final class SessionRepo
 
             $playerId = null;
             $effectiveName = $cleanName;
+            $isNewJoin = !is_array($existingPlayer) || !empty($existingPlayer['left_at']);
+            if ($isNewJoin) {
+                $maxPlayers = self::resolveMaxPlayers($pdo, $row);
+                if ($maxPlayers !== null) {
+                    $cntStmt = $pdo->prepare('SELECT COUNT(*) FROM session_players WHERE session_id = :sid AND left_at IS NULL');
+                    $cntStmt->execute([':sid' => $sessionId]);
+                    $activePlayers = (int)$cntStmt->fetchColumn();
+                    if ($activePlayers >= $maxPlayers) {
+                        $pdo->rollBack();
+                        $isGuestRoom = ($row['host_token_id'] ?? null) !== null;
+                        $hasProPlugin = class_exists('\\BingoStudioPro\\ProStoreRepo');
+                        $isProHost = false;
+                        if (!$isGuestRoom && class_exists('\\BingoStudio\\Auth')) {
+                            $hostId = (int)($row['host_user_id'] ?? 0);
+                            if ($hostId > 0) {
+                                $uStmt = $pdo->prepare('SELECT id, role, plan FROM users WHERE id = :uid LIMIT 1');
+                                $uStmt->execute([':uid' => $hostId]);
+                                $hostRow = $uStmt->fetch();
+                                $isProHost = is_array($hostRow) && \BingoStudio\Auth::isProUser($hostRow, $pdo);
+                            }
+                        }
+                        if ($isGuestRoom) {
+                            $limitError = 'This guest game is full (max ' . $maxPlayers . ' players).';
+                        } elseif (!$hasProPlugin || $isProHost) {
+                            $limitError = 'This game is full (max ' . $maxPlayers . ' players).';
+                        } else {
+                            $limitError = 'This game has reached the free account limit of ' . $maxPlayers . ' players. The host can upgrade to Pro for higher player limits.';
+                        }
+                        Http::json(403, [
+                            'ok' => false,
+                            'playerLimitReached' => true,
+                            'maxPlayers' => $maxPlayers,
+                            'error' => $limitError,
+                        ]);
+                    }
+                }
+            }
             if (is_array($existingPlayer)) {
                 if ($started && !empty($existingPlayer['left_at'])) {
                     $pdo->rollBack();
@@ -2854,7 +2991,7 @@ final class SessionRepo
 
         $sel = $pdo->prepare(
             "SELECT gs.id, gs.code, gs.round_number, gs.started, gs.drawn_keys_json,
-                    gs.card_price_cents, gs.max_cards_per_player, l.name AS library_name
+                    gs.card_price_cents, gs.max_cards_per_player, gs.show_qr_lobby, l.name AS library_name
              FROM game_sessions gs
              INNER JOIN libraries l ON l.id = gs.library_id
              WHERE gs.code = :c AND gs.status = 'active' AND gs.expires_at > UTC_TIMESTAMP()
@@ -2864,6 +3001,13 @@ final class SessionRepo
         $sess = $sel->fetch();
         if (!is_array($sess)) {
             Http::json(404, ['ok' => false, 'error' => 'Game code "' . $code . '" was not found or has ended.']);
+        }
+        if (array_key_exists('show_qr_lobby', $sess) && empty($sess['show_qr_lobby'])) {
+            Http::json(403, [
+                'ok' => false,
+                'electronicDisabled' => true,
+                'error' => 'Electronic participation is disabled for this game. Paper cards only.',
+            ]);
         }
 
         $sid = (int)$sess['id'];
@@ -3184,7 +3328,7 @@ final class SessionRepo
      *
      * @return array<string, mixed>
      */
-    public static function publicClaimBingo(PDO $pdo, string $rawCode, string $rawPlayerToken): array
+    public static function publicClaimBingo(PDO $pdo, string $rawCode, string $rawPlayerToken, int $claimedSeed = 0): array
     {
         $code = self::sanitizeCode($rawCode);
         $tok = trim($rawPlayerToken);
@@ -3193,7 +3337,7 @@ final class SessionRepo
         }
 
         $sel = $pdo->prepare(
-            "SELECT gs.id, gs.round_number, gs.drawn_keys_json, gs.has_free_space AS session_has_free_space, l.has_free_space AS library_has_free_space
+            "SELECT gs.id, gs.round_number, gs.drawn_keys_json, gs.caller_state_json, gs.has_free_space AS session_has_free_space, l.has_free_space AS library_has_free_space
              FROM game_sessions gs
              INNER JOIN libraries l ON l.id = gs.library_id
              WHERE gs.code = :c AND gs.status = 'active' AND gs.expires_at > UTC_TIMESTAMP()
@@ -3203,6 +3347,15 @@ final class SessionRepo
         $sess = $sel->fetch();
         if (!is_array($sess)) {
             Http::json(404, ['ok' => false, 'error' => 'Game session not found or has ended.']);
+        }
+
+        $claimCallerState = self::callerStateFromRow($sess);
+        if (is_array($claimCallerState['roundSummary'] ?? null)) {
+            Http::json(409, [
+                'ok' => false,
+                'roundEnded' => true,
+                'error' => 'This round has ended. Please wait for the next round to begin.',
+            ]);
         }
 
         $sid = (int)$sess['id'];
@@ -3226,6 +3379,16 @@ final class SessionRepo
 
         $playerId = (int)$player['id'];
         $displayName = (string)$player['display_name'];
+
+        $dqSeeds = is_array($claimCallerState['disqualifiedSeeds'] ?? null) ? $claimCallerState['disqualifiedSeeds'] : [];
+        if ($claimedSeed > 0 && in_array($claimedSeed, $dqSeeds, true)) {
+            Http::json(403, [
+                'ok' => false,
+                'disqualified' => true,
+                'disqualifiedSeed' => $claimedSeed,
+                'error' => 'Card #' . $claimedSeed . ' is disqualified for this round due to a false Bingo call.',
+            ]);
+        }
 
         // Block claim if all of this player's cards have already won this round
         $seedCntStmt = $pdo->prepare(
@@ -3252,8 +3415,8 @@ final class SessionRepo
         try {
             $ins = $pdo->prepare(
                 "INSERT INTO session_bingo_claims
-                    (session_id, round_number, player_id, display_name, status, drawn_count_at_claim)
-                 VALUES (:sid, :rnd, :pid, :name, 'pending', :dc)"
+                    (session_id, round_number, player_id, display_name, status, drawn_count_at_claim, winning_seed)
+                 VALUES (:sid, :rnd, :pid, :name, 'pending', :dc, :ws)"
             );
             $ins->execute([
                 ':sid' => $sid,
@@ -3261,6 +3424,7 @@ final class SessionRepo
                 ':pid' => $playerId,
                 ':name' => $displayName,
                 ':dc' => $drawnCount,
+                ':ws' => $claimedSeed > 0 ? $claimedSeed : null,
             ]);
             $claimId = (int)$pdo->lastInsertId();
         } catch (\PDOException $e) {
@@ -3340,12 +3504,24 @@ final class SessionRepo
             ':pid' => (int)$row['player_id'],
         ]);
         $wonSeeds = array_map(static fn (array $wr): int => (int)$wr['seed'], $wonStmt->fetchAll());
+        $csStmt = $pdo->prepare('SELECT caller_state_json FROM game_sessions WHERE id = :sid LIMIT 1');
+        $csStmt->execute([':sid' => (int)$row['session_id']]);
+        $csRow = $csStmt->fetch() ?: [];
+        $statusCallerState = self::callerStateFromRow(is_array($csRow) ? $csRow : []);
+        $dqSeeds = is_array($statusCallerState['disqualifiedSeeds'] ?? null) ? $statusCallerState['disqualifiedSeeds'] : [];
+        $claimSeed = $row['winning_seed'] !== null ? (int)$row['winning_seed'] : 0;
+        $isDq = ($claimSeed > 0 && in_array($claimSeed, $dqSeeds, true));
         return [
             'ok' => true,
             'wonSeeds' => $wonSeeds,
+            'disqualified' => $isDq,
+            'disqualifiedSeed' => $isDq ? $claimSeed : null,
+            'disqualifiedSeeds' => $dqSeeds,
             'claim' => [
                 'id' => (int)$row['id'],
                 'status' => (string)$row['status'],
+                'disqualified' => $isDq,
+                'disqualifiedSeed' => $isDq ? $claimSeed : null,
                 'winningSeed' => $row['winning_seed'] !== null ? (int)$row['winning_seed'] : null,
                 'winningDetail' => $detail,
                 'winningCards' => $winningCards,
@@ -3494,7 +3670,7 @@ final class SessionRepo
 
         // Pending / verifying claims in strict FIFO order (id ASC)
         $cStmt = $pdo->prepare(
-            "SELECT id, player_id, display_name, status, drawn_count_at_claim, created_at
+            "SELECT id, player_id, display_name, status, drawn_count_at_claim, winning_seed, created_at
              FROM session_bingo_claims
              WHERE session_id = :sid AND round_number = :rnd AND status IN ('pending', 'verifying')
              ORDER BY id ASC"
@@ -3505,13 +3681,18 @@ final class SessionRepo
         $pendingClaims = [];
         foreach ($claimRows as $cr) {
             $pid = (int)$cr['player_id'];
+            $claimedSeed = (int)($cr['winning_seed'] ?? 0);
+            $seedsToCheck = $claimedSeed > 0
+                ? [$claimedSeed]
+                : ($unwonSeedsByPlayer[$pid] ?? []);
             $pendingClaims[] = [
                 'id' => (int)$cr['id'],
                 'playerId' => $pid,
                 'displayName' => (string)$cr['display_name'],
                 'status' => (string)$cr['status'],
                 'drawnCountAtClaim' => (int)$cr['drawn_count_at_claim'],
-                'seeds' => $unwonSeedsByPlayer[$pid] ?? [],
+                'claimedSeed' => $claimedSeed > 0 ? $claimedSeed : null,
+                'seeds' => $seedsToCheck,
                 'allSeeds' => $allSeedsByPlayer[$pid] ?? [],
                 'wonSeeds' => $wonSeedsByPlayer[$pid] ?? [],
                 'createdAt' => $cr['created_at'],
@@ -3638,6 +3819,14 @@ final class SessionRepo
             if (!is_array($sess)) {
                 $pdo->rollBack();
                 Http::json(404, ['ok' => false, 'error' => 'Active game session not found.']);
+            }
+            if (array_key_exists('show_qr_lobby', $sess) && empty($sess['show_qr_lobby'])) {
+                $pdo->rollBack();
+                Http::json(403, [
+                    'ok' => false,
+                    'electronicDisabled' => true,
+                    'error' => 'Electronic participation is disabled for this game. Paper cards only.',
+                ]);
             }
             if ((int)$sess['card_price_cents'] > 0) {
                 $pdo->rollBack();
@@ -3769,9 +3958,11 @@ final class SessionRepo
             $sel = $pdo->prepare(
                 "SELECT gs.*, l.name AS library_name,
                         gs.has_free_space AS session_has_free_space,
-                        l.has_free_space AS library_has_free_space
+                        l.has_free_space AS library_has_free_space,
+                        u.display_settings_json
                  FROM game_sessions gs
                  INNER JOIN libraries l ON l.id = gs.library_id
+                 INNER JOIN users u ON u.id = gs.host_user_id
                  WHERE gs.code = :c AND gs.host_user_id = :uid AND gs.status = 'active'
                  LIMIT 1 FOR UPDATE"
             );
@@ -3785,7 +3976,7 @@ final class SessionRepo
             $stateVersion = max(1, (int)($sess['state_version'] ?? 1));
             $callerState = self::callerStateFromRow($sess);
 
-            $cSel = $pdo->prepare('SELECT id, round_number, display_name, status FROM session_bingo_claims WHERE id = :cid AND session_id = :sid LIMIT 1 FOR UPDATE');
+            $cSel = $pdo->prepare('SELECT id, round_number, player_id, display_name, status, winning_seed FROM session_bingo_claims WHERE id = :cid AND session_id = :sid LIMIT 1 FOR UPDATE');
             $cSel->execute([':cid' => $claimId, ':sid' => $sid]);
             $claim = $cSel->fetch();
             if (!is_array($claim)) {
@@ -3796,7 +3987,27 @@ final class SessionRepo
             $claimStatus = (string)($claim['status'] ?? '');
             $claimName = (string)($claim['display_name'] ?? 'Player');
 
-            if ($result === 'verifying' && $claimStatus !== 'pending') {
+            $activeVerifyingId = ($callerState['verifyingClaimId'] !== null) ? (int)$callerState['verifyingClaimId'] : 0;
+            $hasActiveOverlay = is_array($callerState['overlayState'] ?? null)
+                && in_array(strtolower((string)($callerState['overlayState']['type'] ?? '')), ['verifying', 'bingo'], true);
+            $earlierPending = false;
+            if ($result === 'verifying' && $claimStatus === 'pending') {
+                $eStmt = $pdo->prepare(
+                    "SELECT id FROM session_bingo_claims
+                     WHERE session_id = :sid AND round_number = :rnd AND status = 'pending' AND id < :cid
+                     LIMIT 1"
+                );
+                $eStmt->execute([':sid' => $sid, ':rnd' => (int)$claim['round_number'], ':cid' => $claimId]);
+                $earlierPending = ($eStmt->fetch() !== false);
+            }
+            if (
+                $result === 'verifying' && (
+                    $claimStatus !== 'pending' ||
+                    ($activeVerifyingId > 0 && $activeVerifyingId !== $claimId) ||
+                    $hasActiveOverlay ||
+                    $earlierPending
+                )
+            ) {
                 $alreadyClaimed = true;
                 $finalRow = $sess;
                 $pdo->commit();
@@ -3932,13 +4143,29 @@ final class SessionRepo
                     $eventType = 'CLAIM_VERIFYING';
                 } elseif ($result === 'no_bingo') {
                     $callerState['verifyingClaimId'] = null;
+                    $hostDsRaw = (!empty($sess['display_settings_json']) && is_string($sess['display_settings_json']))
+                        ? json_decode($sess['display_settings_json'], true)
+                        : null;
+                    $dqOnFalse = is_array($hostDsRaw) && !empty($hostDsRaw['disqualifyOnFalseBingo']);
+                    $claimSeed = (int)($claim['winning_seed'] ?? 0);
+                    if ($dqOnFalse && $claimSeed > 0) {
+                        $dqSeeds = is_array($callerState['disqualifiedSeeds'] ?? null) ? $callerState['disqualifiedSeeds'] : [];
+                        if (!in_array($claimSeed, $dqSeeds, true)) {
+                            $dqSeeds[] = $claimSeed;
+                        }
+                        $callerState['disqualifiedSeeds'] = $dqSeeds;
+                    }
                     $callerState['overlayState'] = [
                         'status' => 'no-bingo',
                         'type' => 'no-bingo',
                         'overlayId' => $overlayId,
                         'claimId' => $claimId,
+                        'seed' => $claimSeed > 0 ? $claimSeed : null,
                         'playerName' => $claimName,
-                        'detailText' => 'Not a valid Bingo yet',
+                        'disqualified' => ($dqOnFalse && $claimSeed > 0),
+                        'detailText' => ($dqOnFalse && $claimSeed > 0)
+                            ? ('Card #' . $claimSeed . ' disqualified for this round')
+                            : 'Not a valid Bingo yet',
                     ];
                     $callerState['overlayExpiresAtMs'] = $nowMs + 4000;
                     $eventType = 'VERIFY_OVERLAY';
@@ -3992,7 +4219,8 @@ final class SessionRepo
                 (int)$sessionState['cardPriceCents'],
                 'active',
                 !empty($callerState['timerPaused']) || !empty($callerState['pauseOverlayVisible']),
-                (int)($callerState['boardResetSeq'] ?? 0)
+                (int)($callerState['boardResetSeq'] ?? 0),
+                is_array($callerState['roundSummary'] ?? null)
             );
             self::writeDisplaySnapshot($pdo, $sid, $eventType);
         }
@@ -4132,6 +4360,7 @@ final class SessionRepo
             $callerState['overlayState'] = null;
             $callerState['overlayExpiresAtMs'] = null;
             $callerState['roundSummary'] = null;
+            $callerState['disqualifiedSeeds'] = [];
 
             $upd = $pdo->prepare(
                 "UPDATE game_sessions

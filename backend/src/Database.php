@@ -781,6 +781,125 @@ final class Database
     }
 
     /**
+     * Idempotently adds Google OAuth subject column to users (schema_version 15).
+     */
+    public static function ensureGoogleAuthSchema(PDO $pdo): bool
+    {
+        $cols = [];
+        foreach ($pdo->query('SHOW COLUMNS FROM users')->fetchAll() as $c) {
+            if (isset($c['Field'])) {
+                $cols[(string)$c['Field']] = true;
+            }
+        }
+        if (!isset($cols['google_sub'])) {
+            $pdo->exec('ALTER TABLE users ADD COLUMN google_sub VARCHAR(255) NULL AFTER password_hash');
+        }
+        $indexes = [];
+        foreach ($pdo->query('SHOW INDEX FROM users')->fetchAll() as $ix) {
+            if (isset($ix['Key_name'])) {
+                $indexes[(string)$ix['Key_name']] = true;
+            }
+        }
+        if (!isset($indexes['uq_users_google_sub'])) {
+            $pdo->exec('ALTER TABLE users ADD UNIQUE KEY uq_users_google_sub (google_sub)');
+        }
+
+        $stmt = $pdo->prepare(
+            "INSERT INTO site_settings (setting_key, setting_value, is_secret)
+             VALUES ('schema_version', '15', 0)
+             ON DUPLICATE KEY UPDATE setting_value = '15'"
+        );
+        $stmt->execute();
+
+        return true;
+    }
+
+    /**
+     * Idempotently applies 014_performance_indexes.sql columns and indexes
+     * (library_paper_seeds.owner_user_id, library_paper_seeds.expired_at, and
+     * hot-path indexes) and bumps schema_version to '16'.
+     */
+    public static function ensurePerformanceIndexesSchema(PDO $pdo): bool
+    {
+        $tableIndexes = static function (string $table) use ($pdo): array {
+            $out = [];
+            foreach ($pdo->query("SHOW INDEX FROM `{$table}`")->fetchAll() as $ix) {
+                if (isset($ix['Key_name'])) {
+                    $out[(string)$ix['Key_name']] = true;
+                }
+            }
+            return $out;
+        };
+
+        $seedCols = [];
+        foreach ($pdo->query('SHOW COLUMNS FROM library_paper_seeds')->fetchAll() as $c) {
+            if (isset($c['Field'])) {
+                $seedCols[(string)$c['Field']] = $c;
+            }
+        }
+        $addedOwnerCol = false;
+        if (!isset($seedCols['owner_user_id'])) {
+            $pdo->exec('ALTER TABLE library_paper_seeds ADD COLUMN owner_user_id BIGINT UNSIGNED NULL AFTER library_id');
+            $addedOwnerCol = true;
+        }
+        if (!isset($seedCols['expired_at'])) {
+            $pdo->exec('ALTER TABLE library_paper_seeds ADD COLUMN expired_at DATETIME NULL AFTER created_at');
+        }
+        $ownerNullable = $addedOwnerCol
+            || (isset($seedCols['owner_user_id']['Null']) && strtoupper((string)$seedCols['owner_user_id']['Null']) === 'YES');
+        if ($ownerNullable) {
+            $pdo->exec(
+                'UPDATE library_paper_seeds lps
+                 INNER JOIN libraries l ON l.id = lps.library_id
+                 SET lps.owner_user_id = l.owner_user_id
+                 WHERE lps.owner_user_id IS NULL'
+            );
+            $pdo->exec('ALTER TABLE library_paper_seeds MODIFY COLUMN owner_user_id BIGINT UNSIGNED NOT NULL');
+        }
+
+        $seedIdx = $tableIndexes('library_paper_seeds');
+        if (!isset($seedIdx['idx_paper_seeds_lib_id'])) {
+            $pdo->exec('ALTER TABLE library_paper_seeds ADD INDEX idx_paper_seeds_lib_id (library_id, id)');
+        }
+        if (!isset($seedIdx['idx_paper_seeds_owner_expired'])) {
+            $pdo->exec('ALTER TABLE library_paper_seeds ADD INDEX idx_paper_seeds_owner_expired (owner_user_id, expired_at)');
+        }
+
+        $gsIdx = $tableIndexes('game_sessions');
+        if (!isset($gsIdx['idx_game_sessions_status_expires_upd'])) {
+            $pdo->exec('ALTER TABLE game_sessions ADD INDEX idx_game_sessions_status_expires_upd (status, expires_at, updated_at)');
+        }
+        if (!isset($gsIdx['idx_game_sessions_host_status_exp'])) {
+            $pdo->exec('ALTER TABLE game_sessions ADD INDEX idx_game_sessions_host_status_exp (host_user_id, status, expires_at)');
+        }
+        if (!isset($gsIdx['idx_game_sessions_lib_status_exp'])) {
+            $pdo->exec('ALTER TABLE game_sessions ADD INDEX idx_game_sessions_lib_status_exp (library_id, status, expires_at)');
+        }
+
+        $issIdx = $tableIndexes('session_issued_seeds');
+        if (!isset($issIdx['idx_session_seeds_sess_source_round'])) {
+            $pdo->exec('ALTER TABLE session_issued_seeds ADD INDEX idx_session_seeds_sess_source_round (session_id, source, round_number)');
+        }
+        if (!isset($issIdx['idx_session_seeds_sess_round_source'])) {
+            $pdo->exec('ALTER TABLE session_issued_seeds ADD INDEX idx_session_seeds_sess_round_source (session_id, round_number, source)');
+        }
+
+        $libIdx = $tableIndexes('libraries');
+        if (!isset($libIdx['idx_libraries_source_pack_owner'])) {
+            $pdo->exec('ALTER TABLE libraries ADD INDEX idx_libraries_source_pack_owner (source_pack_id, owner_user_id)');
+        }
+
+        $stmt = $pdo->prepare(
+            "INSERT INTO site_settings (setting_key, setting_value, is_secret)
+             VALUES ('schema_version', '16', 0)
+             ON DUPLICATE KEY UPDATE setting_value = '16'"
+        );
+        $stmt->execute();
+
+        return true;
+    }
+
+    /**
      * Fast-path idempotent schema bootstrapper.
      * Normal requests do at most 1 tiny PK lookup on site_settings('schema_version').
      */
@@ -792,7 +911,7 @@ final class Database
 
         try {
             $ver = $pdo->query("SELECT setting_value FROM site_settings WHERE setting_key = 'schema_version' LIMIT 1")->fetchColumn();
-            if ($ver === '14') {
+            if ($ver === '16') {
                 self::$schemaEnsured = true;
                 return true;
             }
@@ -814,6 +933,8 @@ final class Database
         self::ensureCallRevealSchema($pdo);
         self::ensureGuestModeSchema($pdo);
         self::ensureMarketingOptInSchema($pdo);
+        self::ensureGoogleAuthSchema($pdo);
+        self::ensurePerformanceIndexesSchema($pdo);
         self::$schemaEnsured = true;
         return true;
     }
