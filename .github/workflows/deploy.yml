@@ -162,10 +162,10 @@ jobs:
           echo "Published ultimatebingoparty.zip to private repo ${TARGET_REPO} (${TAG})."
 
   deploy-spotlight:
-    needs: build-standalone-zip
-    if: github.ref_name == 'main'
+    needs: smoke-test
+    if: github.ref_name == 'stage'
     runs-on: ubuntu-latest
-    environment: production
+    environment: stage
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
