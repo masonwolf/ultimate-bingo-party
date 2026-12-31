@@ -836,15 +836,14 @@ body.theme-light .tv-code-val { background: #1e3a8a; color: #ffffff; }
   left: 0;
   width: 100vw;
   height: 100vh;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
   z-index: 9999;
   background: rgba(3, 6, 16, 0.9);
   display: flex;
   align-items: center;
   justify-content: center;
+  align-content: center;
+  gap: 28px;
+  flex-wrap: wrap;
   padding: 40px;
   text-align: center;
 }
@@ -859,7 +858,9 @@ body.theme-light .tv-code-val { background: #1e3a8a; color: #ffffff; }
   flex-direction: column;
   align-items: center;
   gap: 24px;
-  max-width: 90vw;
+  flex: 1 1 320px;
+  min-width: 0;
+  max-width: min(90vw, 720px);
 }
 
 .result-overlay-title {

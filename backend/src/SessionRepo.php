@@ -2238,6 +2238,12 @@ final class SessionRepo
                     $callerState['timerRemainingMs'] = null;
                     $callerState['pauseOverlayVisible'] = false;
                     $callerState['wasRunningBeforeOverlay'] = false;
+                    $rnd = max(1, (int)($row['round_number'] ?? 1));
+                    $pdo->prepare(
+                        "UPDATE session_bingo_claims
+                         SET status = 'superseded', resolved_at = UTC_TIMESTAMP()
+                         WHERE session_id = :sid AND round_number = :rnd AND status IN ('pending', 'verifying')"
+                    )->execute([':sid' => $sessionId, ':rnd' => $rnd]);
                     $eventType = 'ROUND_SUMMARY';
                     $changed = true;
                     break;
@@ -3981,7 +3987,27 @@ final class SessionRepo
             $claimStatus = (string)($claim['status'] ?? '');
             $claimName = (string)($claim['display_name'] ?? 'Player');
 
-            if ($result === 'verifying' && $claimStatus !== 'pending') {
+            $activeVerifyingId = ($callerState['verifyingClaimId'] !== null) ? (int)$callerState['verifyingClaimId'] : 0;
+            $hasActiveOverlay = is_array($callerState['overlayState'] ?? null)
+                && in_array(strtolower((string)($callerState['overlayState']['type'] ?? '')), ['verifying', 'bingo'], true);
+            $earlierPending = false;
+            if ($result === 'verifying' && $claimStatus === 'pending') {
+                $eStmt = $pdo->prepare(
+                    "SELECT id FROM session_bingo_claims
+                     WHERE session_id = :sid AND round_number = :rnd AND status = 'pending' AND id < :cid
+                     LIMIT 1"
+                );
+                $eStmt->execute([':sid' => $sid, ':rnd' => (int)$claim['round_number'], ':cid' => $claimId]);
+                $earlierPending = ($eStmt->fetch() !== false);
+            }
+            if (
+                $result === 'verifying' && (
+                    $claimStatus !== 'pending' ||
+                    ($activeVerifyingId > 0 && $activeVerifyingId !== $claimId) ||
+                    $hasActiveOverlay ||
+                    $earlierPending
+                )
+            ) {
                 $alreadyClaimed = true;
                 $finalRow = $sess;
                 $pdo->commit();

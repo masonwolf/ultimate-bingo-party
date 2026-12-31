@@ -860,6 +860,9 @@ body.is-resizing {
   display: flex;
   align-items: center;
   justify-content: center;
+  align-content: center;
+  gap: 28px;
+  flex-wrap: wrap;
   padding: 28px;
   text-align: center;
 }
@@ -874,7 +877,9 @@ body.is-resizing {
   flex-direction: column;
   align-items: center;
   gap: 20px;
-  max-width: 92vw;
+  flex: 1 1 320px;
+  min-width: 0;
+  max-width: min(92vw, 720px);
 }
 
 .result-overlay-player {

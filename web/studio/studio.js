@@ -3284,6 +3284,7 @@
         body: { claimId: claimId, result: 'verifying' }
       });
       if (leaseRes && leaseRes.alreadyClaimed) {
+        resolvingClaimIds.delete(claimId);
         if (leaseRes.sessionState) {
           await applyAuthoritativeSessionState(leaseRes.sessionState);
         }

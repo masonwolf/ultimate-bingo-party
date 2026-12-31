@@ -895,6 +895,7 @@
   }
 
   function renderOverlayVerifiedCard(ov, cfg) {
+    try {
     const existing = dom.resultOverlay ? dom.resultOverlay.querySelector('.verify-overlay-card') : null;
     const st = ov ? String(ov.status || ov.type || '').toLowerCase() : '';
     const seed = ov && Number(ov.seed) > 0 ? Number(ov.seed) : 0;
@@ -917,6 +918,11 @@
       freeSpace: freeSpace,
       freeText: 'FREE'
     });
+    const cells = (check && check.card && Array.isArray(check.card.cells)) ? check.card.cells : [];
+    if (cells.length === 0) {
+      if (existing) existing.remove();
+      return;
+    }
     const colLabels = resolveColumnLabels(state.columnLabels);
     const colColors = resolveColumnColors(state.columnColors);
     const winSet = new Set();
@@ -930,7 +936,7 @@
 
     const wrap = existing || document.createElement('div');
     wrap.className = 'verify-overlay-card';
-    wrap.style.cssText = 'margin-top:18px; width:min(560px, 78vw); background:rgba(15,23,42,0.92); border:2px solid rgba(255,255,255,0.22); border-radius:16px; padding:14px; box-shadow:0 18px 46px rgba(0,0,0,0.5);';
+    wrap.style.cssText = 'flex: 0 0 auto; width:min(520px, 46vw); max-width:min(520px, 46vw); background:rgba(15,23,42,0.92); border:2px solid rgba(255,255,255,0.22); border-radius:16px; padding:14px; box-shadow:0 18px 46px rgba(0,0,0,0.5);';
     wrap.innerHTML = '';
 
     const hdrGrid = document.createElement('div');
@@ -945,7 +951,7 @@
 
     const cellsWrap = document.createElement('div');
     cellsWrap.style.cssText = 'position:relative; display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:6px;';
-    check.card.forEach((cell, idx) => {
+    cells.forEach((cell, idx) => {
       const d = document.createElement('div');
       const isWin = winSet.has(idx);
       const isMatched = Boolean(cell.isFree || cell.matched);
@@ -1018,6 +1024,9 @@
     wrap.appendChild(cellsWrap);
     if (!existing) {
       dom.resultOverlay.appendChild(wrap);
+    }
+    } catch (err) {
+      console.error('[OverlayCard]', err);
     }
   }
 
