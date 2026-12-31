@@ -110,6 +110,8 @@
   let hostTokenParam = '';
   let hostNameParam = '';
   let isHostPaused = false;
+  let isRoundEnded = false;
+  let isDisqualified = false;
 
   function sanitizeCode(raw) {
     return String(raw || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
@@ -265,9 +267,19 @@
   function updateBingoButtonState() {
     const btn = dom.btnClaimBingo;
     if (!btn) return;
+    if (isDisqualified) {
+      btn.disabled = true;
+      btn.textContent = '❌ Disqualified — False Bingo';
+      return;
+    }
     if (allPlayerCardsWon()) {
       btn.disabled = true;
       btn.textContent = '🏆 WINNER — All Cards Won!';
+      return;
+    }
+    if (isRoundEnded) {
+      btn.disabled = true;
+      btn.textContent = 'Round Ended';
       return;
     }
     if (isHostPaused) {
@@ -367,7 +379,13 @@
             'bingo'
           );
         } else if (st === 'no_bingo') {
-          setClaimStatusBanner('No Bingo — unlocks on next draw', 'no-bingo');
+          if (data.disqualified || data.claim.disqualified) {
+            isDisqualified = true;
+            setClaimStatusBanner('False Bingo — disqualified for this round', 'no-bingo');
+            renderPlayerCards();
+          } else {
+            setClaimStatusBanner('No Bingo — unlocks on next draw', 'no-bingo');
+          }
         } else if (st === 'superseded') {
           lastClaimedDraw = -1;
           setClaimStatusBanner('Claim superseded — waiting for next draw', '');
@@ -391,6 +409,8 @@
     activeClaimId = null;
     claimSubmitting = false;
     lastClaimedDraw = -1;
+    isRoundEnded = false;
+    isDisqualified = false;
     wonSeeds = new Set();
     setClaimStatusBanner('', '');
 
@@ -415,6 +435,8 @@
     activeClaimId = null;
     claimSubmitting = false;
     lastClaimedDraw = -1;
+    isRoundEnded = false;
+    isDisqualified = false;
     wonSeeds = new Set();
     setClaimStatusBanner('', '');
 
@@ -526,12 +548,14 @@
           liveDrawnCount = newDraw;
           liveMinDraws = newMin;
           isHostPaused = Boolean(hb.ps);
+          isRoundEnded = Boolean(hb.re);
           handleBoardResetKeepCards();
           return;
         }
 
         if (newRound > currentRound) {
           currentBoardResetSeq = newBr;
+          isRoundEnded = false;
           handleNewRoundDetected(newRound, priceCents);
           return;
         }
@@ -540,6 +564,7 @@
         liveDrawnCount = newDraw;
         liveMinDraws = newMin;
         isHostPaused = Boolean(hb.ps);
+        isRoundEnded = Boolean(hb.re);
 
         if (drawAdvanced && activeClaimId === null && lastClaimedDraw >= 0 && liveDrawnCount > lastClaimedDraw) {
           setClaimStatusBanner('', '');
@@ -556,7 +581,7 @@
   }
 
   async function submitBingoClaim() {
-    if (isHostPaused) return;
+    if (isDisqualified || isRoundEnded || isHostPaused) return;
     if (!activeGame || !activeGame.code || claimSubmitting || activeClaimId !== null) return;
     if (allPlayerCardsWon()) return;
     if (liveDrawnCount < liveMinDraws || liveDrawnCount <= lastClaimedDraw) return;
@@ -582,6 +607,13 @@
         claimSubmitting = false;
         if (resp.status === 400) {
           lastClaimedDraw = -1;
+        }
+        if (data && data.roundEnded) {
+          isRoundEnded = true;
+        }
+        if (data && data.disqualified) {
+          isDisqualified = true;
+          renderPlayerCards();
         }
         setClaimStatusBanner((data && data.error) || 'Could not submit BINGO! claim.', 'no-bingo');
         updateBingoButtonState();
@@ -1134,6 +1166,23 @@
     await Renderer.renderCard(ctx, cardEntry.card, tpl, 0, 0, cw, ch, {
       showDesignGuides: false
     });
+
+    if (isDisqualified) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(127, 29, 29, 0.22)';
+      ctx.fillRect(0, 0, cw, ch);
+      ctx.strokeStyle = '#dc2626';
+      ctx.lineWidth = Math.max(8, Math.round(Math.min(cw, ch) * 0.055));
+      ctx.lineCap = 'round';
+      const pad = Math.round(Math.min(cw, ch) * 0.08);
+      ctx.beginPath();
+      ctx.moveTo(pad, pad);
+      ctx.lineTo(cw - pad, ch - pad);
+      ctx.moveTo(cw - pad, pad);
+      ctx.lineTo(pad, ch - pad);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     const cellsRect = Renderer.getCellsRect(cw, ch, tpl);
     const stampSize = Math.max(12, Math.floor(Math.min(cellsRect.w / 5, cellsRect.h / 5) * 0.78));

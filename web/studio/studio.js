@@ -90,6 +90,8 @@
       showNumberOnOverlay: false,
       includeCurrentInHistory: true,
       enableBingoFlash: true,
+      showVerifiedCardOnDisplay: false,
+      disqualifyOnFalseBingo: false,
       bingoMessage: 'BINGO',
       bingoColor: '#fbbf24',
       bingoFlashSpeed: 0.65,
@@ -1070,6 +1072,7 @@
     const cs = ss.callerState;
     if (cs && typeof cs === 'object') {
       state.callerState = cs;
+      renderVerifyBundlePicker(getActiveLib());
       const revealPatch = {};
       if (typeof cs.showColumn === 'boolean') {
         state.showColumn = cs.showColumn;
@@ -2579,6 +2582,86 @@
     if (body) body.classList.toggle('is-collapsed', !isExpanded);
     if (toggle) toggle.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
     if (caret) caret.textContent = isExpanded ? '▾' : '▸';
+    renderVerifyBundlePicker(lib);
+  }
+
+  function getActivePaperBundleSelection(lib) {
+    const bundles = (lib && Array.isArray(lib.paperBundles)) ? lib.paperBundles : [];
+    const validLabels = new Set(bundles.map((b) => String(b.batchLabel || '')));
+    if (bundles.length === 0) {
+      return { bundles, selectedSet: new Set(), needsSelection: false, autoSelected: false };
+    }
+    const raw = (state.callerState && Array.isArray(state.callerState.activePaperBatches))
+      ? state.callerState.activePaperBatches
+      : null;
+    if (raw !== null) {
+      const selected = new Set(raw.map((s) => String(s || '')).filter((s) => validLabels.has(s)));
+      return {
+        bundles,
+        selectedSet: selected,
+        needsSelection: selected.size === 0 && bundles.length > 1,
+        autoSelected: false
+      };
+    }
+    if (bundles.length === 1) {
+      return {
+        bundles,
+        selectedSet: new Set([String(bundles[0].batchLabel || '')]),
+        needsSelection: false,
+        autoSelected: true
+      };
+    }
+    return { bundles, selectedSet: new Set(), needsSelection: true, autoSelected: false };
+  }
+
+  function renderVerifyBundlePicker(lib) {
+    const wrap = $('verifyBundlePicker');
+    const list = $('verifyBundleList');
+    const hint = $('verifyBundleHint');
+    if (!wrap || !list || !hint) return;
+    const sel = getActivePaperBundleSelection(lib);
+    if (sel.bundles.length === 0) {
+      wrap.style.display = 'none';
+      list.innerHTML = '';
+      return;
+    }
+    wrap.style.display = 'block';
+    if (sel.needsSelection) {
+      hint.textContent = 'Select paper bundle(s) in play before verifying paper cards:';
+      hint.style.color = '#fbbf24';
+    } else if (sel.autoSelected) {
+      hint.textContent = 'Paper bundle in play (auto-selected):';
+      hint.style.color = '';
+    } else {
+      hint.textContent = 'Paper bundle(s) in play (' + sel.selectedSet.size + ' of ' + sel.bundles.length + ' selected):';
+      hint.style.color = '';
+    }
+    list.innerHTML = '';
+    sel.bundles.forEach((b) => {
+      const rawLabel = String(b.batchLabel || '');
+      const lbl = document.createElement('label');
+      lbl.style.cssText = 'display:inline-flex; align-items:center; gap:6px; font-size:12.5px; cursor:pointer; user-select:none;';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = sel.selectedSet.has(rawLabel);
+      cb.addEventListener('change', async () => {
+        const cur = getActivePaperBundleSelection(getActiveLib()).selectedSet;
+        if (cb.checked) cur.add(rawLabel);
+        else cur.delete(rawLabel);
+        const nextBatches = Array.from(cur);
+        if (!state.callerState) state.callerState = {};
+        state.callerState.activePaperBatches = nextBatches;
+        renderVerifyBundlePicker(getActiveLib());
+        if (state.gameCode) {
+          await postCallerState({ action: 'set_active_paper_batches', batches: nextBatches });
+        }
+      });
+      const txt = document.createElement('span');
+      txt.textContent = (b.displayLabel || '(Unlabeled Batch)') + ' (' + Number(b.seedCount || 0) + ')';
+      lbl.appendChild(cb);
+      lbl.appendChild(txt);
+      list.appendChild(lbl);
+    });
   }
 
   function renderCallerControlCollapseStates() {
@@ -3732,20 +3815,41 @@
     }
     state.activeVerifiedSeed = seed;
 
-    const paperSet = new Set((lib && lib.paperSeeds) || []);
+    const paperSetAll = new Set((lib && lib.paperSeeds) || []);
+    const paperMeta = (lib && lib.paperSeedMeta) || {};
+    const bundleSel = getActivePaperBundleSelection(lib);
+    const paperSet = new Set();
+    paperSetAll.forEach((s) => {
+      const meta = paperMeta[String(s)];
+      const bLbl = meta && typeof meta.batchLabel === 'string' ? meta.batchLabel : '';
+      if (bundleSel.bundles.length === 0 || bundleSel.selectedSet.has(bLbl)) {
+        paperSet.add(s);
+      }
+    });
     const sessionSeedsMap = state.sessionIssuedSeeds || {};
     const regSeeds = new Set(paperSet);
     Object.keys(sessionSeedsMap).forEach((k) => {
       const n = parseInt(k, 10);
       if (n > 0) regSeeds.add(n);
     });
-    const hasLedger = regSeeds.size > 0;
-    const isRegistered = !hasLedger || regSeeds.has(seed);
+    const isPhoneSeed = Boolean(sessionSeedsMap[String(seed)] && sessionSeedsMap[String(seed)].source === 'mobile');
+    if (!isPhoneSeed && bundleSel.needsSelection && paperSetAll.has(seed)) {
+      const verdictEl = $('verifyVerdict');
+      verdictEl.style.display = 'block';
+      verdictEl.className = 'verify-verdict nobingo';
+      $('verdictTitle').textContent = '⚠️ Select Paper Bundle(s) First';
+      $('verdictDetail').textContent = 'This library has multiple paper bundles. Check which bundle(s) are in play before verifying paper Card #' + seed + '.';
+      renderVerifyBundlePicker(lib);
+      if (!silent) toast('Select the paper bundle(s) in play before verifying.', 'warn');
+      return { ok: false, error: 'Paper bundle selection required.' };
+    }
+    const isWrongBundle = !isPhoneSeed && bundleSel.bundles.length > 0 && paperSetAll.has(seed) && !paperSet.has(seed);
+    const hasLedger = regSeeds.size > 0 || paperSetAll.size > 0;
+    const isRegistered = !isWrongBundle && (!hasLedger || regSeeds.has(seed));
     const seedSource = sessionSeedsMap[String(seed)]
       ? (sessionSeedsMap[String(seed)].source === 'mobile' ? 'Phone Card' : 'Paper Card')
       : (paperSet.has(seed) ? 'Paper Card' : null);
 
-    const paperMeta = (lib && lib.paperSeedMeta) || {};
     const seedMetaEntry = paperMeta[String(seed)];
     const verifyFreeSpace = (seedSource === 'Paper Card' && seedMetaEntry && typeof seedMetaEntry.hasFreeSpace === 'boolean')
       ? seedMetaEntry.hasFreeSpace
@@ -3762,8 +3866,14 @@
     verdict.className = 'verify-verdict ' + (validWin ? 'bingo' : 'nobingo');
     const srcTag = seedSource ? (' (' + seedSource + ')') : '';
     if (!isRegistered) {
-      $('verdictTitle').textContent = '⚠️ Unregistered Card #' + seed;
-      $('verdictDetail').textContent = 'Card #' + seed + " wasn't found in this game's printed or phone cards.";
+      if (isWrongBundle) {
+        const bLbl = (seedMetaEntry && seedMetaEntry.batchLabel) ? seedMetaEntry.batchLabel : '(Unlabeled Batch)';
+        $('verdictTitle').textContent = '⚠️ Wrong Bundle — Card #' + seed;
+        $('verdictDetail').textContent = 'Card #' + seed + ' belongs to bundle "' + bLbl + '", which is not selected for this game.';
+      } else {
+        $('verdictTitle').textContent = '⚠️ Unregistered Card #' + seed;
+        $('verdictDetail').textContent = 'Card #' + seed + " wasn't found in this game's printed or phone cards.";
+      }
     } else if (check.hasBingo) {
       $('verdictTitle').textContent = '🎉 BINGO! Card #' + seed + srcTag;
       $('verdictDetail').textContent = 'Winning line(s): ' + (check.winningLines.length > 1 ? 'Multiple' : check.winningLines.map((l) => l.name).join(', '));
@@ -3805,6 +3915,7 @@
         type: validWin ? 'bingo' : 'no-bingo',
         status: validWin ? 'bingo' : 'no-bingo',
         seed: seed,
+        hasFreeSpace: verifyFreeSpace,
         linesText: validWin ? (check.winningLines.length > 1 ? 'Multiple' : check.winningLines.map((l) => l.name).join(', ')) : '',
         detailText: !isRegistered ? ('Card #' + seed + ' is not registered') : ('Card #' + seed),
         ts: Date.now()
@@ -4318,6 +4429,8 @@
     $('dispIncludeCurrent').checked = state.includeCurrentInHistory !== false;
     syncLabelRevealControls();
     $('dispEnableBingoFlash').checked = d.enableBingoFlash !== false;
+    if ($('dispShowVerifiedCard')) $('dispShowVerifiedCard').checked = Boolean(d.showVerifiedCardOnDisplay);
+    if ($('dispDisqualifyOnFalseBingo')) $('dispDisqualifyOnFalseBingo').checked = Boolean(d.disqualifyOnFalseBingo);
     $('dispBingoMsg').value = d.bingoMessage || 'BINGO';
     $('dispFlashSpeed').value = String(d.bingoFlashSpeed || 0.65);
     $('dispBingoColor').value = d.bingoColor || '#fbbf24';
@@ -6912,6 +7025,8 @@
     broadcastDisplayState();
   });
   bindDisplayCtrl('dispEnableBingoFlash', 'enableBingoFlash');
+  if ($('dispShowVerifiedCard')) bindDisplayCtrl('dispShowVerifiedCard', 'showVerifiedCardOnDisplay');
+  if ($('dispDisqualifyOnFalseBingo')) bindDisplayCtrl('dispDisqualifyOnFalseBingo', 'disqualifyOnFalseBingo');
   bindDisplayCtrl('dispBingoMsg', 'bingoMessage');
   bindDisplayCtrl('dispFlashSpeed', 'bingoFlashSpeed', (el) => parseFloat(el.value) || 0.65);
   bindDisplayCtrl('dispBingoColor', 'bingoColor');

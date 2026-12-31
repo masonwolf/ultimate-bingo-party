@@ -477,6 +477,9 @@
     return String(Number(it.number)) + '|' + String(it.label || '').trim().toLowerCase();
   }
 
+  const preloadedImageCache = new Map();
+  let pendingDisplayTimer = null;
+
   function preloadImages(items) {
     if (!Array.isArray(items)) return;
     items.forEach(function (item) {
@@ -484,8 +487,16 @@
       if (!imageUrl || preloadedImageUrls.has(imageUrl)) return;
       preloadedImageUrls.add(imageUrl);
       const image = new Image();
+      image.decoding = 'async';
+      preloadedImageCache.set(imageUrl, image);
+      image.onload = function () {
+        if (typeof image.decode === 'function') {
+          image.decode().catch(function () {});
+        }
+      };
       image.onerror = function () {
         preloadedImageUrls.delete(imageUrl);
+        preloadedImageCache.delete(imageUrl);
       };
       image.src = imageUrl;
     });
@@ -832,10 +843,89 @@
     dom.sessionOutroOverlay.style.display = 'flex';
   }
 
+  function renderOverlayVerifiedCard(overlayState, cfg) {
+    const existing = dom.resultOverlay ? dom.resultOverlay.querySelector('.verify-overlay-card') : null;
+    const st = overlayState ? String(overlayState.type || overlayState.status || '').toLowerCase() : '';
+    const seed = overlayState && Number(overlayState.seed) > 0 ? Number(overlayState.seed) : 0;
+    const shouldShow = Boolean(
+      dom.resultOverlay &&
+      cfg && cfg.showVerifiedCardOnDisplay &&
+      (st === 'bingo' || st === 'no-bingo') &&
+      seed > 0 &&
+      window.BingoCore && typeof window.BingoCore.verifyCardBingo === 'function' &&
+      lastState && Array.isArray(lastState.allItems) && lastState.allItems.length >= 24
+    );
+    if (!shouldShow) {
+      if (existing) existing.remove();
+      return;
+    }
+
+    const drawnKeys = new Set();
+    (lastState.drawnItems || []).forEach(function (it) {
+      if (it) drawnKeys.add(it.key || itemKey(it));
+    });
+    const freeSpace = (typeof overlayState.hasFreeSpace === 'boolean')
+      ? overlayState.hasFreeSpace
+      : (lastState.freeSpace !== false);
+    const check = window.BingoCore.verifyCardBingo(lastState.allItems, seed, drawnKeys, {
+      freeSpace: freeSpace,
+      freeText: 'FREE'
+    });
+    const colLabels = resolveColumnLabels(lastState.columnLabels);
+    const colColors = resolveColumnColors(lastState.columnColors);
+    const winSet = new Set();
+    if (check.hasBingo && Array.isArray(check.winningLines)) {
+      check.winningLines.forEach(function (line) {
+        if (line && Array.isArray(line.indices)) {
+          line.indices.forEach(function (idx) { winSet.add(idx); });
+        }
+      });
+    }
+
+    const wrap = existing || document.createElement('div');
+    wrap.className = 'verify-overlay-card';
+    wrap.style.cssText = 'margin-top:16px; width:min(520px, 86vw); background:rgba(15,23,42,0.92); border:2px solid rgba(255,255,255,0.22); border-radius:14px; padding:12px; box-shadow:0 16px 40px rgba(0,0,0,0.45);';
+    wrap.innerHTML = '';
+
+    const grid = document.createElement('div');
+    grid.style.cssText = 'display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:6px;';
+    for (let c = 0; c < 5; c++) {
+      const hdr = document.createElement('div');
+      hdr.style.cssText = 'text-align:center; font-weight:900; font-size:15px; padding:5px 4px; border-radius:7px; background:' + colColors[c] + '; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
+      hdr.textContent = colLabels[c];
+      grid.appendChild(hdr);
+    }
+    check.card.forEach(function (cell, idx) {
+      const d = document.createElement('div');
+      const isWin = winSet.has(idx);
+      const isMatched = Boolean(cell.isFree || cell.matched);
+      let bg = 'rgba(255,255,255,0.08)';
+      let fg = '#f8fafc';
+      let border = '1px solid rgba(255,255,255,0.14)';
+      if (isWin) {
+        bg = '#fbbf24';
+        fg = '#0f172a';
+        border = '2px solid #fef08a';
+      } else if (isMatched) {
+        bg = 'rgba(34,197,94,0.28)';
+        fg = '#dcfce7';
+        border = '1px solid rgba(74,222,128,0.65)';
+      }
+      d.style.cssText = 'aspect-ratio:1/1; display:flex; align-items:center; justify-content:center; text-align:center; padding:4px; border-radius:8px; font-weight:800; font-size:clamp(11px,1.5vh,14px); line-height:1.15; word-break:break-word; overflow:hidden; background:' + bg + '; color:' + fg + '; border:' + border + ';';
+      d.textContent = cell.isFree ? 'FREE' : (cell.label || String(cell.number || ''));
+      grid.appendChild(d);
+    });
+    wrap.appendChild(grid);
+    if (!existing) {
+      dom.resultOverlay.appendChild(wrap);
+    }
+  }
+
   function renderResultOverlay(overlayState, cfg) {
     const enabled = cfg.enableBingoFlash !== false;
     const st = overlayState ? String(overlayState.type || overlayState.status || '').toLowerCase() : '';
     if (!overlayState || (!enabled && st !== 'verifying' && st !== 'false_x')) {
+      renderOverlayVerifiedCard(null, cfg);
       dom.resultOverlay.style.display = 'none';
       dom.resultOverlay.style.visibility = 'hidden';
       dom.resultOverlay.hidden = true;
@@ -926,6 +1016,7 @@
       dom.resultOverlayHints.innerHTML =
         'Press <kbd>+</kbd> to draw next · Press <kbd>V</kbd> to verify another · <kbd>Esc</kbd> to dismiss';
     }
+    renderOverlayVerifiedCard(overlayState, cfg);
   }
 
   function buildFallbackJoinUrl(code) {
@@ -1070,7 +1161,45 @@
     // Left Stage: Current drawn picture with label overlaid on top (or column gradient for text-only, or pre-game QR)
     const allDrawn = allItems.length > 0 && drawnItems.length >= allItems.length;
     if (!keepTimer && state.autoDrawTimer !== undefined) {
-      applyAutoDrawTimer(state.autoDrawTimer);
+      const curImgUrl = (current && current.imageDataUrl) ? String(current.imageDataUrl).trim() : '';
+      const cachedCur = curImgUrl ? preloadedImageCache.get(curImgUrl) : null;
+      const curNeedsWait = Boolean(curImgUrl && state.autoDrawTimer && state.autoDrawTimer.active && !(cachedCur && cachedCur.complete && cachedCur.naturalWidth > 0));
+      if (curNeedsWait) {
+        pendingDisplayTimer = state.autoDrawTimer;
+        applyAutoDrawTimer(null);
+        const loader = cachedCur || new Image();
+        if (!cachedCur) {
+          loader.decoding = 'async';
+          preloadedImageCache.set(curImgUrl, loader);
+          preloadedImageUrls.add(curImgUrl);
+        }
+        const releaseTimer = function () {
+          if (pendingDisplayTimer) {
+            const t = Object.assign({}, pendingDisplayTimer, { _receivedAt: undefined, nextAtMs: null, remainingMs: Number(pendingDisplayTimer.durationSec || 15) * 1000 });
+            pendingDisplayTimer = null;
+            applyAutoDrawTimer(t);
+          }
+        };
+        if (loader.complete && loader.naturalWidth > 0) {
+          releaseTimer();
+        } else {
+          const prevLoad = loader.onload;
+          const prevErr = loader.onerror;
+          loader.onload = function (ev) {
+            if (typeof prevLoad === 'function') prevLoad.call(this, ev);
+            if (typeof loader.decode === 'function') loader.decode().then(releaseTimer, releaseTimer);
+            else releaseTimer();
+          };
+          loader.onerror = function (ev) {
+            if (typeof prevErr === 'function') prevErr.call(this, ev);
+            releaseTimer();
+          };
+          if (!cachedCur) loader.src = curImgUrl;
+        }
+      } else {
+        pendingDisplayTimer = null;
+        applyAutoDrawTimer(state.autoDrawTimer);
+      }
     }
     const finalDrawTimerRunning = allDrawn && autoDrawTimerMeta.active && (
       autoDrawTimerMeta.paused ||
@@ -2162,17 +2291,25 @@
       }
       hideDisplayJoinOverlay();
       const seq = Number(data.eventSeq) || 0;
+      const localStudioActive = isLocalStudioConnected() && receivedCallerState;
       if (!remoteHydrated || seq > lastRemoteEventSeq + 1) {
-        // When local Studio is still actively connected and we just started polling in the
-        // background, sync seq without overwriting a potentially newer in-memory local state.
-        if (!isLocalStudioConnected() || !receivedCallerState) {
+        // When local Studio is still actively connected, avoid overwriting a potentially
+        // newer in-memory local state and leave remoteHydrated=false so we fully hydrate
+        // immediately if local Studio later disconnects.
+        if (!localStudioActive) {
           hydrateRemoteState(data.state || {});
+          remoteHydrated = true;
         }
-        remoteHydrated = true;
         lastRemoteEventSeq = seq;
       } else if (seq > lastRemoteEventSeq && data.lastEvent && data.lastEvent.type) {
         lastRemoteEventSeq = seq;
-        applyRemoteEvent(String(data.lastEvent.type), data.lastEvent.payload || {});
+        if (!localStudioActive) {
+          if (remoteState.items.length === 0 && data.state && Array.isArray(data.state.items) && data.state.items.length > 0) {
+            hydrateRemoteState(data.state);
+          } else {
+            applyRemoteEvent(String(data.lastEvent.type), data.lastEvent.payload || {});
+          }
+        }
       }
     } catch (e) {
       remotePollFailedCount += 1;

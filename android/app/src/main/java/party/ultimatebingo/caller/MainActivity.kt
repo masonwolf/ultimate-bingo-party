@@ -190,6 +190,7 @@ class MainActivity : AppCompatActivity() {
                         onToggleFlashboard = vm::toggleFlashboard,
                         onToggleHistory = vm::toggleHistory,
                         onTogglePaperVerifier = vm::togglePaperVerifier,
+                        onTogglePaperBatch = vm::togglePaperBatch,
                         onPublishCode = vm::publishGameCode,
                         onEndCode = vm::endSession,
                         onShowQr = vm::setQrSheetVisible,

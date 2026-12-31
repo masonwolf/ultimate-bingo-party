@@ -527,6 +527,8 @@ class BingoCastManager(
         val effectiveWait = waitToShowLabel ?: s.waitToShowCallLabel
         put("includeCurrentInHistory", effectiveIncludeInHistory)
         put("enableBingoFlash", s.enableBingoFlash)
+        put("showVerifiedCardOnDisplay", s.showVerifiedCardOnDisplay)
+        put("disqualifyOnFalseBingo", s.disqualifyOnFalseBingo)
         put("bingoMessage", s.bingoMessage)
         put("bingoColor", s.bingoColor)
         put("bingoFlashSpeed", s.bingoFlashSpeed)

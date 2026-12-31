@@ -140,6 +140,7 @@ fun LiveCallerScreen(
     onToggleFlashboard: () -> Unit,
     onToggleHistory: () -> Unit,
     onTogglePaperVerifier: () -> Unit,
+    onTogglePaperBatch: (String) -> Unit = {},
     onPublishCode: (Boolean) -> Unit,
     onEndCode: (String) -> Unit,
     onShowQr: (Boolean) -> Unit,
@@ -1302,6 +1303,33 @@ fun LiveCallerScreen(
                         }
 
                         if (ui.showPaperVerifier || ui.verifyResult != null) {
+                            val bundles = ui.selectedLibrary?.paperBundles.orEmpty()
+                            if (bundles.isNotEmpty()) {
+                                val selectedSet = ui.activePaperBatches?.toSet()
+                                    ?: if (bundles.size == 1) setOf(bundles[0].batchLabel) else emptySet()
+                                val needsPick = bundles.size > 1 && selectedSet.isEmpty()
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = if (needsPick) "Select paper bundle(s) in play:" else "Paper bundle(s) in play:",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (needsPick) Color(0xFFFBBF24) else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    androidx.compose.foundation.layout.FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        bundles.forEach { b ->
+                                            val isSelected = b.batchLabel in selectedSet
+                                            FilterChip(
+                                                selected = isSelected,
+                                                onClick = { onTogglePaperBatch(b.batchLabel) },
+                                                label = { Text("${b.displayLabel} (${b.seedCount})", fontSize = 12.sp) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2227,6 +2255,34 @@ fun LiveCallerScreen(
                         checked = ds.enableBingoFlash,
                         onCheckedChange = { enabled ->
                             onUpdateDisplaySettings { it.copy(enableBingoFlash = enabled) }
+                        }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Show Verified Card on TV", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                    Switch(
+                        checked = ds.showVerifiedCardOnDisplay,
+                        onCheckedChange = { enabled ->
+                            onUpdateDisplaySettings { it.copy(showVerifiedCardOnDisplay = enabled) }
+                        }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Disqualify on False Bingo", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                    Switch(
+                        checked = ds.disqualifyOnFalseBingo,
+                        onCheckedChange = { enabled ->
+                            onUpdateDisplaySettings { it.copy(disqualifyOnFalseBingo = enabled) }
                         }
                     )
                 }

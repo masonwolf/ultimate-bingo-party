@@ -626,6 +626,8 @@ final class Auth
             'showNumberOnOverlay' => array_key_exists('showNumberOnOverlay', $in) ? (bool)$in['showNumberOnOverlay'] : false,
             'includeCurrentInHistory' => array_key_exists('includeCurrentInHistory', $in) ? (bool)$in['includeCurrentInHistory'] : true,
             'enableBingoFlash' => array_key_exists('enableBingoFlash', $in) ? (bool)$in['enableBingoFlash'] : true,
+            'showVerifiedCardOnDisplay' => array_key_exists('showVerifiedCardOnDisplay', $in) ? (bool)$in['showVerifiedCardOnDisplay'] : false,
+            'disqualifyOnFalseBingo' => array_key_exists('disqualifyOnFalseBingo', $in) ? (bool)$in['disqualifyOnFalseBingo'] : false,
             'bingoMessage' => $bingoMsg,
             'bingoColor' => $hexColor($in['bingoColor'] ?? null, '#fbbf24'),
             'bingoFlashSpeed' => $speed,

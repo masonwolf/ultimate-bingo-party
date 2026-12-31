@@ -892,10 +892,85 @@
     dom.sessionOutroOverlay.style.display = 'flex';
   }
 
+  function renderOverlayVerifiedCard(ov, cfg) {
+    const existing = dom.resultOverlay ? dom.resultOverlay.querySelector('.verify-overlay-card') : null;
+    const st = ov ? String(ov.status || ov.type || '').toLowerCase() : '';
+    const seed = ov && Number(ov.seed) > 0 ? Number(ov.seed) : 0;
+    const shouldShow = Boolean(
+      dom.resultOverlay &&
+      cfg && cfg.showVerifiedCardOnDisplay &&
+      (st === 'bingo' || st === 'no-bingo') &&
+      seed > 0 &&
+      Core && typeof Core.verifyCardBingo === 'function' &&
+      Array.isArray(state.items) && state.items.length >= 24
+    );
+    if (!shouldShow) {
+      if (existing) existing.remove();
+      return;
+    }
+
+    const freeSpace = (typeof ov.hasFreeSpace === 'boolean')
+      ? ov.hasFreeSpace
+      : (state.hasFreeSpace !== false);
+    const check = Core.verifyCardBingo(state.items, seed, new Set((state.drawnKeys || []).map(String)), {
+      freeSpace: freeSpace,
+      freeText: 'FREE'
+    });
+    const colLabels = resolveColumnLabels(state.columnLabels);
+    const colColors = resolveColumnColors(state.columnColors);
+    const winSet = new Set();
+    if (check.hasBingo && Array.isArray(check.winningLines)) {
+      check.winningLines.forEach((line) => {
+        if (line && Array.isArray(line.indices)) {
+          line.indices.forEach((idx) => winSet.add(idx));
+        }
+      });
+    }
+
+    const wrap = existing || document.createElement('div');
+    wrap.className = 'verify-overlay-card';
+    wrap.style.cssText = 'margin-top:18px; width:min(560px, 78vw); background:rgba(15,23,42,0.92); border:2px solid rgba(255,255,255,0.22); border-radius:16px; padding:14px; box-shadow:0 18px 46px rgba(0,0,0,0.5);';
+    wrap.innerHTML = '';
+
+    const grid = document.createElement('div');
+    grid.style.cssText = 'display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:7px;';
+    for (let c = 0; c < 5; c++) {
+      const hdr = document.createElement('div');
+      hdr.style.cssText = 'text-align:center; font-weight:900; font-size:17px; padding:6px 4px; border-radius:8px; background:' + colColors[c] + '; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
+      hdr.textContent = colLabels[c];
+      grid.appendChild(hdr);
+    }
+    check.card.forEach((cell, idx) => {
+      const d = document.createElement('div');
+      const isWin = winSet.has(idx);
+      const isMatched = Boolean(cell.isFree || cell.matched);
+      let bg = 'rgba(255,255,255,0.08)';
+      let fg = '#f8fafc';
+      let border = '1px solid rgba(255,255,255,0.14)';
+      if (isWin) {
+        bg = '#fbbf24';
+        fg = '#0f172a';
+        border = '2px solid #fef08a';
+      } else if (isMatched) {
+        bg = 'rgba(34,197,94,0.28)';
+        fg = '#dcfce7';
+        border = '1px solid rgba(74,222,128,0.65)';
+      }
+      d.style.cssText = 'aspect-ratio:1/1; display:flex; align-items:center; justify-content:center; text-align:center; padding:5px; border-radius:9px; font-weight:800; font-size:clamp(12px,1.7vh,16px); line-height:1.15; word-break:break-word; overflow:hidden; background:' + bg + '; color:' + fg + '; border:' + border + ';';
+      d.textContent = cell.isFree ? 'FREE' : (cell.label || String(cell.number || ''));
+      grid.appendChild(d);
+    });
+    wrap.appendChild(grid);
+    if (!existing) {
+      dom.resultOverlay.appendChild(wrap);
+    }
+  }
+
   function renderResultOverlay() {
     const cfg = state.displaySettings || {};
     const ov = state.overlayState;
     if (!ov || (cfg.enableBingoFlash === false && ov.status !== 'verifying' && ov.status !== 'false_x')) {
+      renderOverlayVerifiedCard(null, cfg);
       dom.resultOverlay.classList.remove('is-bingo', 'is-no-bingo', 'is-verifying', 'is-false-x');
       dom.resultOverlay.style.display = 'none';
       dom.resultOverlay.style.visibility = 'hidden';
@@ -974,6 +1049,7 @@
       dom.resultOverlayTitle.textContent = (cfg.noBingoMessage || 'No Bingo').trim() || 'No Bingo';
       dom.resultOverlayDetail.textContent = ov.detailText || (ov.playerName ? String(ov.playerName).toUpperCase() : (ov.seed ? ('Card #' + ov.seed) : ''));
     }
+    renderOverlayVerifiedCard(ov, cfg);
   }
 
   function renderAll() {
@@ -1113,7 +1189,12 @@
             dom.stageBackdrop.style.opacity = '0.92';
             dom.stageOverlay.style.opacity = '1';
             if (deferredTimer) {
-              const t = Object.assign({}, deferredTimer, { _receivedAt: deferredTimerSavedAt });
+              const t = Object.assign({}, deferredTimer);
+              delete t._receivedAt;
+              t.nextAtMs = null;
+              if (Number(t.durationSec) > 0 && !t.paused) {
+                t.remainingMs = Number(t.durationSec) * 1000;
+              }
               deferredTimer = null;
               applyAutoDrawTimer(t);
             }
@@ -1438,7 +1519,7 @@
         dom.preloadOverlay.hidden = true;
       };
       showPreload();
-      const safetyTimer = setTimeout(hidePreload, 12000);
+      const safetyTimer = setTimeout(hidePreload, 25000);
       const markOne = function () {
         preloadDone++;
         preloadPending--;
