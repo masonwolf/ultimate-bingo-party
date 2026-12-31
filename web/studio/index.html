@@ -584,10 +584,6 @@
             <span id="callerScreenHint" class="card-desc" style="margin:0; font-size:12px; display:none;">Start a game session below to launch the display or cast to TV.</span>
           </div>
           <div class="toolbar-group">
-            <label id="callerShowQrWrap" class="checkbox-row" style="display:none; margin:0 8px 0 0; white-space:nowrap;">
-              <input id="chkCallerShowQr" type="checkbox" checked />
-              <span>Show QR code</span>
-            </label>
             <button id="btnCastToTv" class="btn btn-warn" type="button" title="Cast Audience Display to a Chromecast or Google TV">📺 Cast to TV</button>
             <button id="btnCallerDisplaySettings" class="btn btn-sm" type="button" title="Open Gameplay Settings">⚙️ Gameplay Settings</button>
             <button id="btnLaunchDisplay" class="btn btn-primary caller-desktop-only" type="button">🖥️ Launch Audience Display</button>
@@ -812,6 +808,11 @@
               </div>
 
               <div id="callerPhoneCardsBody" class="collapsible-body">
+                <label id="callerDisableElectronicWrap" class="checkbox-row" style="margin:0 0 12px; display:inline-flex; align-items:center; gap:8px;">
+                  <input id="chkDisableElectronic" type="checkbox" />
+                  <span><strong>Disable electronic participation</strong> <span class="card-desc" style="margin:0;">(paper cards only — hides QR code, join link, and room code on audience display / Chromecast)</span></span>
+                </label>
+
                 <div class="toolbar" style="margin-bottom:12px; padding:9px 12px; border-radius:10px; background:var(--bg); border:1px solid var(--border); flex-wrap:wrap; gap:10px; justify-content:space-between;">
                   <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
                     <div style="display:flex; align-items:center; gap:8px;">

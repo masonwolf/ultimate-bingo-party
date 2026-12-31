@@ -28,6 +28,8 @@
     stageBox: document.getElementById('stageBox'),
     stageWaiting: document.getElementById('stageWaiting'),
     stageWaitingDefault: document.getElementById('stageWaitingDefault'),
+    stageWaitingTitle: document.getElementById('stageWaitingTitle'),
+    stageWaitingSubtitle: document.getElementById('stageWaitingSubtitle'),
     stageJoinQrWrap: document.getElementById('stageJoinQrWrap'),
     stageJoinQrBox: document.getElementById('stageJoinQrBox'),
     stageJoinQrUrl: document.getElementById('stageJoinQrUrl'),
@@ -53,6 +55,7 @@
     resultOverlayPlayer: document.getElementById('resultOverlayPlayer'),
     resultOverlayTitle: document.getElementById('resultOverlayTitle'),
     resultOverlayDetail: document.getElementById('resultOverlayDetail'),
+    resultOverlayEndRoundBtn: document.getElementById('resultOverlayEndRoundBtn'),
     resultOverlayHints: document.getElementById('resultOverlayHints'),
     roundSummaryOverlay: document.getElementById('roundSummaryOverlay'),
     roundSummaryHeading: document.getElementById('roundSummaryHeading'),
@@ -849,7 +852,6 @@
     const seed = overlayState && Number(overlayState.seed) > 0 ? Number(overlayState.seed) : 0;
     const shouldShow = Boolean(
       dom.resultOverlay &&
-      cfg && cfg.showVerifiedCardOnDisplay &&
       (st === 'bingo' || st === 'no-bingo') &&
       seed > 0 &&
       window.BingoCore && typeof window.BingoCore.verifyCardBingo === 'function' &&
@@ -887,14 +889,18 @@
     wrap.style.cssText = 'margin-top:16px; width:min(520px, 86vw); background:rgba(15,23,42,0.92); border:2px solid rgba(255,255,255,0.22); border-radius:14px; padding:12px; box-shadow:0 16px 40px rgba(0,0,0,0.45);';
     wrap.innerHTML = '';
 
-    const grid = document.createElement('div');
-    grid.style.cssText = 'display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:6px;';
+    const hdrGrid = document.createElement('div');
+    hdrGrid.style.cssText = 'display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:6px; margin-bottom:6px;';
     for (let c = 0; c < 5; c++) {
       const hdr = document.createElement('div');
       hdr.style.cssText = 'text-align:center; font-weight:900; font-size:15px; padding:5px 4px; border-radius:7px; background:' + colColors[c] + '; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
       hdr.textContent = colLabels[c];
-      grid.appendChild(hdr);
+      hdrGrid.appendChild(hdr);
     }
+    wrap.appendChild(hdrGrid);
+
+    const cellsWrap = document.createElement('div');
+    cellsWrap.style.cssText = 'position:relative; display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:6px;';
     check.card.forEach(function (cell, idx) {
       const d = document.createElement('div');
       const isWin = winSet.has(idx);
@@ -913,9 +919,59 @@
       }
       d.style.cssText = 'aspect-ratio:1/1; display:flex; align-items:center; justify-content:center; text-align:center; padding:4px; border-radius:8px; font-weight:800; font-size:clamp(11px,1.5vh,14px); line-height:1.15; word-break:break-word; overflow:hidden; background:' + bg + '; color:' + fg + '; border:' + border + ';';
       d.textContent = cell.isFree ? 'FREE' : (cell.label || String(cell.number || ''));
-      grid.appendChild(d);
+      cellsWrap.appendChild(d);
     });
-    wrap.appendChild(grid);
+
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    const addLine = function (svg, x1, y1, x2, y2, stroke, width) {
+      const el = document.createElementNS(SVG_NS, 'line');
+      el.setAttribute('x1', String(x1));
+      el.setAttribute('y1', String(y1));
+      el.setAttribute('x2', String(x2));
+      el.setAttribute('y2', String(y2));
+      el.setAttribute('stroke', stroke);
+      el.setAttribute('stroke-width', String(width));
+      el.setAttribute('stroke-linecap', 'round');
+      svg.appendChild(el);
+    };
+
+    if (st === 'bingo' && Array.isArray(check.winningLines) && check.winningLines.length > 0) {
+      const svg = document.createElementNS(SVG_NS, 'svg');
+      svg.setAttribute('viewBox', '0 0 100 100');
+      svg.setAttribute('preserveAspectRatio', 'none');
+      svg.style.cssText = 'position:absolute; inset:0; width:100%; height:100%; pointer-events:none;';
+      let drewLine = false;
+      check.winningLines.forEach(function (line) {
+        if (!line || !Array.isArray(line.indices) || line.indices.length !== 5) return;
+        const rows = new Set(line.indices.map(function (idx) { return Math.floor(idx / 5); }));
+        const cols = new Set(line.indices.map(function (idx) { return idx % 5; }));
+        const isMainDiag = line.indices.every(function (idx) { return idx % 6 === 0; });
+        const isAntiDiag = line.indices.every(function (idx) { return idx % 4 === 0 && idx > 0 && idx < 24; });
+        if (rows.size !== 1 && cols.size !== 1 && !isMainDiag && !isAntiDiag) return;
+        const i0 = Math.min.apply(null, line.indices);
+        const i1 = Math.max.apply(null, line.indices);
+        const x1 = ((i0 % 5) + 0.5) * 20;
+        const y1 = (Math.floor(i0 / 5) + 0.5) * 20;
+        const x2 = ((i1 % 5) + 0.5) * 20;
+        const y2 = (Math.floor(i1 / 5) + 0.5) * 20;
+        addLine(svg, x1, y1, x2, y2, 'rgba(15,23,42,0.75)', 5.5);
+        addLine(svg, x1, y1, x2, y2, '#fde047', 3);
+        drewLine = true;
+      });
+      if (drewLine) cellsWrap.appendChild(svg);
+    } else if (st === 'no-bingo') {
+      const svg = document.createElementNS(SVG_NS, 'svg');
+      svg.setAttribute('viewBox', '0 0 100 100');
+      svg.setAttribute('preserveAspectRatio', 'none');
+      svg.style.cssText = 'position:absolute; inset:0; width:100%; height:100%; pointer-events:none;';
+      addLine(svg, 8, 8, 92, 92, 'rgba(15,23,42,0.55)', 11);
+      addLine(svg, 92, 8, 8, 92, 'rgba(15,23,42,0.55)', 11);
+      addLine(svg, 8, 8, 92, 92, 'rgba(239,68,68,0.88)', 7);
+      addLine(svg, 92, 8, 8, 92, 'rgba(239,68,68,0.88)', 7);
+      cellsWrap.appendChild(svg);
+    }
+
+    wrap.appendChild(cellsWrap);
     if (!existing) {
       dom.resultOverlay.appendChild(wrap);
     }
@@ -936,12 +992,18 @@
         dom.resultOverlayPlayer.textContent = '';
         dom.resultOverlayPlayer.style.display = 'none';
       }
+      if (dom.resultOverlayEndRoundBtn) {
+        dom.resultOverlayEndRoundBtn.style.display = 'none';
+      }
       return;
     }
 
     const isVerifying = st === 'verifying';
     const isFalseX = st === 'false_x';
     const isBingo = st === 'bingo';
+    if (dom.resultOverlayEndRoundBtn) {
+      dom.resultOverlayEndRoundBtn.style.display = isBingo ? 'inline-flex' : 'none';
+    }
     const speedSec = Math.max(0.15, Math.min(3, parseFloat(cfg.bingoFlashSpeed) || 0.65));
 
     dom.resultOverlay.hidden = false;
@@ -1140,7 +1202,8 @@
     // Projected Game Code badge for mobile players (always shown when a Game Code is active)
     const effectiveGameCode = state.gameCode || urlGameCode || null;
     const showCode = Boolean(effectiveGameCode);
-    if (showCode) {
+    const showCodeBadge = showCode && (state.showQrLobby !== false);
+    if (showCodeBadge) {
       dom.gameCodeBadge.style.display = 'inline-flex';
       dom.gameCodeVal.textContent = String(effectiveGameCode);
       if (state.joinUrlShort && !/^127\.0\.0\.1|^localhost/i.test(state.joinUrlShort)) {
@@ -1233,6 +1296,12 @@
       dom.stageBackdrop.style.display = 'none';
       dom.stageImageWrap.style.display = 'none';
       dom.stageOverlay.style.display = 'none';
+      if (dom.stageWaitingTitle) {
+        dom.stageWaitingTitle.textContent = 'Waiting to Begin';
+      }
+      if (dom.stageWaitingSubtitle) {
+        dom.stageWaitingSubtitle.textContent = (cfg.title || state.libraryName || '');
+      }
       renderPreGameQr(showCode, effectiveGameCode, state.joinUrlFull || null, state.joinUrlShort || null, state.showQrLobby, state.players);
     } else {
       dom.stageWaiting.style.display = 'none';
@@ -2356,6 +2425,14 @@
     dom.displayJoinForm.addEventListener('submit', function (e) {
       e.preventDefault();
       startRemoteDisplaySync(dom.displayCodeInput ? dom.displayCodeInput.value : '');
+    });
+  }
+
+  if (dom.resultOverlayEndRoundBtn) {
+    dom.resultOverlayEndRoundBtn.addEventListener('click', function () {
+      if (typeof sync !== 'undefined' && sync && typeof sync.send === 'function') {
+        sync.send('CMD_END_ROUND', { ts: Date.now() });
+      }
     });
   }
 

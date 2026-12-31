@@ -43,7 +43,8 @@ final class SessionRepo
 
     /**
      * Delegates per-session active player limits to the optional Pro plugin hook.
-     * Standalone open-core installs (without ultimate-bingo-pro) allow unlimited players.
+     * Standalone open-core installs (without ultimate-bingo-pro) fall back to the
+     * core server-wide Platform Defaults limit.
      *
      * @param array<string, mixed> $sessionRow
      */
@@ -52,7 +53,7 @@ final class SessionRepo
         if (class_exists('\\BingoStudioPro\\ProStoreRepo') && method_exists('\\BingoStudioPro\\ProStoreRepo', 'getEffectiveMaxPlayers')) {
             return \BingoStudioPro\ProStoreRepo::getEffectiveMaxPlayers($pdo, $sessionRow);
         }
-        return null;
+        return max(1, (int)(SettingsRepo::getBaseLimits($pdo)['maxPlayersPerGame'] ?? 100));
     }
 
     public static function sanitizeCode(string $raw): ?string
@@ -2550,6 +2551,13 @@ final class SessionRepo
                 'error' => 'This game session has ended.',
             ]);
         }
+        if (array_key_exists('show_qr_lobby', $row) && empty($row['show_qr_lobby'])) {
+            Http::json(403, [
+                'ok' => false,
+                'electronicDisabled' => true,
+                'error' => 'Electronic participation is disabled for this game. Paper cards only.',
+            ]);
+        }
         $drawnCount = self::countDrawnKeys(is_string($row['drawn_keys_json'] ?? null) ? $row['drawn_keys_json'] : null);
         $effectiveFreeSpace = self::resolveHasFreeSpace($row);
         $minDraws = self::minDrawsForFreeSpace($effectiveFreeSpace);
@@ -2644,6 +2652,15 @@ final class SessionRepo
                 ]);
             }
 
+            if (array_key_exists('show_qr_lobby', $row) && empty($row['show_qr_lobby'])) {
+                $pdo->rollBack();
+                Http::json(403, [
+                    'ok' => false,
+                    'electronicDisabled' => true,
+                    'error' => 'Electronic participation is disabled for this game. Paper cards only.',
+                ]);
+            }
+
             $sessionId = (int)$row['id'];
             $priceCents = max(0, (int)$row['card_price_cents']);
             $maxCards = max(1, min(20, (int)$row['max_cards_per_player']));
@@ -2672,13 +2689,29 @@ final class SessionRepo
                     if ($activePlayers >= $maxPlayers) {
                         $pdo->rollBack();
                         $isGuestRoom = ($row['host_token_id'] ?? null) !== null;
+                        $hasProPlugin = class_exists('\\BingoStudioPro\\ProStoreRepo');
+                        $isProHost = false;
+                        if (!$isGuestRoom && class_exists('\\BingoStudio\\Auth')) {
+                            $hostId = (int)($row['host_user_id'] ?? 0);
+                            if ($hostId > 0) {
+                                $uStmt = $pdo->prepare('SELECT id, role, plan FROM users WHERE id = :uid LIMIT 1');
+                                $uStmt->execute([':uid' => $hostId]);
+                                $hostRow = $uStmt->fetch();
+                                $isProHost = is_array($hostRow) && \BingoStudio\Auth::isProUser($hostRow, $pdo);
+                            }
+                        }
+                        if ($isGuestRoom) {
+                            $limitError = 'This guest game is full (max ' . $maxPlayers . ' players).';
+                        } elseif (!$hasProPlugin || $isProHost) {
+                            $limitError = 'This game is full (max ' . $maxPlayers . ' players).';
+                        } else {
+                            $limitError = 'This game has reached the free account limit of ' . $maxPlayers . ' players. The host can upgrade to Pro for higher player limits.';
+                        }
                         Http::json(403, [
                             'ok' => false,
                             'playerLimitReached' => true,
                             'maxPlayers' => $maxPlayers,
-                            'error' => $isGuestRoom
-                                ? 'This guest game is full (max ' . $maxPlayers . ' players).'
-                                : 'This game has reached the free account limit of ' . $maxPlayers . ' players. The host can upgrade to Pro for unlimited players.',
+                            'error' => $limitError,
                         ]);
                     }
                 }
@@ -2952,7 +2985,7 @@ final class SessionRepo
 
         $sel = $pdo->prepare(
             "SELECT gs.id, gs.code, gs.round_number, gs.started, gs.drawn_keys_json,
-                    gs.card_price_cents, gs.max_cards_per_player, l.name AS library_name
+                    gs.card_price_cents, gs.max_cards_per_player, gs.show_qr_lobby, l.name AS library_name
              FROM game_sessions gs
              INNER JOIN libraries l ON l.id = gs.library_id
              WHERE gs.code = :c AND gs.status = 'active' AND gs.expires_at > UTC_TIMESTAMP()
@@ -2962,6 +2995,13 @@ final class SessionRepo
         $sess = $sel->fetch();
         if (!is_array($sess)) {
             Http::json(404, ['ok' => false, 'error' => 'Game code "' . $code . '" was not found or has ended.']);
+        }
+        if (array_key_exists('show_qr_lobby', $sess) && empty($sess['show_qr_lobby'])) {
+            Http::json(403, [
+                'ok' => false,
+                'electronicDisabled' => true,
+                'error' => 'Electronic participation is disabled for this game. Paper cards only.',
+            ]);
         }
 
         $sid = (int)$sess['id'];
@@ -3624,7 +3664,7 @@ final class SessionRepo
 
         // Pending / verifying claims in strict FIFO order (id ASC)
         $cStmt = $pdo->prepare(
-            "SELECT id, player_id, display_name, status, drawn_count_at_claim, created_at
+            "SELECT id, player_id, display_name, status, drawn_count_at_claim, winning_seed, created_at
              FROM session_bingo_claims
              WHERE session_id = :sid AND round_number = :rnd AND status IN ('pending', 'verifying')
              ORDER BY id ASC"
@@ -3635,13 +3675,18 @@ final class SessionRepo
         $pendingClaims = [];
         foreach ($claimRows as $cr) {
             $pid = (int)$cr['player_id'];
+            $claimedSeed = (int)($cr['winning_seed'] ?? 0);
+            $seedsToCheck = $claimedSeed > 0
+                ? [$claimedSeed]
+                : ($unwonSeedsByPlayer[$pid] ?? []);
             $pendingClaims[] = [
                 'id' => (int)$cr['id'],
                 'playerId' => $pid,
                 'displayName' => (string)$cr['display_name'],
                 'status' => (string)$cr['status'],
                 'drawnCountAtClaim' => (int)$cr['drawn_count_at_claim'],
-                'seeds' => $unwonSeedsByPlayer[$pid] ?? [],
+                'claimedSeed' => $claimedSeed > 0 ? $claimedSeed : null,
+                'seeds' => $seedsToCheck,
                 'allSeeds' => $allSeedsByPlayer[$pid] ?? [],
                 'wonSeeds' => $wonSeedsByPlayer[$pid] ?? [],
                 'createdAt' => $cr['created_at'],
@@ -3768,6 +3813,14 @@ final class SessionRepo
             if (!is_array($sess)) {
                 $pdo->rollBack();
                 Http::json(404, ['ok' => false, 'error' => 'Active game session not found.']);
+            }
+            if (array_key_exists('show_qr_lobby', $sess) && empty($sess['show_qr_lobby'])) {
+                $pdo->rollBack();
+                Http::json(403, [
+                    'ok' => false,
+                    'electronicDisabled' => true,
+                    'error' => 'Electronic participation is disabled for this game. Paper cards only.',
+                ]);
             }
             if ((int)$sess['card_price_cents'] > 0) {
                 $pdo->rollBack();

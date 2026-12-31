@@ -147,6 +147,7 @@ final class SettingsRepo
             'requireEmailConfirmation' => false,
             'maxLibrariesPerUser' => 10,
             'maxItemsPerLibrary' => 100,
+            'maxPlayersPerGame' => 100,
             'googlePlayUrl' => '',
             'appleAppStoreUrl' => '',
             'androidPackageName' => 'party.ultimatebingo.caller',
@@ -281,6 +282,7 @@ final class SettingsRepo
             'requireEmailConfirmation' => $bool('requireEmailConfirmation', $d['requireEmailConfirmation']),
             'maxLibrariesPerUser' => max(1, $int('maxLibrariesPerUser', $d['maxLibrariesPerUser'])),
             'maxItemsPerLibrary' => max(1, $int('maxItemsPerLibrary', $d['maxItemsPerLibrary'])),
+            'maxPlayersPerGame' => max(1, $int('maxPlayersPerGame', $d['maxPlayersPerGame'])),
             'googlePlayUrl' => $str('googlePlayUrl', $d['googlePlayUrl']),
             'appleAppStoreUrl' => $str('appleAppStoreUrl', $d['appleAppStoreUrl']),
             'androidPackageName' => $str('androidPackageName', $d['androidPackageName']),
@@ -289,9 +291,9 @@ final class SettingsRepo
     }
 
     /**
-     * Returns base (tier-agnostic) library and item limits configured by Admin.
+     * Returns base (tier-agnostic) library, item, and player limits configured by Admin.
      *
-     * @return array{maxLibrariesPerUser: int, maxItemsPerLibrary: int}
+     * @return array{maxLibrariesPerUser: int, maxItemsPerLibrary: int, maxPlayersPerGame: int}
      */
     public static function getBaseLimits(PDO $pdo): array
     {
@@ -301,11 +303,13 @@ final class SettingsRepo
             return [
                 'maxLibrariesPerUser' => max(1, (int)($h['maxLibrariesPerUser'] ?? 10)),
                 'maxItemsPerLibrary' => max(1, (int)($h['maxItemsPerLibrary'] ?? 100)),
+                'maxPlayersPerGame' => max(1, (int)($h['maxPlayersPerGame'] ?? 100)),
             ];
         } catch (\Throwable $e) {
             return [
                 'maxLibrariesPerUser' => 10,
                 'maxItemsPerLibrary' => 100,
+                'maxPlayersPerGame' => 100,
             ];
         }
     }
@@ -714,6 +718,10 @@ final class SettingsRepo
             if (array_key_exists('maxItemsPerLibrary', $body)) {
                 $mi = max(1, min(500, (int)$body['maxItemsPerLibrary']));
                 self::upsert($pdo, 'maxItemsPerLibrary', (string)$mi, false);
+            }
+            if (array_key_exists('maxPlayersPerGame', $body)) {
+                $mp = max(1, min(10000, (int)$body['maxPlayersPerGame']));
+                self::upsert($pdo, 'maxPlayersPerGame', (string)$mp, false);
             }
             if (array_key_exists('googlePlayUrl', $body)) {
                 self::upsert($pdo, 'googlePlayUrl', self::sanitizeUrl($body['googlePlayUrl']), false);

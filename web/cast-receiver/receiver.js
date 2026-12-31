@@ -38,6 +38,8 @@
     stageBox: document.getElementById('stageBox'),
     stageWaiting: document.getElementById('stageWaiting'),
     stageWaitingDefault: document.getElementById('stageWaitingDefault'),
+    stageWaitingTitle: document.getElementById('stageWaitingTitle'),
+    stageWaitingSubtitle: document.getElementById('stageWaitingSubtitle'),
     stageJoinQrWrap: document.getElementById('stageJoinQrWrap'),
     stageJoinQrBox: document.getElementById('stageJoinQrBox'),
     stageJoinQrUrl: document.getElementById('stageJoinQrUrl'),
@@ -898,7 +900,6 @@
     const seed = ov && Number(ov.seed) > 0 ? Number(ov.seed) : 0;
     const shouldShow = Boolean(
       dom.resultOverlay &&
-      cfg && cfg.showVerifiedCardOnDisplay &&
       (st === 'bingo' || st === 'no-bingo') &&
       seed > 0 &&
       Core && typeof Core.verifyCardBingo === 'function' &&
@@ -932,14 +933,18 @@
     wrap.style.cssText = 'margin-top:18px; width:min(560px, 78vw); background:rgba(15,23,42,0.92); border:2px solid rgba(255,255,255,0.22); border-radius:16px; padding:14px; box-shadow:0 18px 46px rgba(0,0,0,0.5);';
     wrap.innerHTML = '';
 
-    const grid = document.createElement('div');
-    grid.style.cssText = 'display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:7px;';
+    const hdrGrid = document.createElement('div');
+    hdrGrid.style.cssText = 'display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:6px; margin-bottom:6px;';
     for (let c = 0; c < 5; c++) {
       const hdr = document.createElement('div');
       hdr.style.cssText = 'text-align:center; font-weight:900; font-size:17px; padding:6px 4px; border-radius:8px; background:' + colColors[c] + '; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
       hdr.textContent = colLabels[c];
-      grid.appendChild(hdr);
+      hdrGrid.appendChild(hdr);
     }
+    wrap.appendChild(hdrGrid);
+
+    const cellsWrap = document.createElement('div');
+    cellsWrap.style.cssText = 'position:relative; display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:6px;';
     check.card.forEach((cell, idx) => {
       const d = document.createElement('div');
       const isWin = winSet.has(idx);
@@ -958,9 +963,59 @@
       }
       d.style.cssText = 'aspect-ratio:1/1; display:flex; align-items:center; justify-content:center; text-align:center; padding:5px; border-radius:9px; font-weight:800; font-size:clamp(12px,1.7vh,16px); line-height:1.15; word-break:break-word; overflow:hidden; background:' + bg + '; color:' + fg + '; border:' + border + ';';
       d.textContent = cell.isFree ? 'FREE' : (cell.label || String(cell.number || ''));
-      grid.appendChild(d);
+      cellsWrap.appendChild(d);
     });
-    wrap.appendChild(grid);
+
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    const addLine = (svg, x1, y1, x2, y2, stroke, width) => {
+      const el = document.createElementNS(SVG_NS, 'line');
+      el.setAttribute('x1', String(x1));
+      el.setAttribute('y1', String(y1));
+      el.setAttribute('x2', String(x2));
+      el.setAttribute('y2', String(y2));
+      el.setAttribute('stroke', stroke);
+      el.setAttribute('stroke-width', String(width));
+      el.setAttribute('stroke-linecap', 'round');
+      svg.appendChild(el);
+    };
+
+    if (st === 'bingo' && Array.isArray(check.winningLines) && check.winningLines.length > 0) {
+      const svg = document.createElementNS(SVG_NS, 'svg');
+      svg.setAttribute('viewBox', '0 0 100 100');
+      svg.setAttribute('preserveAspectRatio', 'none');
+      svg.style.cssText = 'position:absolute; inset:0; width:100%; height:100%; pointer-events:none;';
+      let drewLine = false;
+      check.winningLines.forEach((line) => {
+        if (!line || !Array.isArray(line.indices) || line.indices.length !== 5) return;
+        const rows = new Set(line.indices.map((idx) => Math.floor(idx / 5)));
+        const cols = new Set(line.indices.map((idx) => idx % 5));
+        const isMainDiag = line.indices.every((idx) => idx % 6 === 0);
+        const isAntiDiag = line.indices.every((idx) => idx % 4 === 0 && idx > 0 && idx < 24);
+        if (rows.size !== 1 && cols.size !== 1 && !isMainDiag && !isAntiDiag) return;
+        const i0 = Math.min(...line.indices);
+        const i1 = Math.max(...line.indices);
+        const x1 = ((i0 % 5) + 0.5) * 20;
+        const y1 = (Math.floor(i0 / 5) + 0.5) * 20;
+        const x2 = ((i1 % 5) + 0.5) * 20;
+        const y2 = (Math.floor(i1 / 5) + 0.5) * 20;
+        addLine(svg, x1, y1, x2, y2, 'rgba(15,23,42,0.75)', 5.5);
+        addLine(svg, x1, y1, x2, y2, '#fde047', 3);
+        drewLine = true;
+      });
+      if (drewLine) cellsWrap.appendChild(svg);
+    } else if (st === 'no-bingo') {
+      const svg = document.createElementNS(SVG_NS, 'svg');
+      svg.setAttribute('viewBox', '0 0 100 100');
+      svg.setAttribute('preserveAspectRatio', 'none');
+      svg.style.cssText = 'position:absolute; inset:0; width:100%; height:100%; pointer-events:none;';
+      addLine(svg, 8, 8, 92, 92, 'rgba(15,23,42,0.55)', 11);
+      addLine(svg, 92, 8, 8, 92, 'rgba(15,23,42,0.55)', 11);
+      addLine(svg, 8, 8, 92, 92, 'rgba(239,68,68,0.88)', 7);
+      addLine(svg, 92, 8, 8, 92, 'rgba(239,68,68,0.88)', 7);
+      cellsWrap.appendChild(svg);
+    }
+
+    wrap.appendChild(cellsWrap);
     if (!existing) {
       dom.resultOverlay.appendChild(wrap);
     }
@@ -1085,7 +1140,7 @@
       ? (drawnItems.length + ' / ' + state.items.length + ' called')
       : (drawnItems.length + ' called');
 
-    if (state.gameCode) {
+    if (state.gameCode && state.showQrLobby !== false) {
       dom.tvGameCodeBadge.style.display = 'inline-flex';
       dom.tvGameCodeVal.textContent = String(state.gameCode);
       const shortHost = state.joinUrlShort || (state.joinUrl ? state.joinUrl.replace(/^https?:\/\//i, '').replace(/\?.*$/, '').replace(/\/+$/, '') : '');
@@ -1127,6 +1182,12 @@
       dom.stageBackdrop.style.display = 'none';
       dom.stageImageWrap.style.display = 'none';
       dom.stageOverlay.style.display = 'none';
+      if (dom.stageWaitingTitle) {
+        dom.stageWaitingTitle.textContent = 'Waiting to Begin';
+      }
+      if (dom.stageWaitingSubtitle) {
+        dom.stageWaitingSubtitle.textContent = (state.libraryName || '');
+      }
       renderPreGameQr(state.gameCode, state.joinUrl);
     } else {
       dom.stageWaiting.style.display = 'none';

@@ -239,8 +239,8 @@
 
   function effectiveShowQrLobby() {
     if (!isProUser()) return true;
-    const chk = $('chkCallerShowQr');
-    return chk ? Boolean(chk.checked) : Boolean(state.showQrLobby !== false);
+    const chk = $('chkDisableElectronic');
+    return chk ? !chk.checked : Boolean(state.showQrLobby !== false);
   }
 
   let proPluginLoaded = false;
@@ -284,14 +284,14 @@
     const pro = isProUser();
     const owner = isOwnerUser();
 
-    // Pro-only "Show QR code" checkbox next to Cast to TV
-    const qrWrap = $('callerShowQrWrap');
-    const qrChk = $('chkCallerShowQr');
+    const disWrap = $('callerDisableElectronicWrap');
+    const disChk = $('chkDisableElectronic');
     if (pro) {
-      if (qrWrap) qrWrap.style.display = 'inline-flex';
+      if (disWrap) disWrap.style.display = 'inline-flex';
+      if (disChk) disChk.checked = state.showQrLobby === false;
     } else {
-      if (qrWrap) qrWrap.style.display = 'none';
-      if (qrChk) qrChk.checked = true;
+      if (disWrap) disWrap.style.display = 'none';
+      if (disChk) disChk.checked = false;
       state.showQrLobby = true;
     }
 
@@ -598,8 +598,8 @@
     if (msg.type === 'REQUEST_STATE') {
       broadcastDisplayState();
     } else if (msg.type === 'CMD_DRAW_NEXT') {
-      if (isAttachedToActiveLibrary() && !state.isPaused) {
-        handleDrawNext();
+      if (isAttachedToActiveLibrary()) {
+        handleContinueFromDisplay();
       }
     } else if (msg.type === 'CMD_RESET_GAME') {
       if (isAttachedToActiveLibrary() && !state.isPaused) {
@@ -607,6 +607,11 @@
       }
     } else if (msg.type === 'CMD_DISMISS_OVERLAY') {
       dismissOverlayAndResumeTimer();
+    } else if (msg.type === 'CMD_END_ROUND') {
+      if (isAttachedToActiveLibrary()) {
+        dismissOverlayAndResumeTimer();
+        triggerEndRoundSummary();
+      }
     } else if ((msg.type === 'CMD_VERIFY_CARD' || msg.type === 'CMD_VERIFY_SEED') && msg.payload) {
       const res = runCardVerification(msg.payload.seed, true, { triggerOverlay: true });
       sync.send('VERIFY_RESULT', res);
@@ -1108,8 +1113,8 @@
       }
       if (typeof cs.showQrLobby === 'boolean') {
         state.showQrLobby = cs.showQrLobby;
-        const qrChk = $('chkCallerShowQr');
-        if (qrChk) qrChk.checked = cs.showQrLobby;
+        const disChk = $('chkDisableElectronic');
+        if (disChk) disChk.checked = !cs.showQrLobby;
       }
       if (typeof cs.timedDrawsEnabled === 'boolean') {
         state.timedDrawsEnabled = cs.timedDrawsEnabled;
@@ -2549,6 +2554,8 @@
     if (roundChip) roundChip.textContent = 'Round ' + roundNum;
     if (cardsChip) cardsChip.textContent = maxCards + ' card' + (maxCards === 1 ? '' : 's') + ' / phone';
     if (freeChip) freeChip.textContent = 'FREE: ' + (effectiveFree ? 'On' : 'Off');
+    const stripQrBtn = $('btnStripShowQr');
+    if (stripQrBtn) stripQrBtn.style.display = (state.showQrLobby === false) ? 'none' : '';
 
     const phaseKey = getCurrentRoomPhaseKey();
     if (state.roomSetupOverridePhase !== phaseKey) {
@@ -2987,12 +2994,15 @@
     const activeBox = $('gameCodeActiveBox');
     const btnPub = $('btnPublishGameCode');
     const btnEnd = $('btnEndGameCode');
+    const electronicDisabled = isProUser() && state.showQrLobby === false;
+    const disChk = $('chkDisableElectronic');
+    if (disChk) disChk.checked = electronicDisabled;
 
     if (!s) {
       lockBadge.style.display = 'none';
       activeBox.style.display = 'none';
       btnPub.style.display = 'inline-flex';
-      btnPub.textContent = 'Start Session & Show QR';
+      btnPub.textContent = electronicDisabled ? 'Start Session' : 'Start Session & Show QR';
       btnEnd.style.display = 'none';
       return;
     }
@@ -3010,18 +3020,29 @@
 
     const joinUrl = buildJoinUrlFull(s.code);
     $('activeGameCodeText').textContent = s.code;
-    $('activeGameCodeUrl').textContent = joinUrl;
-    $('linkOpenPlayerPreview').href = joinUrl;
+    const urlEl = $('activeGameCodeUrl');
+    urlEl.textContent = joinUrl;
+    urlEl.style.display = electronicDisabled ? 'none' : '';
+    const linkPreview = $('linkOpenPlayerPreview');
+    linkPreview.href = joinUrl;
+    linkPreview.style.display = electronicDisabled ? 'none' : '';
+    const btnShowQr = $('btnShowQrPopup');
+    if (btnShowQr) btnShowQr.style.display = electronicDisabled ? 'none' : '';
+    const btnCopyJoin = $('btnCopyJoinLink');
+    if (btnCopyJoin) btnCopyJoin.style.display = electronicDisabled ? 'none' : '';
 
     const mobileCnt = state.sessionSeedCounts ? state.sessionSeedCounts.mobile : (s.seedCounts ? s.seedCounts.mobile : 0);
     const paperCnt = Math.max(
       state.sessionSeedCounts ? state.sessionSeedCounts.paper : 0,
       (lib && lib.paperSeeds) ? lib.paperSeeds.length : 0
     );
+    const joinStatusText = electronicDisabled
+      ? 'Electronic participation disabled (paper cards only)'
+      : (isStarted ? 'New joins locked until next round' : 'Accepting new phone players');
     $('gameCodeLedgerInfo').textContent =
       mobileCnt + ' phone card' + (mobileCnt === 1 ? '' : 's') +
       ' · ' + paperCnt + ' paper card' + (paperCnt === 1 ? '' : 's') +
-      ' · ' + (isStarted ? 'New joins locked until next round' : 'Accepting new phone players');
+      ' · ' + joinStatusText;
   }
 
   function renderSessionBanners() {
@@ -3219,6 +3240,30 @@
     }
     syncTimedDrawsUi();
     broadcastDisplayState();
+  }
+
+  async function handleContinueFromDisplay() {
+    if (!isAttachedToActiveLibrary()) return;
+    const code = state.activeSession.code;
+    const hadOverlay = Boolean(state.overlayState);
+    if (hadOverlay) {
+      await dismissOverlayAndResumeTimer();
+      try {
+        const res = await Api.request('/sessions/' + encodeURIComponent(code) + '/poll');
+        if (!state.activeSession || state.activeSession.code !== code) return;
+        const pending = Array.isArray(res && res.pendingClaims) ? res.pendingClaims : [];
+        const nextClaim = pending.find((c) => c && c.id && c.status === 'pending' && !resolvingClaimIds.has(Number(c.id)));
+        if (nextClaim) {
+          await handleIncomingBingoClaim(code, nextClaim);
+          return;
+        }
+      } catch (e) {
+        // Fall through to normal draw if poll fails briefly
+      }
+    }
+    if (!state.isPaused) {
+      await handleDrawNext();
+    }
   }
 
   async function handleIncomingBingoClaim(code, claim) {
@@ -6282,10 +6327,12 @@
     }
     if (Cast) Cast.toggleCast();
   });
-  const chkShowQr = $('chkCallerShowQr');
-  if (chkShowQr) {
-    chkShowQr.addEventListener('change', () => {
+  const chkDisableElectronic = $('chkDisableElectronic');
+  if (chkDisableElectronic) {
+    chkDisableElectronic.addEventListener('change', () => {
       state.showQrLobby = effectiveShowQrLobby();
+      renderPhoneCardsPanel();
+      renderRoomStripAndCollapse(getActiveLib());
       if (isAttachedToActiveLibrary()) {
         postCallerState({ showQrLobby: state.showQrLobby });
       } else {
@@ -6899,7 +6946,7 @@
   $('gameMaxCardsPerPlayer').addEventListener('change', () => applyPricingSettingChange(false));
   $('gameMaxCardsPerPlayer').addEventListener('input', updatePricingSummaryHint);
 
-  $('btnPublishGameCode').addEventListener('click', () => publishGameCode({ forceNewCode: false, openQrPopup: true }));
+  $('btnPublishGameCode').addEventListener('click', () => publishGameCode({ forceNewCode: false, openQrPopup: effectiveShowQrLobby() }));
   $('btnEndGameCode').addEventListener('click', () => {
     if (state.activeSession) endSessionByCode(state.activeSession.code, false);
   });
