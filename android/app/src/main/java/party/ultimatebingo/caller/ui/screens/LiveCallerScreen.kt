@@ -303,7 +303,7 @@ fun LiveCallerScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // ==================== TOP ROOM CODE / QR PILL ====================
-            if (isAttached && ui.activeSession != null) {
+            if (isAttached) {
                 val sess = ui.activeSession
                 val playerWord = if (ui.lobbyPlayers.size == 1) "player" else "players"
                 Row(

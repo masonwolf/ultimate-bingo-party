@@ -2531,7 +2531,7 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
             allPaperSet.filter { lib.paperSeedBatchLabel(it) in allowedBatches }.toSet()
         }
         val isPaperSeed = parsedSeed != null && parsedSeed in filteredPaperSeeds && !isPhoneSeed
-        val effectiveFreeSpace = if (isPaperSeed && parsedSeed != null) {
+        val effectiveFreeSpace = if (isPaperSeed) {
             lib.paperSeedHasFreeSpace(parsedSeed) ?: _ui.value.sessionHasFreeSpace
         } else {
             _ui.value.sessionHasFreeSpace
@@ -2796,7 +2796,7 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
         val s = _ui.value
         val lib = s.selectedLibrary
         val isAttached = lib != null && s.activeSession != null && s.activeSession.libraryId == lib.id
-        if (s.screen == AppScreen.CALLER && isAttached && lib != null) {
+        if (s.screen == AppScreen.CALLER && isAttached) {
             val summary = if (s.roundSummaryMode) RoundSummaryState(s.roundNumber, s.roundWinners) else null
             castManager.sendStateSync(
                 library = lib,

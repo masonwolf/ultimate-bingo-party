@@ -580,8 +580,10 @@ final class Auth
     public static function normalizeDisplaySettings(?array $raw, bool $canSellDigitalCards = true): array
     {
         $in = is_array($raw) ? $raw : [];
-        $theme = in_array(($in['theme'] ?? 'dark'), ['dark', 'light', 'hall'], true) ? (string)$in['theme'] : 'dark';
-        $imageFit = in_array(($in['imageFit'] ?? 'contain'), ['cover', 'contain'], true) ? (string)$in['imageFit'] : 'contain';
+        $rawTheme = $in['theme'] ?? 'dark';
+        $theme = in_array($rawTheme, ['dark', 'light', 'hall'], true) ? (string)$rawTheme : 'dark';
+        $rawImageFit = $in['imageFit'] ?? 'contain';
+        $imageFit = in_array($rawImageFit, ['cover', 'contain'], true) ? (string)$rawImageFit : 'contain';
         $bfs = isset($in['boardFontScale']) ? (float)$in['boardFontScale'] : 1.0;
         $bfs = max(0.5, min(2.0, round($bfs, 2)));
         $speed = isset($in['bingoFlashSpeed']) ? (float)$in['bingoFlashSpeed'] : 0.65;
