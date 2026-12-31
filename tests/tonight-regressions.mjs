@@ -66,10 +66,13 @@ check(studioJs.includes("bindDisplayCtrl('dispShowVerifiedCard', 'showVerifiedCa
 check(studioJs.includes("bindDisplayCtrl('dispDisqualifyOnFalseBingo', 'disqualifyOnFalseBingo')"), 'studio.js binds disqualifyOnFalseBingo');
 
 const adminHtml = read('web/admin/index.html');
-const adminJs = read('web/admin/admin.js');
-check(adminHtml.includes('id="setGuestMaxPlayers"'), 'admin/index.html has setGuestMaxPlayers input');
-check(adminHtml.includes('id="setFreeMaxPlayers"'), 'admin/index.html has setFreeMaxPlayers input');
-check(adminJs.includes('guestMaxPlayers:') && adminJs.includes('freeMaxPlayers:'), 'admin.js loads and saves guestMaxPlayers/freeMaxPlayers');
+check(!adminHtml.includes('id="setGuestMaxPlayers"') && !adminHtml.includes('id="setFreeMaxPlayers"'), 'base admin/index.html does not contain Pro-only player limit fields');
+const proAdminPath = path.resolve(root, '..', 'ultimate-bingo-pro', 'web', 'plugins', 'pro', 'admin-pro.js');
+if (fs.existsSync(proAdminPath)) {
+  const proAdminJs = fs.readFileSync(proAdminPath, 'utf8');
+  check(proAdminJs.includes('id="ubpSetGuestMaxPlayers"') && proAdminJs.includes('id="ubpSetFreeMaxPlayers"'), 'admin-pro.js renders guest/free player limit inputs');
+  check(proAdminJs.includes('guestMaxPlayers:') && proAdminJs.includes('freeMaxPlayers:'), 'admin-pro.js saves guestMaxPlayers/freeMaxPlayers');
+}
 
 console.log(`\nTotal: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

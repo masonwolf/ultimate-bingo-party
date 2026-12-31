@@ -16,8 +16,6 @@ final class SessionRepo
     private const SESSION_TTL_HOURS = 72;
     private const GUEST_SESSION_TTL_HOURS = 1;
     private const GUEST_CODE_LENGTH = 4;
-    public const GUEST_MAX_PLAYERS = 6;
-    public const FREE_MAX_PLAYERS = 25;
     public const MIN_PAID_CARD_PRICE_CENTS = 100; // $1.00 minimum when not free
     public const FEE_THRESHOLD_CENTS = 500;       // $0.00 platform fee up to $4.99; 10% at $5.00+
     public const PLATFORM_FEE_RATE = 0.10;        // 10% per card at $5.00 or more
@@ -44,36 +42,17 @@ final class SessionRepo
     }
 
     /**
-     * Resolves the maximum active players allowed for a game session:
-     *  - Guest host (host_token_id != null): 6 players
-     *  - Registered free host (when Pro tiers are enabled): 25 players
-     *  - Pro / Owner host (or standalone no-Pro installs): null (unlimited)
+     * Delegates per-session active player limits to the optional Pro plugin hook.
+     * Standalone open-core installs (without ultimate-bingo-pro) allow unlimited players.
      *
      * @param array<string, mixed> $sessionRow
      */
     public static function resolveMaxPlayers(PDO $pdo, array $sessionRow): ?int
     {
-        $limits = SettingsRepo::getBaseLimits($pdo);
-        $guestCap = max(1, (int)($limits['guestMaxPlayers'] ?? self::GUEST_MAX_PLAYERS));
-        $freeCap = max(1, (int)($limits['freeMaxPlayers'] ?? self::FREE_MAX_PLAYERS));
-
-        if (($sessionRow['host_token_id'] ?? null) !== null) {
-            return $guestCap;
+        if (class_exists('\\BingoStudioPro\\ProStoreRepo') && method_exists('\\BingoStudioPro\\ProStoreRepo', 'getEffectiveMaxPlayers')) {
+            return \BingoStudioPro\ProStoreRepo::getEffectiveMaxPlayers($pdo, $sessionRow);
         }
-        if (!Auth::proTiersEnabled()) {
-            return null;
-        }
-        $hostId = (int)($sessionRow['host_user_id'] ?? 0);
-        if ($hostId <= 0) {
-            return $freeCap;
-        }
-        $uStmt = $pdo->prepare('SELECT id, role, plan FROM users WHERE id = :uid LIMIT 1');
-        $uStmt->execute([':uid' => $hostId]);
-        $hostRow = $uStmt->fetch();
-        if (is_array($hostRow) && Auth::isProUser($hostRow, $pdo)) {
-            return null;
-        }
-        return $freeCap;
+        return null;
     }
 
     public static function sanitizeCode(string $raw): ?string

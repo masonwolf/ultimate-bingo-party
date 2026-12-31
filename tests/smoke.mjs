@@ -858,12 +858,6 @@ async function run() {
     if (!t.includes('id="dispDisqualifyOnFalseBingo"')) return 'missing #dispDisqualifyOnFalseBingo';
     return null;
   });
-  await expectStatus('GET /admin/ has guestMaxPlayers & freeMaxPlayers fields', `${BASE_URL}/admin/`, 200, {}, (r) => {
-    const t = r.text || '';
-    if (!t.includes('id="setGuestMaxPlayers"')) return 'missing #setGuestMaxPlayers';
-    if (!t.includes('id="setFreeMaxPlayers"')) return 'missing #setFreeMaxPlayers';
-    return null;
-  });
   await expectStatus('GET /display/display.js has preloadedImageCache & verified card overlay', `${BASE_URL}/display/display.js`, 200, {}, (r) => {
     const t = r.text || '';
     if (!t.includes('preloadedImageCache')) return 'missing preloadedImageCache';
@@ -881,8 +875,8 @@ async function run() {
     if (!t.includes('renderOverlayVerifiedCard')) return 'missing renderOverlayVerifiedCard';
     return null;
   });
-  if (SMOKE_ADMIN_TOKEN) {
-    await expectStatus('GET /admin/settings exposes guestMaxPlayers & freeMaxPlayers', `${API}/admin/settings`, 200, { headers: { Authorization: `Bearer ${SMOKE_ADMIN_TOKEN}` } }, (r) => {
+  if (SMOKE_ADMIN_TOKEN && EXPECT_PRO) {
+    await expectStatus('GET /pro/admin/settings exposes guestMaxPlayers & freeMaxPlayers', `${API}/pro/admin/settings`, 200, { headers: { Authorization: `Bearer ${SMOKE_ADMIN_TOKEN}` } }, (r) => {
       const err = requireJson(r);
       if (err) return err;
       const s = r.json.settings || {};
