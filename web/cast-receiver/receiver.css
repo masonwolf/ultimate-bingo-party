@@ -839,12 +839,13 @@ body.theme-light .tv-code-val { background: #1e3a8a; color: #ffffff; }
   z-index: 9999;
   background: rgba(3, 6, 16, 0.9);
   display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: center;
-  align-content: center;
-  gap: 28px;
-  flex-wrap: wrap;
-  padding: 40px;
+  gap: 12px;
+  padding: 18px 24px;
+  overflow-y: auto;
   text-align: center;
 }
 
@@ -857,22 +858,24 @@ body.theme-light .tv-code-val { background: #1e3a8a; color: #ffffff; }
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 24px;
-  flex: 1 1 320px;
+  gap: 8px;
+  flex: 0 0 auto;
   min-width: 0;
-  max-width: min(90vw, 720px);
+  max-width: 92vw;
 }
 
 .result-overlay-title {
-  /* Explicit vw fallback BEFORE clamp() so older Chromecast WebViews render huge TV text */
-  font-size: 19vw;
-  font-size: clamp(120px, 20vw, 320px);
+  white-space: nowrap;
+  font-size: clamp(44px, 7.5vw, 108px);
   font-weight: 900;
-  line-height: 0.96;
+  line-height: 1;
   letter-spacing: 0.05em;
   color: var(--overlay-color, #fbbf24);
   text-shadow: 0 0 44px var(--overlay-color, #fbbf24), 0 10px 38px rgba(0, 0, 0, 0.95);
-  word-break: break-word;
+}
+
+.result-overlay.no-flash .result-overlay-title {
+  animation: none !important;
 }
 
 .result-overlay.is-bingo .result-overlay-title {
@@ -896,15 +899,14 @@ body.theme-light .tv-code-val { background: #1e3a8a; color: #ffffff; }
 }
 
 .result-overlay-player {
-  font-size: 7.5vw;
-  font-size: clamp(46px, 7.5vw, 128px);
+  font-size: clamp(24px, 3.2vw, 48px);
   font-weight: 900;
   line-height: 1.02;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: #ffffff;
   text-shadow: 0 6px 32px rgba(0, 0, 0, 0.9);
-  word-break: break-word;
+  white-space: nowrap;
 }
 
 .result-overlay.is-verifying .result-overlay-player {

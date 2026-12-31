@@ -65,6 +65,7 @@ function parseArgs(argv) {
     reactionMinMs: 400,
     reactionMaxMs: 2000,
     falseBingoPct: 0,
+    minClaimDraw: 0,
     timeoutMs: 15000,
     leaveOnExit: false,
     loadTokens: '',
@@ -84,6 +85,7 @@ function parseArgs(argv) {
     else if (k === 'reaction-min-ms') out.reactionMinMs = Math.max(0, parseInt(v, 10) || 0);
     else if (k === 'reaction-max-ms') out.reactionMaxMs = Math.max(0, parseInt(v, 10) || 0);
     else if (k === 'false-bingo-pct') out.falseBingoPct = Math.max(0, Math.min(100, parseFloat(v) || 0));
+    else if (k === 'min-claim-draw') out.minClaimDraw = Math.max(0, parseInt(v, 10) || 0);
     else if (k === 'timeout-ms') out.timeoutMs = Math.max(1000, parseInt(v, 10) || 15000);
     else if (k === 'load-tokens') out.loadTokens = v.trim();
   }
@@ -366,6 +368,11 @@ async function main() {
           console.log('[LOBBY] 0 tiles drawn — waiting for host to advance...');
         } else {
           console.log(`\n[Draw #${drawnKeys.length}/${items.length}] ${newlyDrawn.slice(-3).join(', ')}`);
+          if (args.minClaimDraw > 0 && drawnKeys.length < args.minClaimDraw) {
+            console.log(`  (holding claims until draw #${args.minClaimDraw})`);
+            await sleep(args.pollMs);
+            continue;
+          }
           const drawnSet = new Set(drawnKeys);
           let newBingos = 0;
 
