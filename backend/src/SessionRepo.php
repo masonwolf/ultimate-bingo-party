@@ -16,6 +16,8 @@ final class SessionRepo
     private const SESSION_TTL_HOURS = 72;
     private const GUEST_SESSION_TTL_HOURS = 1;
     private const GUEST_CODE_LENGTH = 4;
+    public const GUEST_MAX_PLAYERS = 6;
+    public const FREE_MAX_PLAYERS = 25;
     public const MIN_PAID_CARD_PRICE_CENTS = 100; // $1.00 minimum when not free
     public const FEE_THRESHOLD_CENTS = 500;       // $0.00 platform fee up to $4.99; 10% at $5.00+
     public const PLATFORM_FEE_RATE = 0.10;        // 10% per card at $5.00 or more
@@ -39,6 +41,39 @@ final class SessionRepo
     {
         $qty = max(0, $quantity);
         return self::platformFeePerCardCents($cardPriceCents, $hostRole) * $qty;
+    }
+
+    /**
+     * Resolves the maximum active players allowed for a game session:
+     *  - Guest host (host_token_id != null): 6 players
+     *  - Registered free host (when Pro tiers are enabled): 25 players
+     *  - Pro / Owner host (or standalone no-Pro installs): null (unlimited)
+     *
+     * @param array<string, mixed> $sessionRow
+     */
+    public static function resolveMaxPlayers(PDO $pdo, array $sessionRow): ?int
+    {
+        $limits = SettingsRepo::getBaseLimits($pdo);
+        $guestCap = max(1, (int)($limits['guestMaxPlayers'] ?? self::GUEST_MAX_PLAYERS));
+        $freeCap = max(1, (int)($limits['freeMaxPlayers'] ?? self::FREE_MAX_PLAYERS));
+
+        if (($sessionRow['host_token_id'] ?? null) !== null) {
+            return $guestCap;
+        }
+        if (!Auth::proTiersEnabled()) {
+            return null;
+        }
+        $hostId = (int)($sessionRow['host_user_id'] ?? 0);
+        if ($hostId <= 0) {
+            return $freeCap;
+        }
+        $uStmt = $pdo->prepare('SELECT id, role, plan FROM users WHERE id = :uid LIMIT 1');
+        $uStmt->execute([':uid' => $hostId]);
+        $hostRow = $uStmt->fetch();
+        if (is_array($hostRow) && Auth::isProUser($hostRow, $pdo)) {
+            return null;
+        }
+        return $freeCap;
     }
 
     public static function sanitizeCode(string $raw): ?string
@@ -2648,6 +2683,27 @@ final class SessionRepo
 
             $playerId = null;
             $effectiveName = $cleanName;
+            $isNewJoin = !is_array($existingPlayer) || !empty($existingPlayer['left_at']);
+            if ($isNewJoin) {
+                $maxPlayers = self::resolveMaxPlayers($pdo, $row);
+                if ($maxPlayers !== null) {
+                    $cntStmt = $pdo->prepare('SELECT COUNT(*) FROM session_players WHERE session_id = :sid AND left_at IS NULL');
+                    $cntStmt->execute([':sid' => $sessionId]);
+                    $activePlayers = (int)$cntStmt->fetchColumn();
+                    if ($activePlayers >= $maxPlayers) {
+                        $pdo->rollBack();
+                        $isGuestRoom = ($row['host_token_id'] ?? null) !== null;
+                        Http::json(403, [
+                            'ok' => false,
+                            'playerLimitReached' => true,
+                            'maxPlayers' => $maxPlayers,
+                            'error' => $isGuestRoom
+                                ? 'This guest game is full (max ' . $maxPlayers . ' players).'
+                                : 'This game has reached the free account limit of ' . $maxPlayers . ' players. The host can upgrade to Pro for unlimited players.',
+                        ]);
+                    }
+                }
+            }
             if (is_array($existingPlayer)) {
                 if ($started && !empty($existingPlayer['left_at'])) {
                     $pdo->rollBack();

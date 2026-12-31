@@ -1313,7 +1313,7 @@ fun LiveCallerScreen(
                                         text = if (needsPick) "Select paper bundle(s) in play:" else "Paper bundle(s) in play:",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (needsPick) Color(0xFFFBBF24) else MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (needsPick) Color(0xFFFBBF24) else androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     androidx.compose.foundation.layout.FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),

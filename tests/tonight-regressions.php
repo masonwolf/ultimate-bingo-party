@@ -99,6 +99,14 @@ assertTrue(str_contains($sessSrc, "'roundEnded' => true"), 'publicClaimBingo rej
 assertTrue(str_contains($sessSrc, "'disqualified' => true"), 'publicClaimBingo rejects disqualified players with disqualified: true');
 assertTrue(str_contains($sessSrc, "case 'set_active_paper_batches':"), 'callerAction supports set_active_paper_batches');
 assertTrue(str_contains($sessSrc, "disqualifiedPlayerIds'] = [];"), 'startNewRound clears disqualifiedPlayerIds');
+assertTrue(SessionRepo::GUEST_MAX_PLAYERS === 6, 'GUEST_MAX_PLAYERS is 6');
+assertTrue(SessionRepo::FREE_MAX_PLAYERS === 25, 'FREE_MAX_PLAYERS is 25');
+assertTrue(str_contains($sessSrc, "'playerLimitReached' => true"), 'publicIssueCard returns playerLimitReached: true when cap hit');
+assertTrue(str_contains($sessSrc, 'SettingsRepo::getBaseLimits($pdo)'), 'resolveMaxPlayers reads limits from SettingsRepo');
+
+$settingsSrc = (string)file_get_contents($root . '/backend/src/SettingsRepo.php');
+assertTrue(str_contains($settingsSrc, "'guestMaxPlayers' => 6"), 'SettingsRepo defaults guestMaxPlayers to 6');
+assertTrue(str_contains($settingsSrc, "'freeMaxPlayers' => 25"), 'SettingsRepo defaults freeMaxPlayers to 25');
 
 echo "\nTotal: {$passed} passed, {$failed} failed\n";
 exit($failed > 0 ? 1 : 0);

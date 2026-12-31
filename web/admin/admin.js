@@ -1807,6 +1807,8 @@
     $('setAllowSignups').checked = s.allowPublicSignups !== false;
     if ($('setMaxLibrariesPerUser')) $('setMaxLibrariesPerUser').value = String(s.maxLibrariesPerUser != null ? s.maxLibrariesPerUser : 10);
     if ($('setMaxItemsPerLibrary')) $('setMaxItemsPerLibrary').value = String(s.maxItemsPerLibrary != null ? s.maxItemsPerLibrary : 100);
+    if ($('setGuestMaxPlayers')) $('setGuestMaxPlayers').value = String(s.guestMaxPlayers != null ? s.guestMaxPlayers : 6);
+    if ($('setFreeMaxPlayers')) $('setFreeMaxPlayers').value = String(s.freeMaxPlayers != null ? s.freeMaxPlayers : 25);
     $('setRequireEmailConfirm').checked = Boolean(s.requireEmailConfirmation);
     const emailConfigured = Boolean(s.emailConfigured);
     $('setRequireEmailConfirmNote').style.display = emailConfigured ? 'none' : 'block';
@@ -2032,6 +2034,8 @@
       allowPublicSignups: $('setAllowSignups').checked,
       maxLibrariesPerUser: $('setMaxLibrariesPerUser') ? Number($('setMaxLibrariesPerUser').value || 10) : 10,
       maxItemsPerLibrary: $('setMaxItemsPerLibrary') ? Number($('setMaxItemsPerLibrary').value || 100) : 100,
+      guestMaxPlayers: $('setGuestMaxPlayers') ? Number($('setGuestMaxPlayers').value || 6) : 6,
+      freeMaxPlayers: $('setFreeMaxPlayers') ? Number($('setFreeMaxPlayers').value || 25) : 25,
       requireEmailConfirmation: $('setRequireEmailConfirm').checked,
       googlePlayUrl: $('setGooglePlayUrl').value.trim(),
       appleAppStoreUrl: $('setAppleAppStoreUrl').value.trim(),

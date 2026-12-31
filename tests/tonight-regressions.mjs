@@ -65,5 +65,11 @@ check((studioJs.match(/function renderVerifyBundlePicker\(/g) || []).length === 
 check(studioJs.includes("bindDisplayCtrl('dispShowVerifiedCard', 'showVerifiedCardOnDisplay')"), 'studio.js binds showVerifiedCardOnDisplay');
 check(studioJs.includes("bindDisplayCtrl('dispDisqualifyOnFalseBingo', 'disqualifyOnFalseBingo')"), 'studio.js binds disqualifyOnFalseBingo');
 
+const adminHtml = read('web/admin/index.html');
+const adminJs = read('web/admin/admin.js');
+check(adminHtml.includes('id="setGuestMaxPlayers"'), 'admin/index.html has setGuestMaxPlayers input');
+check(adminHtml.includes('id="setFreeMaxPlayers"'), 'admin/index.html has setFreeMaxPlayers input');
+check(adminJs.includes('guestMaxPlayers:') && adminJs.includes('freeMaxPlayers:'), 'admin.js loads and saves guestMaxPlayers/freeMaxPlayers');
+
 console.log(`\nTotal: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

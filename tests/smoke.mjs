@@ -848,6 +848,50 @@ async function run() {
     console.log('\n[7] Admin API checks skipped (SMOKE_ADMIN_TOKEN not set)');
   }
 
+  // [8] Live feature & regression checks (read-only HTML/JS/settings assertions)
+  console.log('\n[8] Feature & regression smoke checks');
+  await expectStatus('GET /studio/ has Gameplay Settings & new toggles', `${BASE_URL}/studio/`, 200, {}, (r) => {
+    const t = r.text || '';
+    if (!t.includes('Gameplay Settings')) return 'missing "Gameplay Settings" heading';
+    if (!t.includes('id="verifyBundlePicker"')) return 'missing #verifyBundlePicker';
+    if (!t.includes('id="dispShowVerifiedCard"')) return 'missing #dispShowVerifiedCard';
+    if (!t.includes('id="dispDisqualifyOnFalseBingo"')) return 'missing #dispDisqualifyOnFalseBingo';
+    return null;
+  });
+  await expectStatus('GET /admin/ has guestMaxPlayers & freeMaxPlayers fields', `${BASE_URL}/admin/`, 200, {}, (r) => {
+    const t = r.text || '';
+    if (!t.includes('id="setGuestMaxPlayers"')) return 'missing #setGuestMaxPlayers';
+    if (!t.includes('id="setFreeMaxPlayers"')) return 'missing #setFreeMaxPlayers';
+    return null;
+  });
+  await expectStatus('GET /display/display.js has preloadedImageCache & verified card overlay', `${BASE_URL}/display/display.js`, 200, {}, (r) => {
+    const t = r.text || '';
+    if (!t.includes('preloadedImageCache')) return 'missing preloadedImageCache';
+    if (!t.includes('renderOverlayVerifiedCard')) return 'missing renderOverlayVerifiedCard';
+    return null;
+  });
+  await expectStatus('GET /play/play.js has round-ended & disqualify guards', `${BASE_URL}/play/play.js`, 200, {}, (r) => {
+    const t = r.text || '';
+    if (!t.includes('isRoundEnded')) return 'missing isRoundEnded';
+    if (!t.includes('isDisqualified')) return 'missing isDisqualified';
+    return null;
+  });
+  await expectStatus('GET /cast-receiver/receiver.js has verified card overlay', `${BASE_URL}/cast-receiver/receiver.js`, 200, {}, (r) => {
+    const t = r.text || '';
+    if (!t.includes('renderOverlayVerifiedCard')) return 'missing renderOverlayVerifiedCard';
+    return null;
+  });
+  if (SMOKE_ADMIN_TOKEN) {
+    await expectStatus('GET /admin/settings exposes guestMaxPlayers & freeMaxPlayers', `${API}/admin/settings`, 200, { headers: { Authorization: `Bearer ${SMOKE_ADMIN_TOKEN}` } }, (r) => {
+      const err = requireJson(r);
+      if (err) return err;
+      const s = r.json.settings || {};
+      if (!(Number(s.guestMaxPlayers) >= 1)) return `invalid guestMaxPlayers=${s.guestMaxPlayers}`;
+      if (!(Number(s.freeMaxPlayers) >= 1)) return `invalid freeMaxPlayers=${s.freeMaxPlayers}`;
+      return null;
+    });
+  }
+
   console.log(`\n=== API Smoke Results: ${passed} passed, ${failed} failed ===\n`);
   if (failed > 0) process.exit(1);
 }
