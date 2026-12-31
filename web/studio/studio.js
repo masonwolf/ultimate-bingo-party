@@ -681,6 +681,7 @@
       autoDrawTimer: buildAutoDrawTimerPayload(),
       finalDrawCompleted: Boolean(state.callerState && state.callerState.finalDrawCompleted),
       finalDrawCompletedAtMs: (state.callerState && state.callerState.finalDrawCompletedAtMs) || null,
+      roundSummary: state.roundSummary || null,
       pauseState: buildPauseStatePayload(),
       players: Array.isArray(state.lobbyPlayers) ? state.lobbyPlayers : [],
       freeSpace: getEffectiveSessionFreeSpace(lib),
@@ -771,6 +772,7 @@
       autoDrawTimer: buildAutoDrawTimerPayload(),
       finalDrawCompleted: Boolean(state.callerState && state.callerState.finalDrawCompleted),
       finalDrawCompletedAtMs: (state.callerState && state.callerState.finalDrawCompletedAtMs) || null,
+      roundSummary: state.roundSummary || null,
       pauseState: buildPauseStatePayload(),
       players: Array.isArray(state.lobbyPlayers) ? state.lobbyPlayers : [],
       displaySettings: Object.assign({}, state.displayConfig, {
