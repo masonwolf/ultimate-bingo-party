@@ -326,12 +326,12 @@ async function run() {
       try {
         // Subscription & Pro Entitlement Consistency
         const meRes = await expectStatus('GET /auth/me (authed)', `${API}/auth/me`, 200, { headers: authHeaders }, requireJson);
+        const loginIsPro = Boolean(loginRes.json.user?.isPro);
         if (EXPECT_PRO) {
           const [storeRes, subRes] = await Promise.all([
             expectStatus('GET /pro/store (authed)', `${API}/pro/store`, 200, { headers: authHeaders }, requireJson),
             expectStatus('GET /pro/subscription (authed)', `${API}/pro/subscription`, 200, { headers: authHeaders }, requireJson),
           ]);
-          const loginIsPro = Boolean(loginRes.json.user?.isPro);
           const meIsPro = Boolean(meRes?.json?.user?.isPro);
           const subIsPro = Boolean(subRes?.json?.isPro);
           const storeIsPro = Boolean(storeRes?.json?.proLifetime?.alreadyPro);
