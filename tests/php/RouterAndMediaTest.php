@@ -980,4 +980,92 @@ final class RouterAndMediaTest extends TestCase
         $curatedUpload = $this->dispatch('POST', '/curated/upload', [], ['folder' => 'phpunit-router'], $ownerAuth);
         $this->assertSame(400, $curatedUpload['status']);
     }
+
+    public function testCuratedMediaDownsamplingAllFormatsAndAnimatedGif(): void
+    {
+        if (!function_exists('imagecreatetruecolor')) {
+            $this->markTestSkipped('GD extension not available');
+        }
+
+        $tmpDir = rtrim(sys_get_temp_dir(), '/\\') . '/bingo_curated_ds_' . bin2hex(random_bytes(6));
+        $destDir = $tmpDir . '/out';
+        @mkdir($destDir, 0755, true);
+
+        $srcPng = $tmpDir . '/big.png';
+        $srcJpg = $tmpDir . '/big.jpg';
+        $srcWebp = $tmpDir . '/big.webp';
+        $srcGif = $tmpDir . '/big.gif';
+
+        $rmTree = static function (string $dir): void {
+            if (!is_dir($dir)) {
+                return;
+            }
+            $it = new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+                \RecursiveIteratorIterator::CHILD_FIRST
+            );
+            foreach ($it as $f) {
+                $f->isDir() ? @rmdir($f->getPathname()) : @unlink($f->getPathname());
+            }
+            @rmdir($dir);
+        };
+
+        try {
+            $im = imagecreatetruecolor(120, 80);
+            $bg = imagecolorallocate($im, 40, 120, 200);
+            imagefilledrectangle($im, 0, 0, 120, 80, $bg);
+            imagepng($im, $srcPng);
+            imagejpeg($im, $srcJpg, 85);
+            if (function_exists('imagewebp')) {
+                imagewebp($im, $srcWebp, 85);
+            }
+            imagedestroy($im);
+
+            // Transparent palette GIF
+            $gim = imagecreate(120, 80);
+            $tcol = imagecolorallocate($gim, 255, 0, 255);
+            imagecolortransparent($gim, $tcol);
+            imagefilledrectangle($gim, 0, 0, 120, 80, $tcol);
+            imagegif($gim, $srcGif);
+            imagedestroy($gim);
+
+            // PNG downsample
+            $resPng = CuratedMedia::processAndStoreImage($srcPng, $destDir, 'big.png', 'image/png', 60, false);
+            $this->assertTrue($resPng['downsampled']);
+            $this->assertSame(60, $resPng['width']);
+            $this->assertSame(40, $resPng['height']);
+            $this->assertNotNull($resPng['originalPath']);
+            $this->assertFileExists($resPng['originalPath']);
+
+            // JPEG downsample (also exercises readJpegOrientation)
+            $resJpg = CuratedMedia::processAndStoreImage($srcJpg, $destDir, 'big.jpg', 'image/jpeg', 60, false);
+            $this->assertTrue($resJpg['downsampled']);
+            $this->assertSame(60, $resJpg['width']);
+            $this->assertSame(40, $resJpg['height']);
+
+            // WebP downsample when supported
+            if (function_exists('imagewebp') && is_file($srcWebp)) {
+                $resWebp = CuratedMedia::processAndStoreImage($srcWebp, $destDir, 'big.webp', 'image/webp', 60, false);
+                $this->assertTrue($resWebp['downsampled']);
+                $this->assertSame(60, $resWebp['width']);
+            }
+
+            // Transparent GIF downsample (also exercises isAnimatedGif)
+            $resGif = CuratedMedia::processAndStoreImage($srcGif, $destDir, 'big.gif', 'image/gif', 60, false);
+            $this->assertTrue($resGif['downsampled']);
+            $this->assertSame(60, $resGif['width']);
+            $this->assertSame(40, $resGif['height']);
+
+            // Direct private helper coverage for animated-GIF detection (missing file & synthetic 2-frame marker)
+            $animRef = new \ReflectionMethod(CuratedMedia::class, 'isAnimatedGif');
+            $animRef->setAccessible(true);
+            $this->assertFalse($animRef->invoke(null, $tmpDir . '/missing.gif'));
+            $fakeAnim = $tmpDir . '/anim.gif';
+            $frameMarker = "\x00\x21\xF9\x04\x04\x00\x00\x00\x00\x2C";
+            file_put_contents($fakeAnim, 'GIF89a' . $frameMarker . 'A' . $frameMarker . 'B');
+            $this->assertTrue($animRef->invoke(null, $fakeAnim));
+        } finally {
+            $rmTree($tmpDir);
+        }
+    }
 }
