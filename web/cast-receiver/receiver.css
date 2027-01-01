@@ -59,6 +59,19 @@ html, body {
   cursor: none;
 }
 
+/* Fullscreen silent keep-awake video (keeps smart TV OS screensavers suppressed) */
+.keep-awake-video {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  object-fit: fill;
+  opacity: 0.01;
+  pointer-events: none;
+  z-index: 10000;
+}
+
 /* ==================== AUTO-DRAW TIMER BAR (BOTTOM, OVERSCAN-SAFE, RIGHT-TO-LEFT) ==================== */
 .auto-draw-timer-wrap {
   position: fixed;

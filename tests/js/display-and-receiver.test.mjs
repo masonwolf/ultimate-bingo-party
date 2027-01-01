@@ -936,6 +936,12 @@ describe('web/cast-receiver/receiver.js', () => {
   let sentMessages;
   let castListeners;
   let customMessageHandler;
+  let castStartOpts;
+  let videoExistedAtStart;
+  let docVisibilityListeners;
+  let origDocAddEventListener;
+  let origWakeLockDescriptor;
+  let origPlay;
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -946,14 +952,36 @@ describe('web/cast-receiver/receiver.js', () => {
     window.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 16);
     window.cancelAnimationFrame = (id) => clearTimeout(id);
 
+    docVisibilityListeners = [];
+    origDocAddEventListener = document.addEventListener.bind(document);
+    document.addEventListener = function (type, listener, options) {
+      if (type === 'visibilitychange') {
+        docVisibilityListeners.push(listener);
+      }
+      return origDocAddEventListener(type, listener, options);
+    };
+
+    origWakeLockDescriptor = Object.getOwnPropertyDescriptor(navigator, 'wakeLock');
+    Object.defineProperty(navigator, 'wakeLock', { value: undefined, configurable: true });
+    Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+
+    origPlay = window.HTMLMediaElement.prototype.play;
+    window.HTMLMediaElement.prototype.play = vi.fn(() => Promise.resolve());
+
     sentMessages = [];
     castListeners = {};
     customMessageHandler = null;
+    castStartOpts = null;
+    videoExistedAtStart = null;
     window.cast = {
       framework: {
         CastReceiverOptions: function CastReceiverOptions() {},
         system: {
-          EventType: { READY: 'ready', SENDER_CONNECTED: 'sender_connected' },
+          EventType: {
+            READY: 'ready',
+            SENDER_CONNECTED: 'sender_connected',
+            VISIBILITY_CHANGED: 'visibility_changed'
+          },
           MessageType: { JSON: 'JSON' }
         },
         CastReceiverContext: {
@@ -968,7 +996,10 @@ describe('web/cast-receiver/receiver.js', () => {
               sendCustomMessage(ns, senderId, msg) {
                 sentMessages.push({ ns, senderId, msg });
               },
-              start() {}
+              start(opts) {
+                castStartOpts = opts;
+                videoExistedAtStart = Boolean(document.getElementById('keepAwakeVideo'));
+              }
             };
           }
         }
@@ -980,6 +1011,15 @@ describe('web/cast-receiver/receiver.js', () => {
   });
 
   afterEach(() => {
+    docVisibilityListeners.forEach((fn) => document.removeEventListener('visibilitychange', fn));
+    document.addEventListener = origDocAddEventListener;
+    if (origWakeLockDescriptor) {
+      Object.defineProperty(navigator, 'wakeLock', origWakeLockDescriptor);
+    } else {
+      delete navigator.wakeLock;
+    }
+    delete document.hidden;
+    window.HTMLMediaElement.prototype.play = origPlay;
     vi.runOnlyPendingTimers();
     vi.useRealTimers();
     vi.restoreAllMocks();
@@ -1263,10 +1303,122 @@ describe('web/cast-receiver/receiver.js', () => {
     bootReceiver('/cast-receiver/index.html?preview=1');
     expect(document.getElementById('tvTitle').textContent).toContain('Preview');
     expect(document.getElementById('tvCounter').textContent).toBe('4 / 30 called');
+    expect(document.getElementById('keepAwakeVideo')).toBeNull();
 
     loadHtmlFixture('web/cast-receiver/index.html');
     bootReceiver('/cast-receiver/index.html?preview=qr');
     expect(document.getElementById('tvCounter').textContent).toBe('0 / 30 called');
     expect(document.getElementById('stageJoinQrWrap').style.display).toBe('flex');
+    expect(document.getElementById('keepAwakeVideo')).toBeNull();
+  });
+
+  it('starts universal keep-awake video after castContext.start() and configures CAF options', () => {
+    bootReceiver();
+    expect(castStartOpts.disableIdleTimeout).toBe(true);
+    expect(castStartOpts.maxInactivity).toBe(3600);
+    expect(videoExistedAtStart).toBe(false);
+
+    const video = document.getElementById('keepAwakeVideo');
+    expect(video).not.toBeNull();
+    expect(video.className).toBe('keep-awake-video');
+    expect(video.getAttribute('src')).toBe('keepalive.mp4');
+    expect(video.muted).toBe(true);
+    expect(video.defaultMuted).toBe(true);
+    expect(video.volume).toBe(0);
+    expect(video.loop).toBe(true);
+    expect(video.autoplay).toBe(true);
+    expect(video.playsInline).toBe(true);
+    expect(video.disableRemotePlayback).toBe(true);
+    expect(video.getAttribute('aria-hidden')).toBe('true');
+    expect(window.HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1);
+  });
+
+  it('acquires Screen Wake Lock non-blockingly, re-acquires on release/visibility, and resumes video', async () => {
+    const releaseHandlers = [];
+    const requestMock = vi.fn(() => {
+      const sentinel = {
+        addEventListener(type, fn) {
+          if (type === 'release') releaseHandlers.push(fn);
+        }
+      };
+      return Promise.resolve(sentinel);
+    });
+    Object.defineProperty(navigator, 'wakeLock', {
+      value: { request: requestMock },
+      configurable: true
+    });
+
+    bootReceiver();
+    expect(requestMock).toHaveBeenCalledTimes(1);
+    expect(requestMock).toHaveBeenCalledWith('screen');
+    await flushMicrotasks();
+
+    const video = document.getElementById('keepAwakeVideo');
+    Object.defineProperty(video, 'paused', { value: true, configurable: true });
+    Object.defineProperty(video, 'ended', { value: false, configurable: true });
+
+    // Immediate pause inside retry window does not spin-loop play()
+    video.dispatchEvent(new Event('pause'));
+    expect(window.HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1);
+
+    // After retry window, pause & ended replay video and release re-acquires wakeLock
+    vi.advanceTimersByTime(6000);
+    video.dispatchEvent(new Event('pause'));
+    expect(window.HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(2);
+
+    vi.advanceTimersByTime(6000);
+    video.dispatchEvent(new Event('ended'));
+    expect(window.HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(3);
+
+    releaseHandlers[0]();
+    expect(requestMock).toHaveBeenCalledTimes(2);
+    await flushMicrotasks();
+
+    // Hidden state suppresses keep-awake retries
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    vi.advanceTimersByTime(30000);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(window.HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(3);
+
+    // Becoming visible again via visibilitychange resumes video
+    Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(window.HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(4);
+
+    // Cast VISIBILITY_CHANGED (isVisible: true) and throttled PING also recover keep-awake
+    vi.advanceTimersByTime(6000);
+    castListeners.visibility_changed({ isVisible: false });
+    expect(window.HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(4);
+    castListeners.visibility_changed({ isVisible: true });
+    expect(window.HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(5);
+
+    vi.advanceTimersByTime(26000);
+    sendCast('PING', {});
+    expect(window.HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(6);
+  });
+
+  it('prevents duplicate pending wakeLock requests and swallows rejections/throws gracefully', async () => {
+    let rejectFn;
+    const requestMock = vi.fn(() => new Promise((_, reject) => { rejectFn = reject; }));
+    Object.defineProperty(navigator, 'wakeLock', {
+      value: { request: requestMock },
+      configurable: true
+    });
+    window.HTMLMediaElement.prototype.play = vi.fn(() => Promise.reject(new Error('autoplay blocked')));
+
+    bootReceiver();
+    expect(requestMock).toHaveBeenCalledTimes(1);
+
+    // Even after retry window, pending wakeLock promise (e.g. LG webOS hang) prevents duplicate request
+    vi.advanceTimersByTime(30000);
+    sendCast('PING', {});
+    expect(requestMock).toHaveBeenCalledTimes(1);
+
+    // Once rejected, a later heartbeat retries cleanly
+    rejectFn(new Error('not allowed'));
+    await flushMicrotasks();
+    vi.advanceTimersByTime(30000);
+    sendCast('PING', {});
+    expect(requestMock).toHaveBeenCalledTimes(2);
   });
 });

@@ -1528,6 +1528,10 @@
       try { msg = JSON.parse(rawData); } catch (e) { return; }
     }
     if (!msg || typeof msg !== 'object' || !msg.type) return;
+    if (keepAwakeActive && Date.now() - lastKeepAwakeCheckMs >= KEEP_AWAKE_CHECK_INTERVAL_MS) {
+      lastKeepAwakeCheckMs = Date.now();
+      ensureKeepAwake();
+    }
     const p = msg.payload || {};
 
     if (msg.type === 'PING') {
@@ -1791,6 +1795,117 @@
     }
   }
 
+  // ==================== UNIVERSAL KEEP-AWAKE ====================
+  // Combines Screen Wake Lock API (Google TV / Android TV / newer Chromium)
+  // with a muted, looping fullscreen H.264 video (LG webOS OLED & Smart TV OSes
+  // that only suppress screensavers during active fullscreen video playback).
+  // keepalive.mp4 is sourced from NoSleep.js (MIT License, 3.7 KB, Baseline H.264).
+  const KEEP_AWAKE_VIDEO_SRC = 'keepalive.mp4';
+  const KEEP_AWAKE_CHECK_INTERVAL_MS = 25000;
+  const KEEP_AWAKE_RETRY_MS = 5000;
+
+  let keepAwakeActive = false;
+  let keepAwakeVideo = null;
+  let wakeLockSentinel = null;
+  let wakeLockPending = false;
+  let lastKeepAwakeCheckMs = 0;
+  let lastKeepAwakePlayAttemptMs = 0;
+  let lastWakeLockAttemptMs = 0;
+  let keepAwakeVisibilityBound = false;
+
+  function requestScreenWakeLock() {
+    if (!keepAwakeActive || document.hidden || wakeLockSentinel || wakeLockPending) return;
+    if (!navigator.wakeLock || typeof navigator.wakeLock.request !== 'function') return;
+    const now = Date.now();
+    if (now - lastWakeLockAttemptMs < KEEP_AWAKE_RETRY_MS) return;
+    lastWakeLockAttemptMs = now;
+    wakeLockPending = true;
+    try {
+      Promise.resolve(navigator.wakeLock.request('screen')).then((sentinel) => {
+        wakeLockPending = false;
+        if (!sentinel) return;
+        wakeLockSentinel = sentinel;
+        if (typeof sentinel.addEventListener === 'function') {
+          sentinel.addEventListener('release', () => {
+            if (wakeLockSentinel === sentinel) wakeLockSentinel = null;
+            if (keepAwakeActive && !document.hidden) requestScreenWakeLock();
+          });
+        }
+      }, () => {
+        wakeLockPending = false;
+      });
+    } catch (e) {
+      wakeLockPending = false;
+    }
+  }
+
+  function playKeepAwakeVideo(force) {
+    if (!keepAwakeActive || !keepAwakeVideo || document.hidden) return;
+    if (!force && !keepAwakeVideo.paused && !keepAwakeVideo.ended) return;
+    const now = Date.now();
+    if (!force && now - lastKeepAwakePlayAttemptMs < KEEP_AWAKE_RETRY_MS) return;
+    lastKeepAwakePlayAttemptMs = now;
+    try {
+      const p = keepAwakeVideo.play();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch (e) {}
+  }
+
+  function ensureKeepAwakeVideo() {
+    if (!keepAwakeVideo) {
+      const video = document.createElement('video');
+      video.id = 'keepAwakeVideo';
+      video.className = 'keep-awake-video';
+      video.muted = true;
+      video.defaultMuted = true;
+      video.volume = 0;
+      video.loop = true;
+      video.autoplay = true;
+      video.playsInline = true;
+      video.preload = 'auto';
+      video.disableRemotePlayback = true;
+      video.tabIndex = -1;
+      video.setAttribute('aria-hidden', 'true');
+      video.setAttribute('muted', '');
+      video.setAttribute('loop', '');
+      video.setAttribute('autoplay', '');
+      video.setAttribute('playsinline', '');
+      video.src = KEEP_AWAKE_VIDEO_SRC;
+      video.addEventListener('pause', () => {
+        playKeepAwakeVideo(false);
+      });
+      video.addEventListener('ended', () => {
+        try { video.currentTime = 0; } catch (e) {}
+        playKeepAwakeVideo(false);
+      });
+      document.body.appendChild(video);
+      keepAwakeVideo = video;
+      playKeepAwakeVideo(true);
+      return;
+    }
+    playKeepAwakeVideo(false);
+  }
+
+  function ensureKeepAwake() {
+    if (!keepAwakeActive || document.hidden) return;
+    requestScreenWakeLock();
+    ensureKeepAwakeVideo();
+  }
+
+  function onKeepAwakeVisibilityChange() {
+    if (!document.hidden) ensureKeepAwake();
+  }
+
+  function startKeepAwake() {
+    keepAwakeActive = true;
+    lastKeepAwakeCheckMs = Date.now();
+    if (!keepAwakeVisibilityBound) {
+      keepAwakeVisibilityBound = true;
+      document.addEventListener('visibilitychange', onKeepAwakeVisibilityChange);
+    }
+    ensureKeepAwake();
+  }
+
   // ==================== CAF RECEIVER BOOT ====================
   function bootCastReceiver() {
     if (!window.cast || !window.cast.framework || !window.cast.framework.CastReceiverContext) {
@@ -1820,6 +1935,14 @@
         });
       });
 
+      if (sysEvents.VISIBILITY_CHANGED) {
+        castContext.addEventListener(sysEvents.VISIBILITY_CHANGED, (event) => {
+          if (event && event.isVisible) {
+            ensureKeepAwake();
+          }
+        });
+      }
+
       const options = new window.cast.framework.CastReceiverOptions();
       options.customNamespaces = {};
       options.customNamespaces[CAST_NAMESPACE] = window.cast.framework.system.MessageType.JSON;
@@ -1827,6 +1950,8 @@
       options.maxInactivity = 3600; // 1 hour inactivity tolerance for live bingo halls
 
       castContext.start(options);
+      // Inject keep-awake video AFTER start() so CAF never binds it as options.mediaElement.
+      startKeepAwake();
       return true;
     } catch (e) {
       return false;
