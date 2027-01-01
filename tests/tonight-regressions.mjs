@@ -60,11 +60,11 @@ const studioJs = read('web/studio/studio.js');
 check(studioHtml.includes('Gameplay Settings') && !studioHtml.includes('Audience Display Settings</h2>'), 'studio/index.html renamed heading to Gameplay Settings');
 check(studioHtml.includes('id="verifyBundlePicker"'), 'studio/index.html has verifyBundlePicker');
 check(studioHtml.includes('id="dispShowVerifiedCard"'), 'studio/index.html has dispShowVerifiedCard toggle');
-check(studioHtml.includes('id="dispDisqualifyOnFalseBingo"'), 'studio/index.html has dispDisqualifyOnFalseBingo toggle');
+check(studioHtml.includes('id="chkCallerDisqualifyOnFalseBingo"') && !studioHtml.includes('id="dispDisqualifyOnFalseBingo"'), 'studio/index.html places disqualifyOnFalseBingo only in Room Code & Players');
 check(studioJs.includes("action: 'set_active_paper_batches'"), 'studio.js persists active paper bundles to server');
 check((studioJs.match(/function renderVerifyBundlePicker\(/g) || []).length === 1, 'studio.js defines renderVerifyBundlePicker exactly once');
 check(studioJs.includes("bindDisplayCtrl('dispShowVerifiedCard', 'showVerifiedCardOnDisplay')"), 'studio.js binds showVerifiedCardOnDisplay');
-check(studioJs.includes("bindDisplayCtrl('dispDisqualifyOnFalseBingo', 'disqualifyOnFalseBingo')"), 'studio.js binds disqualifyOnFalseBingo');
+check(studioJs.includes("bindDisplayCtrl('chkCallerDisqualifyOnFalseBingo', 'disqualifyOnFalseBingo')"), 'studio.js binds disqualifyOnFalseBingo');
 
 const adminHtml = read('web/admin/index.html');
 check(!adminHtml.includes('id="setGuestMaxPlayers"') && !adminHtml.includes('id="setFreeMaxPlayers"'), 'base admin/index.html does not contain Pro-only player limit fields');

@@ -707,10 +707,6 @@
                       <input id="dispIncludeCurrent" type="checkbox" checked />
                       <span>Show current call in Recent Calls list</span>
                     </label>
-                    <label class="checkbox-row" style="margin:0;">
-                      <input id="chkCallerDisqualifyOnFalseBingo" type="checkbox" />
-                      <span>Disqualify card on False Bingo</span>
-                    </label>
                   </div>
                   <p class="card-desc" style="margin:8px 0 0; font-size:11.5px;">Delay options hide the column or name for 3 seconds (or until the final 3 seconds on Timed Draws) — great for picture-guessing games.</p>
                   <div id="callerTextOnlyWarning" style="display:none; font-size:12px; color:#fcd34d; background:rgba(251,191,36,0.12); border:1px solid rgba(251,191,36,0.35); border-radius:8px; padding:6px 10px; line-height:1.35;"></div>
@@ -812,9 +808,13 @@
               </div>
 
               <div id="callerPhoneCardsBody" class="collapsible-body">
-                <label id="callerDisableElectronicWrap" class="checkbox-row" style="margin:0 0 12px; display:inline-flex; align-items:center; gap:8px;">
+                <label id="callerDisableElectronicWrap" class="checkbox-row" style="margin:0 0 10px; display:flex; align-items:center; gap:8px;">
                   <input id="chkDisableElectronic" type="checkbox" />
                   <span><strong>Disable electronic participation</strong> <span class="card-desc" style="margin:0;">(paper cards only — hides QR code, join link, and room code on audience display / Chromecast)</span></span>
+                </label>
+                <label class="checkbox-row" style="margin:0 0 12px; display:flex; align-items:center; gap:8px;">
+                  <input id="chkCallerDisqualifyOnFalseBingo" type="checkbox" />
+                  <span><strong>Disqualify card on False Bingo</strong> <span class="card-desc" style="margin:0;">(marks a red X on that card for the rest of the round)</span></span>
                 </label>
 
                 <div class="toolbar" style="margin-bottom:12px; padding:9px 12px; border-radius:10px; background:var(--bg); border:1px solid var(--border); flex-wrap:wrap; gap:10px; justify-content:space-between;">
@@ -970,18 +970,16 @@
             </div>
 
             <div class="section-label">Bingo Verification Overlay</div>
-            <label class="checkbox-row" style="margin-bottom:10px;">
-              <input id="dispEnableBingoFlash" type="checkbox" checked />
-              <span>Flash BINGO / No Bingo overlay on Audience Display when verified</span>
-            </label>
-            <label class="checkbox-row" style="margin-bottom:10px;">
-              <input id="dispShowVerifiedCard" type="checkbox" />
-              <span>Show reproduction of the verified 5×5 card on Audience Display &amp; TV</span>
-            </label>
-            <label class="checkbox-row" style="margin-bottom:10px;">
-              <input id="dispDisqualifyOnFalseBingo" type="checkbox" />
-              <span>Disqualify that card for the rest of the round on a false Bingo call (marks a red X on it)</span>
-            </label>
+            <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:12px;">
+              <label class="checkbox-row" style="margin:0;">
+                <input id="dispEnableBingoFlash" type="checkbox" checked />
+                <span>Flash BINGO / No Bingo overlay on Audience Display when verified</span>
+              </label>
+              <label class="checkbox-row" style="margin:0;">
+                <input id="dispShowVerifiedCard" type="checkbox" />
+                <span>Show reproduction of the verified 5×5 card on Audience Display &amp; TV</span>
+              </label>
+            </div>
             <div class="form-grid-3">
               <div class="field">
                 <label for="dispBingoMsg">BINGO Message</label>

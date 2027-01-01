@@ -855,7 +855,7 @@ async function run() {
     if (!t.includes('Gameplay Settings')) return 'missing "Gameplay Settings" heading';
     if (!t.includes('id="verifyBundlePicker"')) return 'missing #verifyBundlePicker';
     if (!t.includes('id="dispShowVerifiedCard"')) return 'missing #dispShowVerifiedCard';
-    if (!t.includes('id="dispDisqualifyOnFalseBingo"')) return 'missing #dispDisqualifyOnFalseBingo';
+    if (!t.includes('id="chkCallerDisqualifyOnFalseBingo"')) return 'missing #chkCallerDisqualifyOnFalseBingo';
     return null;
   });
   await expectStatus('GET /display/display.js has preloadedImageCache & verified card overlay', `${BASE_URL}/display/display.js`, 200, {}, (r) => {

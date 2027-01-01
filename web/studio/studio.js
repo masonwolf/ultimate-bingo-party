@@ -4478,7 +4478,6 @@
     syncLabelRevealControls();
     $('dispEnableBingoFlash').checked = d.enableBingoFlash !== false;
     if ($('dispShowVerifiedCard')) $('dispShowVerifiedCard').checked = Boolean(d.showVerifiedCardOnDisplay);
-    if ($('dispDisqualifyOnFalseBingo')) $('dispDisqualifyOnFalseBingo').checked = Boolean(d.disqualifyOnFalseBingo);
     if ($('chkCallerDisqualifyOnFalseBingo')) $('chkCallerDisqualifyOnFalseBingo').checked = Boolean(d.disqualifyOnFalseBingo);
     $('dispBingoMsg').value = d.bingoMessage || 'BINGO';
     $('dispFlashSpeed').value = String(d.bingoFlashSpeed || 0.65);
@@ -7077,7 +7076,6 @@
   });
   bindDisplayCtrl('dispEnableBingoFlash', 'enableBingoFlash');
   if ($('dispShowVerifiedCard')) bindDisplayCtrl('dispShowVerifiedCard', 'showVerifiedCardOnDisplay');
-  if ($('dispDisqualifyOnFalseBingo')) bindDisplayCtrl('dispDisqualifyOnFalseBingo', 'disqualifyOnFalseBingo');
   if ($('chkCallerDisqualifyOnFalseBingo')) bindDisplayCtrl('chkCallerDisqualifyOnFalseBingo', 'disqualifyOnFalseBingo');
   bindDisplayCtrl('dispBingoMsg', 'bingoMessage');
   bindDisplayCtrl('dispFlashSpeed', 'bingoFlashSpeed', (el) => parseFloat(el.value) || 0.65);
