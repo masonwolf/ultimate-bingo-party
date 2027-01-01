@@ -1110,10 +1110,6 @@ body.is-resizing {
   left: 0;
   width: 100vw;
   height: 100vh;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
   z-index: 950;
   background: #070b18;
   color: #f8fafc;
@@ -1205,10 +1201,6 @@ body.theme-light .pause-icon-badge {
   left: 0;
   width: 100vw;
   height: 100vh;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
   z-index: 960;
   background: radial-gradient(circle at 50% 38%, #141e38 0%, #070b18 72%);
   color: #f8fafc;

@@ -255,6 +255,7 @@ final class CatalogRepo
                 'defaultCallReveal' => LibraryValidation::normalizeCallReveal(is_array($revealRaw) ? $revealRaw : null, $revealFallback),
                 'accessTier' => $tier,
                 'isPublished' => self::isTierPublished($tier),
+                'allowShuffle' => !empty($r['allow_shuffle']),
                 'priceCents' => $r['price_cents'] !== null ? (int)$r['price_cents'] : null,
                 'proPriceCents' => $r['pro_price_cents'] !== null ? (int)$r['pro_price_cents'] : null,
                 'itemCount' => (int)$r['item_count'],
@@ -343,6 +344,7 @@ final class CatalogRepo
             'defaultCallReveal' => LibraryValidation::normalizeCallReveal(is_array($revealRaw) ? $revealRaw : null, $revealFallback),
             'accessTier' => $tier,
             'isPublished' => self::isTierPublished($tier),
+            'allowShuffle' => !empty($row['allow_shuffle']),
             'priceCents' => $row['price_cents'] !== null ? (int)$row['price_cents'] : null,
             'proPriceCents' => $row['pro_price_cents'] !== null ? (int)$row['pro_price_cents'] : null,
             'itemCount' => count($items),
@@ -378,6 +380,7 @@ final class CatalogRepo
             ? self::normalizeTier((string)$body['accessTier'], $fallbackPub)
             : ($fallbackPub ? 'published' : 'draft');
         $isPublished = self::isTierPublished($accessTier);
+        $allowShuffle = !empty($body['allowShuffle']);
 
         $priceCents = (isset($body['priceCents']) && $body['priceCents'] !== '' && $body['priceCents'] !== null)
             ? max(0, (int)$body['priceCents'])
@@ -418,7 +421,7 @@ final class CatalogRepo
                         'UPDATE catalog_packs
                          SET name = :name, description = :desc, default_columns_json = :cols,
                              default_call_reveal_json = :cr,
-                             is_published = :pub, access_tier = :tier, price_cents = :pc, pro_price_cents = :ppc
+                             is_published = :pub, allow_shuffle = :shuf, access_tier = :tier, price_cents = :pc, pro_price_cents = :ppc
                          WHERE id = :id'
                     );
                     $upd->execute([
@@ -427,6 +430,7 @@ final class CatalogRepo
                         ':cols' => $colsJson,
                         ':cr' => $revealJson,
                         ':pub' => $isPublished ? 1 : 0,
+                        ':shuf' => $allowShuffle ? 1 : 0,
                         ':tier' => $accessTier,
                         ':pc' => $priceCents,
                         ':ppc' => $proPriceCents,
@@ -436,7 +440,7 @@ final class CatalogRepo
                     $upd = $pdo->prepare(
                         'UPDATE catalog_packs
                          SET name = :name, description = :desc, default_columns_json = :cols,
-                             is_published = :pub, access_tier = :tier, price_cents = :pc, pro_price_cents = :ppc
+                             is_published = :pub, allow_shuffle = :shuf, access_tier = :tier, price_cents = :pc, pro_price_cents = :ppc
                          WHERE id = :id'
                     );
                     $upd->execute([
@@ -444,6 +448,7 @@ final class CatalogRepo
                         ':desc' => $description,
                         ':cols' => $colsJson,
                         ':pub' => $isPublished ? 1 : 0,
+                        ':shuf' => $allowShuffle ? 1 : 0,
                         ':tier' => $accessTier,
                         ':pc' => $priceCents,
                         ':ppc' => $proPriceCents,
@@ -472,8 +477,8 @@ final class CatalogRepo
                     $cand = substr($requestedSlug, 0, 72) . '-' . $n;
                 }
                 $ins = $pdo->prepare(
-                    'INSERT INTO catalog_packs (slug, name, description, default_columns_json, default_call_reveal_json, is_published, access_tier, price_cents, pro_price_cents, created_by_user_id)
-                     VALUES (:slug, :name, :desc, :cols, :cr, :pub, :tier, :pc, :ppc, :uid)'
+                    'INSERT INTO catalog_packs (slug, name, description, default_columns_json, default_call_reveal_json, is_published, allow_shuffle, access_tier, price_cents, pro_price_cents, created_by_user_id)
+                     VALUES (:slug, :name, :desc, :cols, :cr, :pub, :shuf, :tier, :pc, :ppc, :uid)'
                 );
                 $ins->execute([
                     ':slug' => $slug,
@@ -482,6 +487,7 @@ final class CatalogRepo
                     ':cols' => $colsJson,
                     ':cr' => $revealJson,
                     ':pub' => $isPublished ? 1 : 0,
+                    ':shuf' => $allowShuffle ? 1 : 0,
                     ':tier' => $accessTier,
                     ':pc' => $priceCents,
                     ':ppc' => $proPriceCents,
@@ -518,6 +524,7 @@ final class CatalogRepo
             'name' => $name,
             'accessTier' => $accessTier,
             'isPublished' => $isPublished,
+            'allowShuffle' => $allowShuffle,
             'itemCount' => count($items),
         ]);
 
@@ -936,6 +943,7 @@ final class CatalogRepo
                 'name' => $p['name'],
                 'description' => $p['description'],
                 'accessTier' => $p['accessTier'],
+                'allowShuffle' => !empty($p['allowShuffle']),
                 'priceCents' => $p['priceCents'],
                 'proPriceCents' => $p['proPriceCents'],
                 'defaultColumns' => $p['defaultColumns'],
@@ -1259,8 +1267,9 @@ final class CatalogRepo
                     }
                 }
 
-                // Move/copy staged images into assets/curated/{finalSlug}/
+                // Move/copy staged images into assets/curated/{finalSlug}/ (downsampling if over max resolution)
                 $destImgDir = CuratedMedia::ensureCuratedDir($finalSlug);
+                $maxImageRes = SettingsRepo::getCatalogMaxImageResolution($pdo);
                 $srcImgDir = $pd . DIRECTORY_SEPARATOR . 'images';
                 $movedFiles = [];
                 if (is_dir($srcImgDir)) {
@@ -1283,8 +1292,14 @@ final class CatalogRepo
                             continue;
                         }
                         $safeFn = preg_replace('/[^a-zA-Z0-9._-]+/', '-', $fn) ?? $fn;
-                        @copy($srcFile, $destImgDir . DIRECTORY_SEPARATOR . $safeFn);
-                        @chmod($destImgDir . DIRECTORY_SEPARATOR . $safeFn, 0644);
+                        CuratedMedia::processAndStoreImage(
+                            $srcFile,
+                            $destImgDir,
+                            $safeFn,
+                            $detectedMime,
+                            $maxImageRes,
+                            false
+                        );
                         $movedFiles[strtolower($fn)] = 'assets/curated/' . $finalSlug . '/' . $safeFn;
                         $movedFiles[strtolower($safeFn)] = 'assets/curated/' . $finalSlug . '/' . $safeFn;
                     }
@@ -1324,6 +1339,7 @@ final class CatalogRepo
                     'name' => $finalName,
                     'description' => (string)($manifest['description'] ?? ''),
                     'accessTier' => $tier,
+                    'allowShuffle' => !empty($manifest['allowShuffle']),
                     'priceCents' => $manifest['priceCents'] ?? null,
                     'proPriceCents' => $manifest['proPriceCents'] ?? null,
                     'defaultColumns' => is_array($manifest['defaultColumns'] ?? null) ? $manifest['defaultColumns'] : null,

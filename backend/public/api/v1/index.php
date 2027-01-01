@@ -846,10 +846,12 @@ try {
     if ($route === '/curated/upload' && $method === 'POST') {
         $admin = Auth::requireAdmin($pdo, true);
         $folder = (string)($_POST['folder'] ?? ($_GET['folder'] ?? 'curated'));
-        $uploaded = CuratedMedia::handleUpload($folder);
+        $maxRes = SettingsRepo::getCatalogMaxImageResolution($pdo);
+        $uploaded = CuratedMedia::handleUpload($folder, $maxRes);
         AdminRepo::logAction($pdo, (int)$admin['id'], 'curated_media_upload', null, [
             'folder' => $folder,
             'count' => count($uploaded),
+            'maxResolution' => $maxRes,
         ]);
         Http::json(201, ['ok' => true, 'uploaded' => $uploaded]);
     }
@@ -905,6 +907,17 @@ try {
         $user = Auth::requireNonGuestUser($pdo, true);
         $body = Http::readJsonBody();
         $saved = LibraryRepo::saveForUser($pdo, $user, $body);
+        Http::json(200, ['ok' => true, 'library' => $saved]);
+    }
+
+    if ($route === '/libraries/shuffle' && $method === 'POST') {
+        $user = Auth::requireNonGuestUser($pdo, true);
+        $body = Http::readJsonBody();
+        $libId = isset($body['libraryId']) ? (int)$body['libraryId'] : 0;
+        if ($libId <= 0) {
+            Http::json(400, ['ok' => false, 'error' => 'Valid libraryId is required.']);
+        }
+        $saved = LibraryRepo::shuffleForUser($pdo, $user, $libId, !empty($body['clearPaperSeeds']));
         Http::json(200, ['ok' => true, 'library' => $saved]);
     }
 
@@ -1475,6 +1488,8 @@ try {
     }
 
     Http::json(404, ['ok' => false, 'error' => 'Endpoint not found.', 'route' => $route]);
+} catch (\BingoStudio\HttpResponseException $e) {
+    throw $e;
 } catch (\PDOException $e) {
     error_log('[bingo-studio db] ' . $e->getMessage());
     Http::json(503, ['ok' => false, 'error' => 'Database temporarily unavailable.']);

@@ -45,3 +45,8 @@ desktop.ini
 .vscode/
 .idea/
 GEMINI.md
+
+# Unit test & coverage artifacts
+node_modules/
+coverage/
+.phpunit.cache/

@@ -11,12 +11,29 @@ namespace BingoStudio;
 final class CuratedMedia
 {
     private const MAX_FILE_BYTES = 8 * 1024 * 1024; // 8 MB per image
+    public const ALLOWED_MAX_RESOLUTIONS = [0, 480, 720, 1080, 1440, 2160];
+    public const DEFAULT_MAX_RESOLUTION = 1080;
     private const ALLOWED_MIME_EXT = [
         'image/jpeg' => 'jpg',
         'image/png' => 'png',
         'image/webp' => 'webp',
         'image/gif' => 'gif',
     ];
+
+    /**
+     * Validates a configured max longest-edge resolution (in pixels).
+     * 0 means no limit (keep original dimensions).
+     */
+    public static function normalizeMaxResolution(mixed $raw): int
+    {
+        if ($raw === null || $raw === '') {
+            return self::DEFAULT_MAX_RESOLUTION;
+        }
+        $val = (int)$raw;
+        return in_array($val, self::ALLOWED_MAX_RESOLUTIONS, true)
+            ? $val
+            : self::DEFAULT_MAX_RESOLUTION;
+    }
 
     /**
      * Resolves the web-accessible root directory (bingo/ on HostMonster, or web/ in repo).
@@ -89,11 +106,281 @@ final class CuratedMedia
     }
 
     /**
+     * Detects whether a GIF file has multiple frames (animated).
+     */
+    private static function isAnimatedGif(string $path): bool
+    {
+        $fh = @fopen($path, 'rb');
+        if ($fh === false) {
+            return false;
+        }
+        $count = 0;
+        while (!feof($fh) && $count < 2) {
+            $chunk = fread($fh, 1024 * 100);
+            if ($chunk === false) {
+                break;
+            }
+            $count += preg_match_all('#\x00\x21\xF9\x04.{4}\x00[\x2C\x21]#s', $chunk);
+        }
+        fclose($fh);
+        return $count > 1;
+    }
+
+    /**
+     * Reads EXIF orientation for JPEGs (1 = normal, 3 = 180, 6 = 90 CW, 8 = 90 CCW).
+     */
+    private static function readJpegOrientation(string $path): int
+    {
+        if (!function_exists('exif_read_data')) {
+            return 1;
+        }
+        $exif = @exif_read_data($path);
+        if (!is_array($exif) || !isset($exif['Orientation'])) {
+            return 1;
+        }
+        return (int)$exif['Orientation'];
+    }
+
+    /**
+     * Downsamples $srcPath to fit within $targetW x $targetH and writes to $destPath.
+     * Supports GD (JPEG, PNG, WebP, GIF) with Imagick fallback (and Imagick for animated GIFs).
+     */
+    private static function downsampleImage(
+        string $srcPath,
+        string $destPath,
+        string $mime,
+        int $targetW,
+        int $targetH,
+        int $exifOrientation = 1
+    ): bool {
+        $preferImagick = ($mime === 'image/gif' && self::isAnimatedGif($srcPath) && class_exists('Imagick'));
+
+        if (!$preferImagick && function_exists('imagecreatetruecolor') && function_exists('imagecopyresampled')) {
+            $src = match ($mime) {
+                'image/jpeg' => function_exists('imagecreatefromjpeg') ? @imagecreatefromjpeg($srcPath) : false,
+                'image/png' => function_exists('imagecreatefrompng') ? @imagecreatefrompng($srcPath) : false,
+                'image/webp' => function_exists('imagecreatefromwebp') ? @imagecreatefromwebp($srcPath) : false,
+                'image/gif' => function_exists('imagecreatefromgif') ? @imagecreatefromgif($srcPath) : false,
+                default => false,
+            };
+
+            if ($src !== false) {
+                try {
+                    if ($mime === 'image/jpeg' && function_exists('imagerotate')) {
+                        $rotated = match ($exifOrientation) {
+                            3 => @imagerotate($src, 180, 0),
+                            6 => @imagerotate($src, -90, 0),
+                            8 => @imagerotate($src, 90, 0),
+                            default => false,
+                        };
+                        if ($rotated !== false) {
+                            imagedestroy($src);
+                            $src = $rotated;
+                        }
+                    }
+
+                    $srcW = imagesx($src);
+                    $srcH = imagesy($src);
+                    $dst = @imagecreatetruecolor($targetW, $targetH);
+                    if ($dst !== false) {
+                        try {
+                            if ($mime === 'image/png' || $mime === 'image/webp') {
+                                imagealphablending($dst, false);
+                                imagesavealpha($dst, true);
+                                $transparent = imagecolorallocatealpha($dst, 0, 0, 0, 127);
+                                if ($transparent !== false) {
+                                    imagefilledrectangle($dst, 0, 0, $targetW, $targetH, $transparent);
+                                }
+                            } elseif ($mime === 'image/gif') {
+                                $transIdx = imagecolortransparent($src);
+                                if ($transIdx >= 0) {
+                                    $transColor = @imagecolorsforindex($src, $transIdx);
+                                    if (is_array($transColor)) {
+                                        $newIdx = imagecolorallocate(
+                                            $dst,
+                                            (int)$transColor['red'],
+                                            (int)$transColor['green'],
+                                            (int)$transColor['blue']
+                                        );
+                                        if ($newIdx !== false) {
+                                            imagefill($dst, 0, 0, $newIdx);
+                                            imagecolortransparent($dst, $newIdx);
+                                        }
+                                    }
+                                }
+                            }
+
+                            imagecopyresampled($dst, $src, 0, 0, 0, 0, $targetW, $targetH, $srcW, $srcH);
+
+                            $written = match ($mime) {
+                                'image/jpeg' => function_exists('imagejpeg') && @imagejpeg($dst, $destPath, 85),
+                                'image/png' => function_exists('imagepng') && @imagepng($dst, $destPath, 6),
+                                'image/webp' => function_exists('imagewebp') && @imagewebp($dst, $destPath, 85),
+                                'image/gif' => function_exists('imagegif') && @imagegif($dst, $destPath),
+                                default => false,
+                            };
+                            if ($written && is_file($destPath)) {
+                                return true;
+                            }
+                        } finally {
+                            imagedestroy($dst);
+                        }
+                    }
+                } finally {
+                    imagedestroy($src);
+                }
+            }
+        }
+
+        if (class_exists('Imagick')) {
+            try {
+                $im = new \Imagick($srcPath);
+                try {
+                    if ($mime === 'image/gif' && $im->getNumberImages() > 1) {
+                        $im = $im->coalesceImages();
+                        foreach ($im as $frame) {
+                            $frame->thumbnailImage($targetW, $targetH, true);
+                        }
+                        $im = $im->deconstructImages();
+                        $im->writeImages($destPath, true);
+                    } else {
+                        if (method_exists($im, 'autoOrient')) {
+                            $im->autoOrient();
+                        }
+                        $im->thumbnailImage($targetW, $targetH, true);
+                        if ($mime === 'image/jpeg' || $mime === 'image/webp') {
+                            $im->setImageCompressionQuality(85);
+                        }
+                        $im->writeImage($destPath);
+                    }
+                    if (is_file($destPath)) {
+                        return true;
+                    }
+                } finally {
+                    $im->clear();
+                    $im->destroy();
+                }
+            } catch (\Throwable $e) {
+                error_log('[bingo-studio curated downsample] Imagick failed: ' . $e->getMessage());
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Stores an image into $targetDir/$filename.
+     * When $maxResolution > 0 and max(width, height) > $maxResolution, saves the full-res
+     * file into $targetDir/originals/$filename and writes a downsampled copy to $targetDir/$filename.
+     *
+     * @return array{
+     *   destPath: string,
+     *   size: int,
+     *   downsampled: bool,
+     *   width: int,
+     *   height: int,
+     *   originalWidth: int,
+     *   originalHeight: int,
+     *   originalPath: ?string
+     * }
+     */
+    public static function processAndStoreImage(
+        string $srcPath,
+        string $targetDir,
+        string $filename,
+        string $mime,
+        int $maxResolution = 0,
+        bool $isUploadedFile = false
+    ): array {
+        $destPath = $targetDir . DIRECTORY_SEPARATOR . $filename;
+        $info = function_exists('getimagesize') ? @getimagesize($srcPath) : false;
+        $origW = is_array($info) ? (int)($info[0] ?? 0) : 0;
+        $origH = is_array($info) ? (int)($info[1] ?? 0) : 0;
+
+        $exifOrientation = ($mime === 'image/jpeg') ? self::readJpegOrientation($srcPath) : 1;
+        if (in_array($exifOrientation, [5, 6, 7, 8], true)) {
+            [$origW, $origH] = [$origH, $origW];
+        }
+
+        $needsDownsample = ($maxResolution > 0 && $origW > 0 && $origH > 0 && max($origW, $origH) > $maxResolution);
+
+        $moveOrCopy = static function (string $from, string $to) use ($isUploadedFile): bool {
+            return $isUploadedFile ? @move_uploaded_file($from, $to) : @copy($from, $to);
+        };
+        $makeReadable = static function (string $path): void {
+            @chmod($path, 0644); // NOSONAR: public curated image asset served directly by Apache
+        };
+
+        if ($needsDownsample) {
+            $originalsDir = $targetDir . DIRECTORY_SEPARATOR . 'originals';
+            if (!is_dir($originalsDir) && !@mkdir($originalsDir, 0755, true) && !is_dir($originalsDir)) {
+                Http::json(500, ['ok' => false, 'error' => 'Could not create originals folder for curated images.']);
+            }
+            $origDest = $originalsDir . DIRECTORY_SEPARATOR . $filename;
+            if (!$moveOrCopy($srcPath, $origDest)) {
+                Http::json(500, ['ok' => false, 'error' => 'Failed to save original image "' . $filename . '".']);
+            }
+            $makeReadable($origDest);
+
+            $scale = $maxResolution / max($origW, $origH);
+            $targetW = max(1, (int)round($origW * $scale));
+            $targetH = max(1, (int)round($origH * $scale));
+
+            if (self::downsampleImage($origDest, $destPath, $mime, $targetW, $targetH, $exifOrientation)) {
+                $makeReadable($destPath);
+                return [
+                    'destPath' => $destPath,
+                    'size' => (int)@filesize($destPath),
+                    'downsampled' => true,
+                    'width' => $targetW,
+                    'height' => $targetH,
+                    'originalWidth' => $origW,
+                    'originalHeight' => $origH,
+                    'originalPath' => $origDest,
+                ];
+            }
+
+            // Downsampling unavailable or failed — fall back to storing the full image directly
+            if (!@rename($origDest, $destPath)) {
+                @copy($origDest, $destPath);
+                @unlink($origDest);
+            }
+            $makeReadable($destPath);
+            return [
+                'destPath' => $destPath,
+                'size' => (int)@filesize($destPath),
+                'downsampled' => false,
+                'width' => $origW,
+                'height' => $origH,
+                'originalWidth' => $origW,
+                'originalHeight' => $origH,
+                'originalPath' => null,
+            ];
+        }
+
+        if (!$moveOrCopy($srcPath, $destPath)) {
+            Http::json(500, ['ok' => false, 'error' => 'Failed to save uploaded image "' . $filename . '".']);
+        }
+        $makeReadable($destPath);
+
+        return [
+            'destPath' => $destPath,
+            'size' => (int)@filesize($destPath),
+            'downsampled' => false,
+            'width' => $origW,
+            'height' => $origH,
+            'originalWidth' => $origW,
+            'originalHeight' => $origH,
+            'originalPath' => null,
+        ];
+    }
+
+    /**
      * Handles single or multi-file upload from $_FILES['files'] (or $_FILES['file']).
      *
-     * @return array<int, array{filename: string, originalName: string, imageRef: string, size: int}>
+     * @return array<int, array<string, mixed>>
      */
-    public static function handleUpload(string $folderSlug): array
+    public static function handleUpload(string $folderSlug, int $maxResolution = 0): array
     {
         $safeFolder = LibraryValidation::slugify($folderSlug, 'curated');
         $targetDir = self::ensureCuratedDir($safeFolder);
@@ -156,19 +443,30 @@ final class CuratedMedia
 
             $ext = self::ALLOWED_MIME_EXT[$mime];
             $filename = self::sanitizeFilename($f['name'], $ext);
-            $destPath = $targetDir . DIRECTORY_SEPARATOR . $filename;
+            $stored = self::processAndStoreImage(
+                $f['tmp_name'],
+                $targetDir,
+                $filename,
+                $mime,
+                $maxResolution,
+                true
+            );
 
-            if (!@move_uploaded_file($f['tmp_name'], $destPath)) {
-                Http::json(500, ['ok' => false, 'error' => 'Failed to save uploaded image "' . $filename . '".']);
-            }
-            @chmod($destPath, 0644);
-
-            $uploaded[] = [
+            $entry = [
                 'filename' => $filename,
                 'originalName' => $f['name'],
                 'imageRef' => 'assets/curated/' . $safeFolder . '/' . $filename,
-                'size' => $f['size'],
+                'size' => $stored['size'],
+                'downsampled' => $stored['downsampled'],
+                'width' => $stored['width'],
+                'height' => $stored['height'],
             ];
+            if ($stored['downsampled']) {
+                $entry['originalRef'] = 'assets/curated/' . $safeFolder . '/originals/' . $filename;
+                $entry['originalWidth'] = $stored['originalWidth'];
+                $entry['originalHeight'] = $stored['originalHeight'];
+            }
+            $uploaded[] = $entry;
         }
 
         if ($finfo !== false) {

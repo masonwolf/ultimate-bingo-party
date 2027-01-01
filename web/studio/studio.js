@@ -1888,6 +1888,11 @@
     $('btnDeleteLib').disabled = !hasLib;
     if ($('libReadOnlyBadge')) $('libReadOnlyBadge').style.display = isReadOnly ? 'inline-flex' : 'none';
     if ($('btnResetAutoCols')) $('btnResetAutoCols').disabled = isReadOnly;
+    const canShuffle = hasLib && (!isReadOnly || Boolean(lib.allowShuffle));
+    if ($('btnShuffleItems')) {
+      $('btnShuffleItems').style.display = canShuffle ? '' : 'none';
+      $('btnShuffleItems').disabled = !canShuffle || (lib.items || []).length < 2;
+    }
     if ($('btnImportCsv')) $('btnImportCsv').disabled = isReadOnly;
     if ($('btnClearItems')) $('btnClearItems').disabled = isReadOnly;
     const addForm = $('addItemForm');
@@ -6094,6 +6099,54 @@
     scheduleLibrarySave(true);
     renderLibraryTab();
   });
+
+  if ($('btnShuffleItems')) {
+    $('btnShuffleItems').addEventListener('click', async () => {
+      const lib = getActiveLib();
+      if (!lib || !Array.isArray(lib.items) || lib.items.length < 2) return;
+      const isReadOnly = lib.sourceCatalogPackId != null || lib.sourcePackId != null;
+      if (isReadOnly && !lib.allowShuffle) return;
+      if (!confirmSeedInvalidationIfNeeded('Shuffling items')) return;
+
+      if (isReadOnly) {
+        const btn = $('btnShuffleItems');
+        if (btn) btn.disabled = true;
+        try {
+          const res = await Api.request('/libraries/shuffle', {
+            method: 'POST',
+            body: { libraryId: lib.id, clearPaperSeeds: true }
+          });
+          if (res.library) {
+            const idx = state.libraries.findIndex((l) => l.id === lib.id);
+            if (idx !== -1) state.libraries[idx] = res.library;
+          }
+          renderLibraryTab();
+          updatePaperSeedIndicators();
+          toast('Shuffled ' + lib.items.length + ' items into randomized columns.', 'ok');
+        } catch (err) {
+          toast('Could not shuffle library: ' + err.message, 'err');
+        } finally {
+          if (btn) btn.disabled = false;
+        }
+        return;
+      }
+
+      const items = lib.items;
+      for (let i = items.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = items[i];
+        items[i] = items[j];
+        items[j] = tmp;
+      }
+      items.forEach((it, idx) => {
+        it.number = idx + 1;
+        it.column = null;
+      });
+      scheduleLibrarySave(true);
+      renderLibraryTab();
+      toast('Shuffled ' + items.length + ' items into randomized columns.', 'ok');
+    });
+  }
 
   $('btnClearItems').addEventListener('click', () => {
     const lib = getActiveLib();

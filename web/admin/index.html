@@ -176,7 +176,7 @@
                   <button class="chip" data-filter="card-authorized" type="button">Card-Authorized</button>
                   <button class="chip" data-filter="live" type="button">Live Now</button>
                 </div>
-                <input id="userSearchInput" class="input search-input" type="search" placeholder="Search email or username…" />
+                <input id="userSearchInput" class="input search-input" type="search" placeholder="Search email or username…" aria-label="Search users by email or username" />
                 <button id="btnRefreshUsers" class="btn btn-sm" type="button" title="Refresh list">↻</button>
               </div>
             </div>
@@ -320,10 +320,10 @@
       <!-- ==================== TAB 2: CATALOGS ==================== -->
       <section id="tab-catalogs" class="panel">
         <div class="card" style="margin-bottom:16px;">
-          <div class="card-head" style="margin-bottom:12px;">
+          <div class="card-head" style="margin-bottom:10px;">
             <div class="toolbar-inline">
               <button id="btnCatNewPack" class="btn btn-sm btn-primary" type="button">+ New Pack</button>
-              <input id="catZipImportInput" type="file" accept=".zip,application/zip" style="display:none;" />
+              <input id="catZipImportInput" type="file" accept=".zip,application/zip" style="display:none;" aria-label="Import catalog packs ZIP file" />
               <button id="btnCatImportZip" class="btn btn-sm" type="button">📥 Import Packs</button>
               <button id="btnCatExportZip" class="btn btn-sm" type="button" disabled>📤 Export Packs</button>
               <button id="btnCatBulkPublish" class="btn btn-sm btn-success" type="button" disabled>✅ Publish</button>
@@ -331,14 +331,28 @@
               <button id="btnCatBulkDelete" class="btn btn-sm btn-danger" type="button" disabled>🗑️ Delete Packs</button>
             </div>
             <div class="toolbar-inline">
+              <label for="catMaxImageRes" class="inline-lbl" style="white-space:nowrap;">Max Image Res:</label>
+              <select id="catMaxImageRes" class="input" style="width:auto; padding:6px 10px; font-size:12.5px;" title="Maximum longest-edge resolution for uploaded catalog images. Larger uploads are saved to originals/ and downsampled.">
+                <option value="480">480 px (SD)</option>
+                <option value="720">720 px (HD)</option>
+                <option value="1080" selected>1080 px (Full HD)</option>
+                <option value="1440">1440 px (2K / QHD)</option>
+                <option value="2160">2160 px (4K UHD)</option>
+                <option value="0">No Limit (Original)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="card-head" style="margin-bottom:12px;">
+            <div class="toolbar-inline">
               <div class="chip-group" role="group" aria-label="Filter catalog packs">
                 <button class="chip cat-filter-chip active" data-cat-filter="all" type="button">All</button>
                 <button class="chip cat-filter-chip" data-cat-filter="published" type="button">Published</button>
                 <button class="chip cat-filter-chip" data-cat-filter="pro" type="button">Pro</button>
                 <button class="chip cat-filter-chip" data-cat-filter="draft" type="button">Drafts</button>
               </div>
-              <input id="catSearchInput" class="input search-input" type="search" placeholder="Search packs…" />
-              <select id="catPageSize" class="input" style="width:auto; padding:6px 10px; font-size:12.5px;" title="Packs per page">
+              <input id="catSearchInput" class="input search-input" type="search" placeholder="Search packs…" aria-label="Search catalog packs" />
+              <select id="catPageSize" class="input" style="width:auto; padding:6px 10px; font-size:12.5px;" title="Packs per page" aria-label="Packs per page">
                 <option value="10" selected>10 / page</option>
                 <option value="25">25 / page</option>
                 <option value="50">50 / page</option>
@@ -406,6 +420,12 @@
               </div>
             </div>
             <div id="catSlugHint" class="muted" style="margin-top:8px; font-size:12px;"></div>
+            <div style="margin-top:10px;">
+              <label class="checkbox-row" style="margin:0;">
+                <input id="catAllowShuffle" type="checkbox" />
+                <span><strong>Allow hosts to shuffle items</strong> <span class="muted" style="font-size:12px;">(lets hosts randomize item order &amp; columns in Studio)</span></span>
+              </label>
+            </div>
             <div id="catColumnsGrid" class="cat-cols-grid" style="margin-top:12px;"></div>
             <div id="catCallRevealSection" style="margin-top:12px; padding:10px 12px; border-radius:10px; background:rgba(255,255,255,0.025); border:1px solid var(--border, #253357);">
               <div style="font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:var(--muted, #94a3b8); margin-bottom:8px;">Default Audience Call Reveal</div>
@@ -467,7 +487,7 @@
                   <label for="catItemImg">Image (Upload or URL — Optional)</label>
                   <div style="display:flex; gap:6px; align-items:center;">
                     <input id="catItemImg" class="input" type="text" maxlength="512" placeholder="Upload an image or paste https://..." style="flex:1; min-width:0;" />
-                    <input id="catAddImgFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif" style="display:none;" />
+                    <input id="catAddImgFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif" style="display:none;" aria-label="Upload image for catalog item" />
                     <button id="btnCatAddImgUpload" class="btn btn-sm" type="button" title="Upload image for this item">📤 Upload</button>
                   </div>
                   <div id="catAddImgPreviewWrap" class="cat-img-preview" style="display:none;">
@@ -484,8 +504,8 @@
                 <button id="btnBulkDataHelp" class="btn btn-sm btn-ghost help-dot-btn" type="button" title="CSV &amp; Image Upload Help">?</button>
               </div>
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                <input id="catCsvInput" type="file" accept=".csv,text/csv" style="display:none;" />
-                <input id="catBatchImgInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple style="display:none;" />
+                <input id="catCsvInput" type="file" accept=".csv,text/csv" style="display:none;" aria-label="Import catalog items CSV file" />
+                <input id="catBatchImgInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple style="display:none;" aria-label="Batch upload catalog item images" />
                 <button id="btnCatImportCsv" class="btn btn-sm" type="button">📄 Import CSV</button>
                 <button id="btnCatExportCsv" class="btn btn-sm" type="button">⬇ Export CSV</button>
                 <button id="btnCatCsvTemplate" class="btn btn-sm" type="button">📋 CSV Template</button>
@@ -499,9 +519,12 @@
             <div class="card">
               <div class="card-head">
                 <h3 style="margin:0; font-size:15px;">Items (<span id="catItemsCount">0</span>)</h3>
-                <input id="catItemSearch" class="input" type="search" placeholder="Filter items…" style="width:200px;" />
+                <div class="toolbar-inline">
+                  <button id="btnCatShuffleItems" class="btn btn-sm" type="button" title="Randomize item order (1–N) and distribute evenly across random columns">🔀 Shuffle</button>
+                  <input id="catItemSearch" class="input" type="search" placeholder="Filter items…" aria-label="Filter catalog items" style="width:200px;" />
+                </div>
               </div>
-              <input id="catRowImgFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif" style="display:none;" />
+              <input id="catRowImgFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif" style="display:none;" aria-label="Upload image for catalog item row" />
               <div class="table-wrap">
                 <table class="data-table">
                   <thead>
@@ -558,7 +581,7 @@
 
             <div class="form-grid-2" style="margin-bottom:16px;">
               <div class="field">
-                <label>Site Logo (PNG, JPG, or WEBP, max 2 MB)</label>
+                <label for="setLogoFileInput">Site Logo (PNG, JPG, or WEBP, max 2 MB)</label>
                 <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
                   <img id="setLogoPreview" class="logo-preview" alt="Site logo preview" style="display:none;" />
                   <input id="setLogoFileInput" type="file" accept="image/png,image/jpeg,image/webp" style="display:none;" />
@@ -568,7 +591,7 @@
                 </div>
               </div>
               <div class="field">
-                <label>Site Favicon (ICO, PNG, WEBP, or SVG, max 512 KB)</label>
+                <label for="setFaviconFile">Site Favicon (ICO, PNG, WEBP, or SVG, max 512 KB)</label>
                 <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
                   <img id="setFaviconPreview" alt="Site favicon preview" style="display:none; width:24px; height:24px; object-fit:contain; border-radius:4px;" />
                   <input id="setFaviconFile" type="file" accept=".ico,.png,.webp,.svg,image/x-icon,image/vnd.microsoft.icon,image/png,image/webp,image/svg+xml" style="display:none;" />
@@ -580,12 +603,12 @@
             </div>
 
             <div class="field" style="margin-bottom:14px;">
-              <label>Theme Presets</label>
+              <span style="font-size:12px; font-weight:600; color:var(--muted);">Theme Presets</span>
               <div id="themePresetsRow" class="preset-grid"></div>
             </div>
 
             <div class="field">
-              <label>Individual Palette Colors (live preview)</label>
+              <span style="font-size:12px; font-weight:600; color:var(--muted);">Individual Palette Colors (live preview)</span>
               <div id="colorPickersGrid" class="color-grid"></div>
             </div>
           </div>
@@ -697,8 +720,8 @@
                 <input id="setMinCardPrice" class="input" type="number" min="0.50" step="0.25" value="1.00" />
               </div>
               <div class="field">
-                <label>Price Increment</label>
-                <input class="input" type="text" value="$0.25 fixed increment" disabled />
+                <label for="setPriceIncrement">Price Increment</label>
+                <input id="setPriceIncrement" class="input" type="text" value="$0.25 fixed increment" disabled />
               </div>
             </div>
             <div id="stripeModeStatusBar" class="muted" style="margin:0 0 12px; font-size:12.5px;"></div>
@@ -947,6 +970,6 @@
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
   <script src="../shared/qr.js?v=1"></script>
-  <script src="admin.js?v=23"></script>
+  <script src="admin.js?v=26"></script>
 </body>
 </html>

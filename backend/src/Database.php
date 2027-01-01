@@ -900,6 +900,31 @@ final class Database
     }
 
     /**
+     * Idempotently applies Migration 016: catalog_packs.allow_shuffle flag (default 0).
+     */
+    public static function ensureCatalogAllowShuffleSchema(PDO $pdo): bool
+    {
+        $cols = [];
+        foreach ($pdo->query('SHOW COLUMNS FROM catalog_packs')->fetchAll() as $c) {
+            if (isset($c['Field'])) {
+                $cols[(string)$c['Field']] = true;
+            }
+        }
+        if (!isset($cols['allow_shuffle'])) {
+            $pdo->exec('ALTER TABLE catalog_packs ADD COLUMN allow_shuffle TINYINT(1) NOT NULL DEFAULT 0 AFTER is_published');
+        }
+
+        $stmt = $pdo->prepare(
+            "INSERT INTO site_settings (setting_key, setting_value, is_secret)
+             VALUES ('schema_version', '17', 0)
+             ON DUPLICATE KEY UPDATE setting_value = '17'"
+        );
+        $stmt->execute();
+
+        return true;
+    }
+
+    /**
      * Fast-path idempotent schema bootstrapper.
      * Normal requests do at most 1 tiny PK lookup on site_settings('schema_version').
      */
@@ -911,7 +936,7 @@ final class Database
 
         try {
             $ver = $pdo->query("SELECT setting_value FROM site_settings WHERE setting_key = 'schema_version' LIMIT 1")->fetchColumn();
-            if ($ver === '16') {
+            if ($ver === '17') {
                 self::$schemaEnsured = true;
                 return true;
             }
@@ -935,6 +960,7 @@ final class Database
         self::ensureMarketingOptInSchema($pdo);
         self::ensureGoogleAuthSchema($pdo);
         self::ensurePerformanceIndexesSchema($pdo);
+        self::ensureCatalogAllowShuffleSchema($pdo);
         self::$schemaEnsured = true;
         return true;
     }

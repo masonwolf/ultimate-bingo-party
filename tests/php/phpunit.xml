@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="https://schema.phpunit.de/10.5/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         colors="true"
+         cacheDirectory="../../.phpunit.cache"
+         executionOrder="depends,defects">
+    <testsuites>
+        <testsuite name="BingoStudio">
+            <directory>.</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory suffix=".php">../../backend/src</directory>
+            <file>../../backend/public/api/v1/index.php</file>
+            <file>../../backend/public/api/v1/bootstrap.php</file>
+            <file>../../backend/public/api/v1/health.php</file>
+        </include>
+    </source>
+</phpunit>

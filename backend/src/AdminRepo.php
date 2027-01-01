@@ -103,8 +103,10 @@ final class AdminRepo
         $params = [];
 
         if ($q !== '') {
-            $where[] = '(LOWER(u.email) LIKE :q OR LOWER(u.username) LIKE :q)';
-            $params[':q'] = '%' . strtolower($q) . '%';
+            $where[] = '(LOWER(u.email) LIKE :q_email OR LOWER(u.username) LIKE :q_user)';
+            $likeQ = '%' . strtolower($q) . '%';
+            $params[':q_email'] = $likeQ;
+            $params[':q_user'] = $likeQ;
         }
 
         if ($filter === 'admin') {
