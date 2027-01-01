@@ -296,7 +296,7 @@ function createDefaultRouter(overrides = {}) {
     }
     if (cleanUrl === '/catalog' && method === 'GET') {
       const packs = overrides.packs ?? DEFAULT_PACKS;
-      return jsonResponse({ ok: true, packs });
+      return jsonResponse({ ok: true, packs: JSON.parse(JSON.stringify(packs)) });
     }
     if (/^\/catalog\/\d+$/.test(cleanUrl) && method === 'GET') {
       const id = Number(cleanUrl.split('/').pop());
@@ -813,16 +813,24 @@ describe('admin.js', () => {
       await flushMicrotasks();
       expect(router.calls.some((c) => c.url.endsWith('/catalog/save'))).toBe(true);
 
-      // Edit pack fields & call reveal & save
+      // Manual Save Pack button and Unsaved/Saved pill are removed
+      expect(document.getElementById('catSaveStatus')).toBeNull();
+      expect(document.getElementById('btnCatSavePack')).toBeNull();
+
+      // Edit pack fields & call reveal -> auto-saves immediately on change/blur
+      const savesBefore = router.calls.filter((c) => c.url.endsWith('/catalog/save')).length;
       document.getElementById('catPackName').value = 'Renamed Pack';
-      document.getElementById('catPackName').dispatchEvent(new Event('input', { bubbles: true }));
-      expect(document.getElementById('catSaveStatus').textContent).toBe('Unsaved');
+      document.getElementById('catPackName').dispatchEvent(new Event('change', { bubbles: true }));
+      await flushMicrotasks();
+      expect(router.calls.filter((c) => c.url.endsWith('/catalog/save')).length).toBe(savesBefore + 1);
+
       document.getElementById('catShowCallColumn').checked = false;
       document.getElementById('catCallRevealSection').dispatchEvent(new Event('change', { bubbles: true }));
-      expect(document.getElementById('catWaitShowCallColumn').disabled).toBe(true);
-      document.getElementById('btnCatSavePack').click();
       await flushMicrotasks();
-      expect(document.getElementById('catSaveStatus').textContent).toBe('Saved');
+      expect(document.getElementById('catWaitShowCallColumn').disabled).toBe(true);
+      const lastSave = router.calls.filter((c) => c.url.endsWith('/catalog/save')).pop();
+      expect(JSON.parse(lastSave.init.body).name).toBe('Renamed Pack');
+      expect(JSON.parse(lastSave.init.body).defaultCallReveal.showColumn).toBe(false);
     });
 
     it('handles catalog items: add, inline edit, search, delete, clear, CSV import/export, template, and image upload', async () => {
@@ -837,25 +845,37 @@ describe('admin.js', () => {
       document.getElementById('catAddItemForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
       expect(document.getElementById('toastStack').textContent).toContain('https://');
 
-      // Valid item added
+      // Valid item added -> auto-saves immediately
+      const savesBeforeAdd = router.calls.filter((c) => c.url.endsWith('/catalog/save')).length;
       document.getElementById('catItemImg').value = 'https://example.com/charlie.png';
       document.getElementById('catAddItemForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await flushMicrotasks();
       expect(document.querySelectorAll('#catItemsBody tr').length).toBe(3);
+      expect(router.calls.filter((c) => c.url.endsWith('/catalog/save')).length).toBe(savesBeforeAdd + 1);
+      expect(JSON.parse(router.calls.filter((c) => c.url.endsWith('/catalog/save')).pop().init.body).items.length).toBe(3);
 
-      // Inline edit item fields
+      // Inline edit item fields -> auto-saves on change/blur
       const firstRow = document.querySelector('#catItemsBody tr');
       const numInp = firstRow.querySelector('.cat-row-num');
       numInp.value = '99';
       numInp.dispatchEvent(new Event('change', { bubbles: true }));
+      await flushMicrotasks();
       const lblInp = firstRow.querySelector('.cat-row-label');
       lblInp.value = 'Alpha Edited';
       lblInp.dispatchEvent(new Event('input', { bubbles: true }));
+      lblInp.dispatchEvent(new Event('change', { bubbles: true }));
+      await flushMicrotasks();
       const colSel = firstRow.querySelector('.cat-row-col');
       colSel.value = '3';
       colSel.dispatchEvent(new Event('change', { bubbles: true }));
+      await flushMicrotasks();
       const imgInp = firstRow.querySelector('.cat-row-img');
       imgInp.value = 'bad://url';
       imgInp.dispatchEvent(new Event('change', { bubbles: true }));
+      const editedSave = JSON.parse(router.calls.filter((c) => c.url.endsWith('/catalog/save')).pop().init.body);
+      expect(editedSave.items[0].number).toBe(99);
+      expect(editedSave.items[0].label).toBe('Alpha Edited');
+      expect(editedSave.items[0].column).toBe(3);
 
       // Upload single item image
       const addImgInput = document.getElementById('catAddImgFile');
@@ -1114,10 +1134,11 @@ describe('admin.js', () => {
       expect(btnShuffle).toBeTruthy();
       expect(btnShuffle.disabled).toBe(false);
 
+      const savesBeforeShuffle = router.calls.filter((c) => c.url.endsWith('/catalog/save')).length;
       btnShuffle.click();
       await flushMicrotasks();
 
-      expect(document.getElementById('catSaveStatus').textContent).toBe('Unsaved');
+      expect(router.calls.filter((c) => c.url.endsWith('/catalog/save')).length).toBe(savesBeforeShuffle + 1);
       const numInputs = Array.from(document.querySelectorAll('#catItemsBody .cat-row-num')).map((el) => Number(el.value));
       const colSelects = Array.from(document.querySelectorAll('#catItemsBody .cat-row-col')).map((el) => el.value);
       expect(numInputs).toEqual([1, 2]);
@@ -1125,7 +1146,6 @@ describe('admin.js', () => {
 
       allowShuffleChk.checked = true;
       allowShuffleChk.dispatchEvent(new Event('change', { bubbles: true }));
-      document.getElementById('btnCatSavePack').click();
       await flushMicrotasks();
 
       const saveCall = router.calls
