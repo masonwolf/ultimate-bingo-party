@@ -382,8 +382,15 @@ class BingoCastManagerTest {
     fun disconnectAndDestroy_cleanlyDetachAndRemoveListener() {
         listenerSlot.captured.onSessionStarted(castSession, "sess-1")
         assertTrue(manager.state.value.connected)
+        mirroredEnvelopes.clear()
+        sentMessages.clear()
         manager.disconnect()
         assertFalse(manager.state.value.connected)
+        assertTrue(
+            "Expected EXIT message sent to Cast receiver",
+            sentMessages.any { json.parseToJsonElement(it).jsonObject["type"]?.jsonPrimitive?.content == "EXIT" }
+        )
+        assertTrue("EXIT must not be mirrored to web audience displays", mirroredEnvelopes.isEmpty())
         verify { sessionManager.endCurrentSession(true) }
 
         manager.destroy()

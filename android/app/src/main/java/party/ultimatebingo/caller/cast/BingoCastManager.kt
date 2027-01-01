@@ -155,7 +155,7 @@ class BingoCastManager(
     }
 
     private fun sendEnvelope(type: String, payload: JsonObject) {
-        if (type != "PING") {
+        if (type != "PING" && type != "EXIT") {
             onDisplayEnvelope?.invoke(type, payload)
         }
         val session = activeSession ?: castContext?.sessionManager?.currentCastSession ?: return
@@ -542,6 +542,7 @@ class BingoCastManager(
     }
 
     fun disconnect() {
+        sendEnvelope("EXIT", buildJsonObject {})
         runCatching {
             castContext?.sessionManager?.endCurrentSession(true)
         }

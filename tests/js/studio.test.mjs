@@ -593,10 +593,15 @@ describe('cast-sender.js', () => {
     mock.fireSessionState('SESSION_STARTING');
     expect(onStateChange).toHaveBeenCalledWith(expect.objectContaining({ status: 'connecting' }));
 
-    // Disconnect via toggleCast when user confirms
+    // Disconnect via toggleCast when user confirms (sends EXIT before ending session)
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    mock.mockSession.sendMessage.mockClear();
     await window.BingoCastSender.toggleCast();
     expect(confirmSpy).toHaveBeenCalled();
+    expect(mock.mockSession.sendMessage).toHaveBeenCalledWith(
+      window.BingoCastSender.CAST_NAMESPACE,
+      { type: 'EXIT', payload: {} }
+    );
     expect(mock.ctx.endCurrentSession).toHaveBeenCalledWith(true);
     expect(window.BingoCastSender.isConnected()).toBe(false);
     confirmSpy.mockRestore();

@@ -938,6 +938,8 @@ describe('web/cast-receiver/receiver.js', () => {
   let customMessageHandler;
   let castStartOpts;
   let videoExistedAtStart;
+  let castStopCalls;
+  let mockSenders;
   let docVisibilityListeners;
   let origDocAddEventListener;
   let origWakeLockDescriptor;
@@ -973,6 +975,8 @@ describe('web/cast-receiver/receiver.js', () => {
     customMessageHandler = null;
     castStartOpts = null;
     videoExistedAtStart = null;
+    castStopCalls = 0;
+    mockSenders = [];
     window.cast = {
       framework: {
         CastReceiverOptions: function CastReceiverOptions() {},
@@ -980,7 +984,13 @@ describe('web/cast-receiver/receiver.js', () => {
           EventType: {
             READY: 'ready',
             SENDER_CONNECTED: 'sender_connected',
+            SENDER_DISCONNECTED: 'sender_disconnected',
             VISIBILITY_CHANGED: 'visibility_changed'
+          },
+          DisconnectReason: {
+            REQUESTED_BY_SENDER: 'requested_by_sender',
+            APPLICATION_STOP: 'application_stop',
+            ERROR: 'error'
           },
           MessageType: { JSON: 'JSON' }
         },
@@ -996,9 +1006,15 @@ describe('web/cast-receiver/receiver.js', () => {
               sendCustomMessage(ns, senderId, msg) {
                 sentMessages.push({ ns, senderId, msg });
               },
+              getSenders() {
+                return mockSenders;
+              },
               start(opts) {
                 castStartOpts = opts;
                 videoExistedAtStart = Boolean(document.getElementById('keepAwakeVideo'));
+              },
+              stop() {
+                castStopCalls++;
               }
             };
           }
@@ -1420,5 +1436,53 @@ describe('web/cast-receiver/receiver.js', () => {
     vi.advanceTimersByTime(30000);
     sendCast('PING', {});
     expect(requestMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('shuts down receiver and tears down keep-awake on EXIT message', async () => {
+    const releaseSpy = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'wakeLock', {
+      value: { request: vi.fn(() => Promise.resolve({ addEventListener: () => {}, release: releaseSpy })) },
+      configurable: true
+    });
+
+    bootReceiver();
+    await flushMicrotasks();
+    const video = document.getElementById('keepAwakeVideo');
+    expect(video).not.toBeNull();
+    video.pause = vi.fn();
+    video.load = vi.fn();
+
+    sendCast('EXIT', {});
+    expect(castStopCalls).toBe(1);
+    expect(releaseSpy).toHaveBeenCalledTimes(1);
+    expect(video.pause).toHaveBeenCalledTimes(1);
+    expect(document.getElementById('keepAwakeVideo')).toBeNull();
+  });
+
+  it('exits immediately on explicit SENDER_DISCONNECTED and after 60s grace period on abrupt drop', () => {
+    bootReceiver();
+
+    // Still has another sender -> stays alive
+    mockSenders = [{ id: 'other-sender' }];
+    castListeners.sender_disconnected({ reason: 'requested_by_sender' });
+    expect(castStopCalls).toBe(0);
+
+    // Abrupt drop with 0 senders -> waits 60s, cancelled if sender reconnects
+    mockSenders = [];
+    castListeners.sender_disconnected({ reason: 'error' });
+    vi.advanceTimersByTime(30000);
+    expect(castStopCalls).toBe(0);
+    castListeners.sender_connected({ senderId: 'reconnected-1' });
+    vi.advanceTimersByTime(45000);
+    expect(castStopCalls).toBe(0);
+
+    // Abrupt drop without reconnect -> stops after 60s
+    castListeners.sender_disconnected({ reason: 'error' });
+    vi.advanceTimersByTime(60000);
+    expect(castStopCalls).toBe(1);
+
+    // Explicit disconnect by last sender -> stops immediately
+    castListeners.sender_disconnected({ reason: 'requested_by_sender' });
+    expect(castStopCalls).toBe(2);
   });
 });

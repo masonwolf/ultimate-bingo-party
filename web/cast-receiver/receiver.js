@@ -1528,6 +1528,11 @@
       try { msg = JSON.parse(rawData); } catch (e) { return; }
     }
     if (!msg || typeof msg !== 'object' || !msg.type) return;
+    clearNoSendersExitTimer();
+    if (msg.type === 'EXIT') {
+      shutdownReceiver();
+      return;
+    }
     if (keepAwakeActive && Date.now() - lastKeepAwakeCheckMs >= KEEP_AWAKE_CHECK_INTERVAL_MS) {
       lastKeepAwakeCheckMs = Date.now();
       ensureKeepAwake();
@@ -1803,6 +1808,7 @@
   const KEEP_AWAKE_VIDEO_SRC = 'keepalive.mp4';
   const KEEP_AWAKE_CHECK_INTERVAL_MS = 25000;
   const KEEP_AWAKE_RETRY_MS = 5000;
+  const NO_SENDERS_EXIT_DELAY_MS = 60000;
 
   let keepAwakeActive = false;
   let keepAwakeVideo = null;
@@ -1812,6 +1818,7 @@
   let lastKeepAwakePlayAttemptMs = 0;
   let lastWakeLockAttemptMs = 0;
   let keepAwakeVisibilityBound = false;
+  let noSendersExitTimer = null;
 
   function requestScreenWakeLock() {
     if (!keepAwakeActive || document.hidden || wakeLockSentinel || wakeLockPending) return;
@@ -1896,6 +1903,54 @@
     if (!document.hidden) ensureKeepAwake();
   }
 
+  function clearNoSendersExitTimer() {
+    if (noSendersExitTimer !== null) {
+      clearTimeout(noSendersExitTimer);
+      noSendersExitTimer = null;
+    }
+  }
+
+  function stopKeepAwake() {
+    keepAwakeActive = false;
+    if (keepAwakeVisibilityBound) {
+      keepAwakeVisibilityBound = false;
+      document.removeEventListener('visibilitychange', onKeepAwakeVisibilityChange);
+    }
+    if (wakeLockSentinel) {
+      const sentinel = wakeLockSentinel;
+      wakeLockSentinel = null;
+      try {
+        if (typeof sentinel.release === 'function') {
+          Promise.resolve(sentinel.release()).catch(() => {});
+        }
+      } catch (e) {}
+    }
+    if (keepAwakeVideo) {
+      const video = keepAwakeVideo;
+      keepAwakeVideo = null;
+      try { video.pause(); } catch (e) {}
+      try { video.removeAttribute('src'); } catch (e) {}
+      try { if (typeof video.load === 'function') video.load(); } catch (e) {}
+      if (video.parentNode) video.parentNode.removeChild(video);
+    }
+  }
+
+  function shutdownReceiver() {
+    clearNoSendersExitTimer();
+    clearOverlayTimers();
+    stopAutoDrawRaf();
+    stopLabelRevealTimer();
+    stopFinalDrawExpiryTimer();
+    clearTimerEndFallback();
+    clearAllDrawnOverlayState();
+    stopKeepAwake();
+    if (castContext && typeof castContext.stop === 'function') {
+      try {
+        castContext.stop();
+      } catch (e) {}
+    }
+  }
+
   function startKeepAwake() {
     keepAwakeActive = true;
     lastKeepAwakeCheckMs = Date.now();
@@ -1904,6 +1959,16 @@
       document.addEventListener('visibilitychange', onKeepAwakeVisibilityChange);
     }
     ensureKeepAwake();
+  }
+
+  function isExplicitDisconnectReason(reason) {
+    if (!reason) return false;
+    const dr = (window.cast && window.cast.framework && window.cast.framework.system && window.cast.framework.system.DisconnectReason) || {};
+    const val = String(reason).toLowerCase();
+    return val === String(dr.REQUESTED_BY_SENDER || 'requested_by_sender').toLowerCase() ||
+      val === String(dr.APPLICATION_STOP || 'application_stop').toLowerCase() ||
+      val === 'requested_by_sender' ||
+      val === 'application_stop';
   }
 
   // ==================== CAF RECEIVER BOOT ====================
@@ -1928,12 +1993,33 @@
       });
 
       castContext.addEventListener(sysEvents.SENDER_CONNECTED, (event) => {
+        clearNoSendersExitTimer();
+        ensureKeepAwake();
         sendToSender(event.senderId, 'RECEIVER_READY', {
           receiverVersion: RECEIVER_VERSION,
           viewportWidth: window.innerWidth,
           viewportHeight: window.innerHeight
         });
       });
+
+      if (sysEvents.SENDER_DISCONNECTED) {
+        castContext.addEventListener(sysEvents.SENDER_DISCONNECTED, (event) => {
+          const remaining = (typeof castContext.getSenders === 'function') ? castContext.getSenders() : [];
+          if (Array.isArray(remaining) && remaining.length > 0) return;
+          if (isExplicitDisconnectReason(event && event.reason)) {
+            shutdownReceiver();
+            return;
+          }
+          clearNoSendersExitTimer();
+          noSendersExitTimer = setTimeout(() => {
+            noSendersExitTimer = null;
+            const stillRemaining = (castContext && typeof castContext.getSenders === 'function') ? castContext.getSenders() : [];
+            if (!Array.isArray(stillRemaining) || stillRemaining.length === 0) {
+              shutdownReceiver();
+            }
+          }, NO_SENDERS_EXIT_DELAY_MS);
+        });
+      }
 
       if (sysEvents.VISIBILITY_CHANGED) {
         castContext.addEventListener(sysEvents.VISIBILITY_CHANGED, (event) => {
