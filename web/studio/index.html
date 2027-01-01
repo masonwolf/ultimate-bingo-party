@@ -325,7 +325,7 @@
               <div class="section-label">Bulk Import (.csv)</div>
               <p class="card-desc" style="margin-bottom:8px;">Columns: <code>number,label,image_url,column</code> (header optional; image links must start with <code>https://</code>).</p>
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                <input id="csvFileInput" type="file" accept=".csv,text/csv" style="display:none;" />
+                <input id="csvFileInput" type="file" accept=".csv,text/csv" style="display:none;" aria-label="Import library items CSV file" />
                 <button id="btnImportCsv" class="btn btn-sm" type="button">📄 Import CSV</button>
                 <button id="btnExportCsv" class="btn btn-sm" type="button">⬇ Export CSV</button>
                 <button id="btnCsvTemplate" class="btn btn-sm" type="button">📋 CSV Template</button>
@@ -345,7 +345,10 @@
                 <p id="paperSeedsLibNote" class="card-desc">0 printed paper cards tracked</p>
                 <div id="paperSeedBundlesWrap" style="display:none; margin-top:8px;"></div>
               </div>
-              <input id="itemSearchInput" class="input" type="search" placeholder="Filter items…" style="width:200px;" />
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <button id="btnShuffleItems" class="btn btn-sm" type="button" title="Randomize item order (1–N) and distribute evenly across random columns">🔀 Shuffle</button>
+                <input id="itemSearchInput" class="input" type="search" placeholder="Filter items…" aria-label="Filter library items" style="width:200px;" />
+              </div>
             </div>
             <div class="table-wrap lib-items-desktop">
               <table class="data-table">
@@ -401,11 +404,11 @@
                 <input id="tplFreeText" class="input" type="text" value="FREE" />
               </div>
               <div class="field">
-                <label>FREE BG</label>
+                <label for="tplFreeBg">FREE BG</label>
                 <input id="tplFreeBg" type="color" />
               </div>
               <div class="field">
-                <label>FREE Text</label>
+                <label for="tplFreeColor">FREE Text</label>
                 <input id="tplFreeColor" type="color" />
               </div>
             </div>
@@ -442,39 +445,39 @@
             <div class="section-label">Colors &amp; Borders</div>
             <div class="form-grid-3">
               <div class="field">
-                <label>Card BG</label>
+                <label for="tplBgColor">Card BG</label>
                 <input id="tplBgColor" type="color" />
               </div>
               <div class="field">
-                <label>Header Text</label>
+                <label for="tplHeaderColor">Header Text</label>
                 <input id="tplHeaderColor" type="color" />
               </div>
               <div class="field">
-                <label>Strip BG</label>
+                <label for="tplColBg">Strip BG</label>
                 <input id="tplColBg" type="color" />
               </div>
             </div>
             <div class="form-grid-3" style="margin-top:8px;">
               <div class="field">
-                <label>Strip Text</label>
+                <label for="tplColText">Strip Text</label>
                 <input id="tplColText" type="color" />
               </div>
               <div class="field">
-                <label>Cell BG</label>
+                <label for="tplCellBg">Cell BG</label>
                 <input id="tplCellBg" type="color" />
               </div>
               <div class="field">
-                <label>Cell Text</label>
+                <label for="tplTextColor">Cell Text</label>
                 <input id="tplTextColor" type="color" />
               </div>
             </div>
             <div class="form-grid-2" style="margin-top:8px;">
               <div class="field">
-                <label>Grid Border Color</label>
+                <label for="tplGridBorderColor">Grid Border Color</label>
                 <input id="tplGridBorderColor" type="color" />
               </div>
               <div class="field">
-                <label>Font Scale <span id="valFontScale">100%</span></label>
+                <label for="tplFontScale">Font Scale <span id="valFontScale">100%</span></label>
                 <input id="tplFontScale" type="range" min="0.65" max="1.5" step="0.05" value="1" />
               </div>
             </div>
@@ -779,7 +782,7 @@
                   <div id="verifyBundleList" style="display:flex; flex-wrap:wrap; gap:8px 14px;"></div>
                 </div>
                 <div class="verify-input-row">
-                  <input id="verifySeedInput" class="input" type="text" inputmode="numeric" placeholder="Paper Card # (e.g. 482917)" />
+                  <input id="verifySeedInput" class="input" type="text" inputmode="numeric" placeholder="Paper Card # (e.g. 482917)" aria-label="Paper Card number" />
                   <button id="btnVerifyCard" class="btn btn-success" type="button">Verify Card</button>
                   <button id="btnClearVerify" class="btn" type="button">Clear</button>
                 </div>
@@ -995,7 +998,7 @@
                 </select>
               </div>
               <div class="field">
-                <label>BINGO Color</label>
+                <label for="dispBingoColor">BINGO Color</label>
                 <input id="dispBingoColor" type="color" value="#fbbf24" />
               </div>
             </div>
@@ -1005,7 +1008,7 @@
                 <input id="dispNoBingoMsg" class="input" type="text" value="No Bingo" />
               </div>
               <div class="field">
-                <label>Not-a-Bingo Color</label>
+                <label for="dispNoBingoColor">Not-a-Bingo Color</label>
                 <input id="dispNoBingoColor" type="color" value="#f87171" />
               </div>
             </div>
@@ -1319,6 +1322,6 @@
   <script src="../shared/qr.js?v=1"></script>
   <script src="../shared/sync.js?v=3"></script>
   <script src="../shared/cast-sender.js?v=2"></script>
-  <script src="studio.js?v=85"></script>
+  <script src="studio.js?v=87"></script>
 </body>
 </html>

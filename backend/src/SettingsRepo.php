@@ -148,6 +148,7 @@ final class SettingsRepo
             'maxLibrariesPerUser' => 10,
             'maxItemsPerLibrary' => 100,
             'maxPlayersPerGame' => 100,
+            'catalogMaxImageResolution' => CuratedMedia::DEFAULT_MAX_RESOLUTION,
             'googlePlayUrl' => '',
             'appleAppStoreUrl' => '',
             'androidPackageName' => 'party.ultimatebingo.caller',
@@ -283,6 +284,9 @@ final class SettingsRepo
             'maxLibrariesPerUser' => max(1, $int('maxLibrariesPerUser', $d['maxLibrariesPerUser'])),
             'maxItemsPerLibrary' => max(1, $int('maxItemsPerLibrary', $d['maxItemsPerLibrary'])),
             'maxPlayersPerGame' => max(1, $int('maxPlayersPerGame', $d['maxPlayersPerGame'])),
+            'catalogMaxImageResolution' => CuratedMedia::normalizeMaxResolution(
+                array_key_exists('catalogMaxImageResolution', $raw) ? $raw['catalogMaxImageResolution']['value'] : null
+            ),
             'googlePlayUrl' => $str('googlePlayUrl', $d['googlePlayUrl']),
             'appleAppStoreUrl' => $str('appleAppStoreUrl', $d['appleAppStoreUrl']),
             'androidPackageName' => $str('androidPackageName', $d['androidPackageName']),
@@ -312,6 +316,25 @@ final class SettingsRepo
                 'maxPlayersPerGame' => 100,
             ];
         }
+    }
+
+    /**
+     * Returns the configured max longest-edge resolution (px) for uploaded catalog images.
+     * 0 means no limit (keep original dimensions).
+     */
+    public static function getCatalogMaxImageResolution(PDO $pdo): int
+    {
+        try {
+            $stmt = $pdo->prepare('SELECT setting_value FROM site_settings WHERE setting_key = :k LIMIT 1');
+            $stmt->execute([':k' => 'catalogMaxImageResolution']);
+            $row = $stmt->fetch();
+            if ($row !== false && $row['setting_value'] !== null) {
+                return CuratedMedia::normalizeMaxResolution($row['setting_value']);
+            }
+        } catch (\Throwable $e) {
+            // Fall through to default
+        }
+        return CuratedMedia::DEFAULT_MAX_RESOLUTION;
     }
 
     /**
@@ -722,6 +745,10 @@ final class SettingsRepo
             if (array_key_exists('maxPlayersPerGame', $body)) {
                 $mp = max(1, min(10000, (int)$body['maxPlayersPerGame']));
                 self::upsert($pdo, 'maxPlayersPerGame', (string)$mp, false);
+            }
+            if (array_key_exists('catalogMaxImageResolution', $body)) {
+                $maxRes = CuratedMedia::normalizeMaxResolution($body['catalogMaxImageResolution']);
+                self::upsert($pdo, 'catalogMaxImageResolution', (string)$maxRes, false);
             }
             if (array_key_exists('googlePlayUrl', $body)) {
                 self::upsert($pdo, 'googlePlayUrl', self::sanitizeUrl($body['googlePlayUrl']), false);

@@ -17,7 +17,7 @@ final class LibraryRepo
     public static function listForUser(PDO $pdo, int $userId): array
     {
         $stmt = $pdo->prepare(
-            'SELECT l.*, cp.default_call_reveal_json AS source_default_call_reveal_json, cp.slug AS source_pack_slug
+            'SELECT l.*, cp.default_call_reveal_json AS source_default_call_reveal_json, cp.slug AS source_pack_slug, cp.allow_shuffle AS source_allow_shuffle
              FROM libraries l
              LEFT JOIN catalog_packs cp ON cp.id = l.source_pack_id
              WHERE l.owner_user_id = :uid
@@ -70,7 +70,7 @@ final class LibraryRepo
     public static function getForUser(PDO $pdo, int $userId, int $libraryId): ?array
     {
         $stmt = $pdo->prepare(
-            'SELECT l.*, cp.default_call_reveal_json AS source_default_call_reveal_json, cp.slug AS source_pack_slug
+            'SELECT l.*, cp.default_call_reveal_json AS source_default_call_reveal_json, cp.slug AS source_pack_slug, cp.allow_shuffle AS source_allow_shuffle
              FROM libraries l
              LEFT JOIN catalog_packs cp ON cp.id = l.source_pack_id
              WHERE l.id = :id AND l.owner_user_id = :uid
@@ -167,6 +167,7 @@ final class LibraryRepo
             'ownerUserId' => (int)$row['owner_user_id'],
             'sourcePackId' => $row['source_pack_id'] !== null ? (int)$row['source_pack_id'] : null,
             'sourceCatalogPackId' => $row['source_pack_id'] !== null ? (int)$row['source_pack_id'] : null,
+            'allowShuffle' => $row['source_pack_id'] === null ? true : !empty($row['source_allow_shuffle']),
             'slug' => $slug,
             'name' => (string)$row['name'],
             'imageMode' => (string)$row['image_mode'],
@@ -484,6 +485,112 @@ final class LibraryRepo
             }
         } catch (\Throwable $e) {
             // Non-fatal: library save already committed
+        }
+
+        return $saved;
+    }
+
+    /**
+     * Server-side Fisher-Yates shuffle of a library's items into randomized order (1..N)
+     * with auto columns (pinned_column = NULL). Allowed for user-owned libraries and for
+     * imported catalog libraries whose source pack has allow_shuffle = 1 (or admins).
+     *
+     * @param array<string, mixed> $user
+     * @return array<string, mixed>
+     */
+    public static function shuffleForUser(PDO $pdo, array $user, int $libraryId, bool $clearPaperSeeds = false): array
+    {
+        $userId = (int)$user['id'];
+        $existing = self::getForUser($pdo, $userId, $libraryId);
+        if ($existing === null) {
+            Http::json(404, ['ok' => false, 'error' => 'Library not found.']);
+        }
+
+        $isImported = $existing['sourcePackId'] !== null;
+        if ($isImported && empty($existing['allowShuffle']) && !Auth::isAdmin($user)) {
+            Http::json(403, ['ok' => false, 'error' => 'This catalog pack does not allow shuffling.']);
+        }
+
+        $items = is_array($existing['items'] ?? null) ? $existing['items'] : [];
+        if (count($items) < 2) {
+            return $existing;
+        }
+
+        for ($i = count($items) - 1; $i > 0; $i--) {
+            $j = random_int(0, $i);
+            $tmp = $items[$i];
+            $items[$i] = $items[$j];
+            $items[$j] = $tmp;
+        }
+
+        $shuffled = [];
+        foreach ($items as $idx => $it) {
+            $imgRef = trim((string)($it['imageRef'] ?? ''));
+            $shuffled[] = [
+                'number' => $idx + 1,
+                'label' => (string)$it['label'],
+                'column' => null,
+                'imageRef' => $imgRef !== '' ? $imgRef : null,
+            ];
+        }
+
+        $hasFreeSpace = !empty($existing['hasFreeSpace']);
+        $fingerprint = LibraryValidation::computeFingerprint($shuffled, $hasFreeSpace);
+
+        $pdo->beginTransaction();
+        try {
+            $upd = $pdo->prepare('UPDATE libraries SET fingerprint = :fp WHERE id = :id AND owner_user_id = :uid');
+            $upd->execute([
+                ':fp' => $fingerprint,
+                ':id' => $libraryId,
+                ':uid' => $userId,
+            ]);
+
+            $pdo->prepare('DELETE FROM library_items WHERE library_id = :lid')->execute([':lid' => $libraryId]);
+
+            $insItem = $pdo->prepare(
+                'INSERT INTO library_items (library_id, item_number, label, pinned_column, image_ref, sort_order)
+                 VALUES (:lid, :num, :lbl, :col, :img, :ord)'
+            );
+            foreach ($shuffled as $idx => $it) {
+                $insItem->execute([
+                    ':lid' => $libraryId,
+                    ':num' => $it['number'],
+                    ':lbl' => $it['label'],
+                    ':col' => null,
+                    ':img' => $it['imageRef'],
+                    ':ord' => $idx + 1,
+                ]);
+            }
+
+            if ($clearPaperSeeds || ((string)$existing['fingerprint'] !== '' && (string)$existing['fingerprint'] !== $fingerprint)) {
+                $pdo->prepare('DELETE FROM library_paper_seeds WHERE library_id = :lid')->execute([':lid' => $libraryId]);
+            }
+
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        $saved = self::getForUser($pdo, $userId, $libraryId);
+        if ($saved === null) {
+            throw new \RuntimeException('Failed to reload shuffled library.');
+        }
+
+        try {
+            $sessStmt = $pdo->prepare(
+                "SELECT id FROM game_sessions
+                 WHERE library_id = :lid AND status = 'active' AND expires_at > UTC_TIMESTAMP()"
+            );
+            $sessStmt->execute([':lid' => $libraryId]);
+            foreach ($sessStmt->fetchAll(\PDO::FETCH_COLUMN) as $sid) {
+                SessionRepo::writeDisplaySnapshot($pdo, (int)$sid, 'STATE_SYNC');
+            }
+        } catch (\Throwable $e) {
+            // Non-fatal
         }
 
         return $saved;

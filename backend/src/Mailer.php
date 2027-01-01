@@ -138,7 +138,7 @@ final class Mailer
 
             if ($enc === 'tls') {
                 $cmd('STARTTLS', [220], 'STARTTLS');
-                $cryptoOk = @stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLS_CLIENT);
+                $cryptoOk = @stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT);
                 if ($cryptoOk !== true) {
                     throw new \RuntimeException('SMTP STARTTLS negotiation failed.');
                 }

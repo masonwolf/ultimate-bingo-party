@@ -1449,7 +1449,7 @@
     renderRoundSummaryOverlay(currentRoundSummary);
     renderResultOverlay(currentCustomOverlay || state.overlayState || null, cfg);
     renderPauseOverlay();
-    if (!keepTimer) {
+    if (!keepTimer && !pendingDisplayTimer) {
       if (state.autoDrawTimer !== undefined) {
         applyAutoDrawTimer(state.autoDrawTimer);
       } else if (currentRoundSummary || drawnItems.length === 0) {

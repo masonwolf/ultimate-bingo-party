@@ -778,9 +778,9 @@
       const lEl = document.querySelector('.insp-it-lbl[data-idx="' + idx + '"]');
       const cEl = document.querySelector('.insp-it-col[data-idx="' + idx + '"]');
       const iEl = document.querySelector('.insp-it-img[data-idx="' + idx + '"]');
-      const colVal = cEl && cEl.value.trim() !== '' ? parseInt(cEl.value, 10) : null;
+      const colVal = cEl && cEl.value.trim() !== '' ? Number.parseInt(cEl.value, 10) : null;
       return {
-        number: nEl ? parseInt(nEl.value, 10) : it.number,
+        number: nEl ? Number.parseInt(nEl.value, 10) : it.number,
         label: lEl ? lEl.value.trim() : it.label,
         column: (colVal >= 1 && colVal <= 5) ? colVal : null,
         imageRef: iEl ? iEl.value.trim() : (it.imageRef || '')
@@ -1036,6 +1036,7 @@
     $('catPackDesc').value = p.description || '';
     const tier = p.accessTier || (p.isPublished ? 'published' : 'draft');
     $('catPackTier').value = (tier === 'published' || tier === 'pro' || tier === 'draft') ? tier : 'draft';
+    if ($('catAllowShuffle')) $('catAllowShuffle').checked = Boolean(p.allowShuffle);
     const users = Number(p.uniqueUserCount || 0);
     $('catSlugHint').textContent = 'Slug: ' + (p.slug || '') + ' · ' + users + ' user' + (users === 1 ? '' : 's') + ' (' + (p.libraryCount || p.importCount || 0) + ' libraries)';
 
@@ -1075,7 +1076,7 @@
     if (!p || !numEl) return;
     let maxNum = 0;
     (p.items || []).forEach((it) => {
-      const n = parseInt(it.number, 10);
+      const n = Number.parseInt(it.number, 10);
       if (Number.isFinite(n) && n > maxNum) maxNum = n;
     });
     numEl.value = String(maxNum + 1);
@@ -1109,11 +1110,17 @@
     fd.append('files[]', file);
     const res = await api('/curated/upload', { method: 'POST', body: fd });
     const uploaded = res.uploaded || [];
-    const imgPath = uploaded.length ? (uploaded[0].imageRef || uploaded[0].relativePath || '') : '';
+    const item = uploaded.length ? uploaded[0] : null;
+    const imgPath = item ? (item.imageRef || item.relativePath || '') : '';
     if (!imgPath) {
       throw new Error('Upload succeeded but server returned no image path.');
     }
-    return imgPath;
+    return {
+      imageRef: imgPath,
+      downsampled: Boolean(item && item.downsampled),
+      width: item ? Number(item.width || 0) : 0,
+      height: item ? Number(item.height || 0) : 0
+    };
   }
 
   let pendingRowUploadIdx = -1;
@@ -1124,6 +1131,7 @@
     const q = ($('catItemSearch').value || '').trim().toLowerCase();
     const items = p.items || [];
     $('catItemsCount').textContent = String(items.length);
+    if ($('btnCatShuffleItems')) $('btnCatShuffleItems').disabled = items.length < 2;
     const tbody = $('catItemsBody');
     tbody.innerHTML = '';
 
@@ -1166,7 +1174,7 @@
         '<td><button class="btn btn-sm btn-danger btn-del-item" type="button" title="Delete item">✕</button></td>';
 
       tr.querySelector('.cat-row-num').addEventListener('change', (e) => {
-        const n = parseInt(e.target.value, 10);
+        const n = Number.parseInt(e.target.value, 10);
         if (Number.isFinite(n)) {
           it.number = n;
           setCatalogDirty(true);
@@ -1181,7 +1189,7 @@
       });
 
       tr.querySelector('.cat-row-col').addEventListener('change', (e) => {
-        it.column = e.target.value ? parseInt(e.target.value, 10) : null;
+        it.column = e.target.value ? Number.parseInt(e.target.value, 10) : null;
         setCatalogDirty(true);
       });
 
@@ -1231,6 +1239,7 @@
         description: $('catPackDesc').value.trim(),
         accessTier: tier,
         isPublished: tier !== 'draft',
+        allowShuffle: Boolean($('catAllowShuffle') && $('catAllowShuffle').checked),
         defaultColumns: { labels, colors, fullNames },
         defaultCallReveal: readCatCallReveal(),
         items: p.items || []
@@ -1268,8 +1277,21 @@
     state.catPage = 1;
     renderCatalogList();
   });
+  if ($('catMaxImageRes')) {
+    $('catMaxImageRes').addEventListener('change', (e) => {
+      const val = Number.parseInt(e.target.value, 10);
+      const label = e.target.options && e.target.selectedIndex >= 0
+        ? e.target.options[e.target.selectedIndex].textContent
+        : String(val);
+      saveSettingsPatch(
+        { catalogMaxImageResolution: Number.isFinite(val) ? val : 1080 },
+        'Max catalog image resolution set to ' + label + '.'
+      ).catch((err) => toast(err.message, 'err'));
+    });
+  }
+
   $('catPageSize').addEventListener('change', (e) => {
-    state.catPageSize = parseInt(e.target.value, 10) || 10;
+    state.catPageSize = Number.parseInt(e.target.value, 10) || 10;
     state.catPage = 1;
     renderCatalogList();
   });
@@ -1280,6 +1302,7 @@
   $('catPackName').addEventListener('input', () => setCatalogDirty(true));
   $('catPackDesc').addEventListener('input', () => setCatalogDirty(true));
   $('catPackTier').addEventListener('change', () => setCatalogDirty(true));
+  if ($('catAllowShuffle')) $('catAllowShuffle').addEventListener('change', () => setCatalogDirty(true));
   $('catColumnsGrid').addEventListener('input', () => setCatalogDirty(true));
   if ($('catCallRevealSection')) {
     $('catCallRevealSection').addEventListener('change', () => {
@@ -1544,10 +1567,15 @@
     const btn = $('btnCatAddImgUpload');
     if (btn) btn.disabled = true;
     try {
-      const relPath = await uploadSingleCuratedImage(f);
-      $('catItemImg').value = relPath;
+      const info = await uploadSingleCuratedImage(f);
+      $('catItemImg').value = info.imageRef;
       updateCatAddImgPreview();
-      toast('Image uploaded!', 'ok');
+      toast(
+        info.downsampled && info.width && info.height
+          ? ('Image uploaded (downsampled to ' + info.width + '×' + info.height + '; original saved).')
+          : 'Image uploaded!',
+        'ok'
+      );
     } catch (err) {
       toast(err.message, 'err');
     } finally {
@@ -1562,11 +1590,14 @@
     pendingRowUploadIdx = -1;
     if (!f || idx < 0 || !state.activePack || !state.activePack.items || !state.activePack.items[idx]) return;
     try {
-      const relPath = await uploadSingleCuratedImage(f);
-      state.activePack.items[idx].imageRef = relPath;
+      const info = await uploadSingleCuratedImage(f);
+      state.activePack.items[idx].imageRef = info.imageRef;
       setCatalogDirty(true);
       renderCatalogItems();
-      toast('Image uploaded for "' + (state.activePack.items[idx].label || ('Item #' + state.activePack.items[idx].number)) + '" (click Save Pack to persist).', 'ok');
+      const suffix = info.downsampled && info.width && info.height
+        ? (' — downsampled to ' + info.width + '×' + info.height + ', original saved')
+        : '';
+      toast('Image uploaded for "' + (state.activePack.items[idx].label || ('Item #' + state.activePack.items[idx].number)) + '"' + suffix + ' (click Save Pack to persist).', 'ok');
     } catch (err) {
       toast(err.message, 'err');
     }
@@ -1576,9 +1607,9 @@
     e.preventDefault();
     const p = state.activePack;
     if (!p) return;
-    const num = parseInt($('catItemNum').value, 10);
+    const num = Number.parseInt($('catItemNum').value, 10);
     const lbl = $('catItemLabel').value.trim();
-    const colVal = $('catItemCol').value ? parseInt($('catItemCol').value, 10) : null;
+    const colVal = $('catItemCol').value ? Number.parseInt($('catItemCol').value, 10) : null;
     const img = $('catItemImg').value.trim();
     if (!Number.isFinite(num) || !lbl) return;
     if (img && !/^https:\/\//i.test(img) && !/^assets\/curated\//i.test(img)) {
@@ -1626,6 +1657,28 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
 
+  if ($('btnCatShuffleItems')) {
+    $('btnCatShuffleItems').addEventListener('click', () => {
+      const p = state.activePack;
+      if (!p || !Array.isArray(p.items) || p.items.length < 2) return;
+      const items = p.items;
+      for (let i = items.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = items[i];
+        items[i] = items[j];
+        items[j] = tmp;
+      }
+      items.forEach((it, idx) => {
+        it.number = idx + 1;
+        it.column = null;
+      });
+      setCatalogDirty(true);
+      syncNextCatItemNum();
+      renderCatalogItems();
+      toast('Shuffled ' + items.length + ' items into randomized columns (click Save Pack to persist).', 'ok');
+    });
+  }
+
   $('btnCatClearItems').addEventListener('click', () => {
     const p = state.activePack;
     if (!p || !(p.items && p.items.length)) return;
@@ -1652,12 +1705,12 @@
     let added = 0;
     for (let i = 0; i < lines.length; i++) {
       const parts = lines[i].split(',').map((s) => s.replace(/^"|"$/g, '').trim());
-      if (i === 0 && isNaN(parseInt(parts[0], 10))) continue;
-      const num = parseInt(parts[0], 10);
+      if (i === 0 && Number.isNaN(Number.parseInt(parts[0], 10))) continue;
+      const num = Number.parseInt(parts[0], 10);
       const lbl = parts[1] || '';
       if (!Number.isFinite(num) || !lbl) continue;
       const img = parts[2] || '';
-      const col = parts[3] ? parseInt(parts[3], 10) : null;
+      const col = parts[3] ? Number.parseInt(parts[3], 10) : null;
       state.activePack.items.push({ number: num, label: lbl, imageRef: img, column: (col >= 1 && col <= 5) ? col : null });
       added++;
     }
@@ -1679,6 +1732,7 @@
       const res = await api('/curated/upload', { method: 'POST', body: fd });
       const uploaded = res.uploaded || [];
       let matched = 0;
+      const downsampledCount = uploaded.filter((u) => Boolean(u && u.downsampled)).length;
       (state.activePack.items || []).forEach((it) => {
         const curName = (it.imageRef || '').split('/').pop().toLowerCase();
         const hit = uploaded.find((u) => (u.originalName || '').toLowerCase() === curName || (u.filename || '').toLowerCase() === curName);
@@ -1690,7 +1744,12 @@
       });
       if (matched > 0) setCatalogDirty(true);
       renderCatalogItems();
-      toast('Uploaded ' + uploaded.length + ' image(s)' + (matched ? (' · linked ' + matched) : ''), 'ok');
+      toast(
+        'Uploaded ' + uploaded.length + ' image(s)' +
+        (downsampledCount ? (' · ' + downsampledCount + ' downsampled') : '') +
+        (matched ? (' · linked ' + matched) : ''),
+        'ok'
+      );
     } catch (err) {
       toast(err.message, 'err');
     } finally {
@@ -1808,13 +1867,15 @@
     if ($('setMaxLibrariesPerUser')) $('setMaxLibrariesPerUser').value = String(s.maxLibrariesPerUser != null ? s.maxLibrariesPerUser : 10);
     if ($('setMaxItemsPerLibrary')) $('setMaxItemsPerLibrary').value = String(s.maxItemsPerLibrary != null ? s.maxItemsPerLibrary : 100);
     if ($('setMaxPlayersPerGame')) $('setMaxPlayersPerGame').value = String(s.maxPlayersPerGame != null ? s.maxPlayersPerGame : 100);
+    if ($('catMaxImageRes')) $('catMaxImageRes').value = String(s.catalogMaxImageResolution != null ? s.catalogMaxImageResolution : 1080);
     $('setRequireEmailConfirm').checked = Boolean(s.requireEmailConfirmation);
     const emailConfigured = Boolean(s.emailConfigured);
     $('setRequireEmailConfirmNote').style.display = emailConfigured ? 'none' : 'block';
     const whEl = $('stripeWebhookEndpointUrl');
     if (whEl) {
       const fallbackHost = (window.location && window.location.hostname) ? window.location.hostname : 'ultimatebingo.party';
-      const dom = String(s.primaryDomain || fallbackHost).replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+      let dom = String(s.primaryDomain || fallbackHost).replace(/^https?:\/\//i, '');
+      while (dom.endsWith('/')) dom = dom.slice(0, -1);
       whEl.textContent = 'https://' + (dom || fallbackHost) + '/api/v1/webhooks/stripe';
     }
     $('setGooglePlayUrl').value = s.googlePlayUrl || '';
@@ -1946,7 +2007,7 @@
     saveSettingsPatch({
       emailProvider: $('setEmailProvider').value,
       emailHost: $('setEmailHost').value.trim(),
-      emailPort: parseInt($('setEmailPort').value, 10) || 587,
+      emailPort: Number.parseInt($('setEmailPort').value, 10) || 587,
       emailEncryption: $('setEmailEncryption').value,
       emailFromName: $('setEmailFromName').value.trim(),
       emailFromAddress: $('setEmailFromAddress').value.trim(),
@@ -2011,7 +2072,7 @@
 
   $('btnSaveStripe').addEventListener('click', () => {
     const mode = $('setStripeMode').value === 'live' ? 'live' : 'test';
-    const minCents = Math.max(50, Math.round((parseFloat($('setMinCardPrice').value) || 1.0) * 100));
+    const minCents = Math.max(50, Math.round((Number.parseFloat($('setMinCardPrice').value) || 1.0) * 100));
     const payload = {
       stripeMode: mode,
       minCardPriceCents: minCents
@@ -2112,7 +2173,7 @@
 
   if ($('usersPageSizeSelect')) {
     $('usersPageSizeSelect').addEventListener('change', () => {
-      state.userPageSize = parseInt($('usersPageSizeSelect').value, 10) || 25;
+      state.userPageSize = Number.parseInt($('usersPageSizeSelect').value, 10) || 25;
       state.userPage = 1;
       loadUsersList().catch((err) => toast(err.message, 'err'));
     });
@@ -2404,5 +2465,5 @@
   $('btnNotAdminLogout').addEventListener('click', doLogout);
   $('btnAdmin2faSetupSignOut').addEventListener('click', doLogout);
 
-  boot();
+  void boot();
 })();

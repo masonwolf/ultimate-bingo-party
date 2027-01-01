@@ -8,6 +8,11 @@ namespace BingoStudio;
  */
 final class Http
 {
+    /** Test-only opt-in: when true, json() throws HttpResponseException instead of calling exit. */
+    public static bool $throwOnJson = false;
+    /** Test-only opt-in: overrides php://input inside readJsonBody(). */
+    public static ?string $rawBodyOverride = null;
+
     public static function sendSecurityHeaders(): void
     {
         header('Content-Type: application/json; charset=utf-8');
@@ -22,6 +27,9 @@ final class Http
      */
     public static function json(int $status, array $payload): never
     {
+        if (self::$throwOnJson) {
+            throw new HttpResponseException($status, $payload);
+        }
         http_response_code($status);
         echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         exit;
@@ -32,7 +40,7 @@ final class Http
      */
     public static function readJsonBody(int $maxBytes = 2097152): array
     {
-        $raw = file_get_contents('php://input');
+        $raw = self::$rawBodyOverride !== null ? self::$rawBodyOverride : file_get_contents('php://input');
         if ($raw === false || $raw === '') {
             return [];
         }
