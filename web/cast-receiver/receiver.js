@@ -1072,6 +1072,9 @@
           ? (pName.toUpperCase() + ' · ' + winCards.length + ' WINNING CARDS!')
           : pName.toUpperCase();
         dom.resultOverlayPlayer.style.display = 'block';
+      } else if (!isFalseX && Number(ov.seed) > 0) {
+        dom.resultOverlayPlayer.textContent = 'CARD #' + Number(ov.seed);
+        dom.resultOverlayPlayer.style.display = 'block';
       } else {
         dom.resultOverlayPlayer.textContent = '';
         dom.resultOverlayPlayer.style.display = 'none';

@@ -2031,15 +2031,22 @@
   $('btnSavePlatform').addEventListener('click', () => {
     saveSettingsPatch({
       allowPublicSignups: $('setAllowSignups').checked,
-      maxLibrariesPerUser: $('setMaxLibrariesPerUser') ? Number($('setMaxLibrariesPerUser').value || 10) : 10,
-      maxItemsPerLibrary: $('setMaxItemsPerLibrary') ? Number($('setMaxItemsPerLibrary').value || 100) : 100,
-      maxPlayersPerGame: $('setMaxPlayersPerGame') ? Number($('setMaxPlayersPerGame').value || 100) : 100,
       requireEmailConfirmation: $('setRequireEmailConfirm').checked,
       googlePlayUrl: $('setGooglePlayUrl').value.trim(),
       appleAppStoreUrl: $('setAppleAppStoreUrl').value.trim(),
       androidPackageName: $('setAndroidPackage').value.trim() || 'party.ultimatebingo.caller'
     }, 'Platform defaults & app links saved!').catch((err) => toast(err.message, 'err'));
   });
+
+  if ($('btnSaveSiteLimits')) {
+    $('btnSaveSiteLimits').addEventListener('click', () => {
+      saveSettingsPatch({
+        maxLibrariesPerUser: $('setMaxLibrariesPerUser') ? Number($('setMaxLibrariesPerUser').value || 10) : 10,
+        maxItemsPerLibrary: $('setMaxItemsPerLibrary') ? Number($('setMaxItemsPerLibrary').value || 100) : 100,
+        maxPlayersPerGame: $('setMaxPlayersPerGame') ? Number($('setMaxPlayersPerGame').value || 100) : 100
+      }, 'Site limits saved!').catch((err) => toast(err.message, 'err'));
+    });
+  }
 
   if ($('setCastAppId')) {
     $('setCastAppId').addEventListener('change', () => {
