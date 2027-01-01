@@ -1485,4 +1485,91 @@ describe('web/cast-receiver/receiver.js', () => {
     castListeners.sender_disconnected({ reason: 'requested_by_sender' });
     expect(castStopCalls).toBe(2);
   });
+
+  it('preserves waitToShowLabel across pause/resume and subsequent draws after timer expiry', async () => {
+    bootReceiver();
+    const items = makeReceiverItems(25);
+    const labelEl = document.getElementById('stageLabel');
+    const imgItem1 = items[1]; // even index + 1 => has imageDataUrl
+    const imgItem2 = items[3];
+    const imgItem3 = items[5];
+
+    // Draw 1 starts with waitToShowLabel: true and 10s timer (flush image preload/decode)
+    sendCast('STATE_SYNC', {
+      libraryName: 'Delay Test',
+      items,
+      drawnKeys: [imgItem1.key],
+      currentImageUrl: imgItem1.imageUrl,
+      showLabel: true,
+      waitToShowLabel: true,
+      includeCurrentInHistory: false,
+      autoDrawTimer: { active: true, paused: false, durationSec: 10, remainingSec: 10 }
+    });
+    await flushMicrotasks();
+    expect(labelEl.style.display).toBe('none');
+
+    // Pause at 8s left, then resume at 8s left -> label must stay hidden
+    sendCast('PAUSE_STATE', {
+      paused: true,
+      showOverlay: true,
+      autoDrawTimer: { active: true, paused: true, durationSec: 10, remainingSec: 8 }
+    });
+    expect(labelEl.style.display).toBe('none');
+
+    sendCast('PAUSE_STATE', {
+      paused: false,
+      showOverlay: false,
+      autoDrawTimer: { active: true, paused: false, durationSec: 10, remainingSec: 8 }
+    });
+    expect(labelEl.style.display).toBe('none');
+
+    // Advance until remaining <= 3s -> label reveals
+    vi.advanceTimersByTime(5500);
+    expect(labelEl.style.display).toBe('');
+
+    // Let Draw 1 timer expire completely
+    vi.advanceTimersByTime(5000);
+
+    // Draw 2 arrives via DRAW_UPDATE with fresh 10s timer while previous timer is expired
+    sendCast('DRAW_UPDATE', {
+      drawnKeys: [imgItem1.key, imgItem2.key],
+      currentImageUrl: imgItem2.imageUrl,
+      waitToShowLabel: true,
+      includeCurrentInHistory: false,
+      autoDrawTimer: { active: true, paused: false, durationSec: 10, remainingSec: 10 }
+    });
+    await flushMicrotasks();
+    expect(labelEl.style.display).toBe('none');
+
+    // Let Draw 2 timer expire completely
+    vi.advanceTimersByTime(11000);
+    expect(labelEl.style.display).toBe('');
+
+    // Draw 3 arrives via STATE_SYNC with fresh 10s timer while previous timer is expired
+    sendCast('STATE_SYNC', {
+      libraryName: 'Delay Test',
+      items,
+      drawnKeys: [imgItem1.key, imgItem2.key, imgItem3.key],
+      currentImageUrl: imgItem3.imageUrl,
+      showLabel: true,
+      waitToShowLabel: true,
+      includeCurrentInHistory: false,
+      autoDrawTimer: { active: true, paused: false, durationSec: 10, remainingSec: 10 }
+    });
+    await flushMicrotasks();
+    expect(labelEl.style.display).toBe('none');
+
+    // Pause then resume inside final 3s window -> reveals immediately
+    sendCast('PAUSE_STATE', {
+      paused: true,
+      showOverlay: true,
+      autoDrawTimer: { active: true, paused: true, durationSec: 10, remainingSec: 2 }
+    });
+    sendCast('PAUSE_STATE', {
+      paused: false,
+      showOverlay: false,
+      autoDrawTimer: { active: true, paused: false, durationSec: 10, remainingSec: 2 }
+    });
+    expect(labelEl.style.display).toBe('');
+  });
 });

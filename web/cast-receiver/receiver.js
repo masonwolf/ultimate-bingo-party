@@ -134,6 +134,7 @@
   let allDrawnOverlayTimer = null;
   let allDrawnCompletedPerfMs = 0;
   let autoDrawTimerMeta = { active: false, paused: false, durationMs: 0, remainingMs: 0, startPerfMs: 0, nextAtMs: 0 };
+  let incomingTimerHint = null;
   let lastRenderedQrUrl = null;
   let sessionOutroQrRendered = false;
   let castContext = null;
@@ -300,6 +301,16 @@
   }
 
   function isWithinWaitRevealWindow() {
+    const pending = incomingTimerHint;
+    if (pending && pending.active && Number(pending.durationSec) > 0) {
+      if (pending.paused || (state.pauseState && state.pauseState.paused)) return true;
+      return Math.max(0, (Number(pending.remainingSec) || 0) * 1000) > 3000;
+    }
+    if (pending && pending.active === false) {
+      if (state.pauseState && state.pauseState.paused) return true;
+      if (currentCallShownAtMs <= 0) return false;
+      return (Date.now() - currentCallShownAtMs) < 3000;
+    }
     const explicitNextAt = Number(autoDrawTimerMeta.nextAtMs || 0);
     if (autoDrawTimerMeta.active || explicitNextAt > 0) {
       if (autoDrawTimerMeta.paused || (state.pauseState && state.pauseState.paused)) return true;
@@ -1274,6 +1285,7 @@
               delete t._receivedAt;
               t.nextAtMs = null;
               if (Number(t.durationSec) > 0 && !t.paused) {
+                t.remainingSec = Number(t.durationSec);
                 t.remainingMs = Number(t.durationSec) * 1000;
               }
               deferredTimer = null;
@@ -1453,7 +1465,21 @@
     } else {
       state.finalDrawCompletedAtMs = null;
     }
-    renderAll();
+    const incomingDrawKey = state.drawnKeys.length > 0
+      ? (String(state.drawnKeys[state.drawnKeys.length - 1]) + ':' + state.drawnKeys.length)
+      : '';
+    const isSameRunningDraw = Boolean(
+      incomingDrawKey &&
+      incomingDrawKey === lastSeenCallKey &&
+      autoDrawTimerMeta.active &&
+      !autoDrawTimerMeta.paused
+    );
+    incomingTimerHint = (!isSameRunningDraw && p.autoDrawTimer !== undefined) ? p.autoDrawTimer : null;
+    try {
+      renderAll();
+    } finally {
+      incomingTimerHint = null;
+    }
     if (p.autoDrawTimer !== undefined) {
       applyAutoDrawTimer(p.autoDrawTimer);
     } else if (state.roundSummary || state.drawnKeys.length === 0) {
@@ -1494,7 +1520,21 @@
     if (typeof p.includeCurrentInHistory === 'boolean') state.includeCurrentInHistory = p.includeCurrentInHistory;
     if (Array.isArray(p.players)) state.players = p.players;
     if (p.clearOverlay !== false) state.overlayState = null;
-    renderAll();
+    const incomingDrawKey = state.drawnKeys.length > 0
+      ? (String(state.drawnKeys[state.drawnKeys.length - 1]) + ':' + state.drawnKeys.length)
+      : '';
+    const isSameRunningDraw = Boolean(
+      incomingDrawKey &&
+      incomingDrawKey === lastSeenCallKey &&
+      autoDrawTimerMeta.active &&
+      !autoDrawTimerMeta.paused
+    );
+    incomingTimerHint = (!isSameRunningDraw && p.autoDrawTimer !== undefined) ? p.autoDrawTimer : null;
+    try {
+      renderAll();
+    } finally {
+      incomingTimerHint = null;
+    }
     if (p.autoDrawTimer !== undefined) {
       applyAutoDrawTimer(p.autoDrawTimer);
     }
@@ -1572,6 +1612,9 @@
       renderPauseOverlay();
       if (p.autoDrawTimer !== undefined) {
         applyAutoDrawTimer(p.autoDrawTimer);
+      }
+      if (!state.inStandby && state.drawnKeys.length > 0) {
+        renderAll();
       }
       return;
     }
