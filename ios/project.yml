@@ -1,0 +1,105 @@
+name: UltimateBingoParty
+options:
+  bundleIdPrefix: party.ultimatebingo
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+  defaultConfig: Stage
+
+configs:
+  Stage: debug
+  Prod: release
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    SUPPORTS_MACCATALYST: NO
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    GENERATE_INFOPLIST_FILE: NO
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    ENABLE_TESTABILITY: YES
+  configs:
+    Stage:
+      PRODUCT_BUNDLE_IDENTIFIER: party.ultimatebingo.caller.stage
+      UBP_APP_NAME: "UBP Stage"
+      UBP_HOST: stage.ultimatebingo.party
+      UBP_CAST_APP_ID: 85CFF561
+      UBP_ENVIRONMENT: stage
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: "DEBUG STAGE"
+    Prod:
+      PRODUCT_BUNDLE_IDENTIFIER: party.ultimatebingo.caller
+      UBP_APP_NAME: "Ultimate Bingo Party"
+      UBP_HOST: ultimatebingo.party
+      UBP_CAST_APP_ID: 1FFED2B5
+      UBP_ENVIRONMENT: prod
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: "PROD"
+
+packages:
+  GoogleCast:
+    url: https://github.com/googlecast/google-cast-ios-sdk
+    from: "4.8.6"
+
+targets:
+  UltimateBingoParty:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+        excludes:
+          - Info.plist
+      - path: Resources
+    dependencies:
+      - package: GoogleCast
+        product: GoogleCastDynamic
+    settings:
+      base:
+        INFOPLIST_FILE: Sources/Info.plist
+        PRODUCT_NAME: UltimateBingoParty
+
+  UltimateBingoPartyTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: UltimateBingoParty
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/UltimateBingoParty.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/UltimateBingoParty"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+
+schemes:
+  UBPStage:
+    build:
+      targets:
+        UltimateBingoParty: all
+        UltimateBingoPartyTests: [test]
+    run:
+      config: Stage
+    test:
+      config: Stage
+      gatherCoverageData: true
+      targets:
+        - UltimateBingoPartyTests
+    archive:
+      config: Stage
+
+  UBPProd:
+    build:
+      targets:
+        UltimateBingoParty: all
+        UltimateBingoPartyTests: [test]
+    run:
+      config: Prod
+    test:
+      config: Prod
+      gatherCoverageData: true
+      targets:
+        - UltimateBingoPartyTests
+    archive:
+      config: Prod
