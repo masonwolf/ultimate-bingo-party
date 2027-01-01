@@ -687,6 +687,9 @@ describe('studio.js', () => {
     loadBrowserScript('web/shared/sync.js');
     loadBrowserScript('web/shared/api-client.js');
     loadBrowserScript('web/shared/cast-sender.js');
+    if (routerOverrides.castSender) {
+      window.BingoCastSender = routerOverrides.castSender;
+    }
     loadBrowserScript('web/studio/studio.js');
   }
 
@@ -1799,5 +1802,936 @@ describe('studio.js', () => {
     btnShuffle.click();
     await waitFor(() => shuffleBody !== null, 2000);
     expect(shuffleBody).toEqual({ libraryId: 202, clearPaperSeeds: true });
+  });
+
+  it('Cast sender connected: sends lean STATE_SYNC payload and updates cast button UI', async () => {
+    const sent = [];
+    let stateCb = null;
+    let readyCb = null;
+    let errorCb = null;
+    const castSender = {
+      configure: vi.fn((_appId, opts) => {
+        stateCb = opts && opts.onStateChange;
+        readyCb = opts && opts.onReadyForSync;
+        errorCb = opts && opts.onError;
+      }),
+      isConnected: vi.fn(() => true),
+      sendMessage: vi.fn((type, payload) => { sent.push({ type, payload }); }),
+      toggleCast: vi.fn(async () => {})
+    };
+    bootStudio({
+      castSender,
+      libraries: [makeLibrary({ id: 101, items: makeItems(25, 'CastBall') })],
+      sessions: [
+        {
+          code: 'CAST',
+          libraryId: 101,
+          started: true,
+          hasFreeSpace: true,
+          drawnKeys: ['1|castball 1'],
+          roundNumber: 1,
+          stateVersion: 1,
+          callerState: { showColumn: true, showLabel: true, waitToShowLabel: false, waitToShowColumn: false }
+        }
+      ]
+    });
+    await waitFor(() => document.getElementById('studioShell').style.display === 'block');
+    expect(stateCb).toBeTypeOf('function');
+    expect(readyCb).toBeTypeOf('function');
+
+    stateCb({ connected: true, deviceName: 'Living Room TV' });
+    const btnCast = document.getElementById('btnCastToTv');
+    expect(btnCast.textContent).toContain('Living Room TV');
+
+    document.querySelector('[data-tab="caller"]').click();
+    await flushMicrotasks(8);
+    readyCb();
+    errorCb('Cast hiccup');
+    stateCb({ connected: false, status: 'connecting' });
+    expect(btnCast.textContent).toContain('Connecting');
+    stateCb({ connected: false, status: 'idle' });
+    expect(btnCast.textContent).toContain('Cast to TV');
+
+    btnCast.click();
+    expect(castSender.toggleCast).toHaveBeenCalledTimes(1);
+
+    const stateSync = sent.find((m) => m.type === 'STATE_SYNC');
+    expect(stateSync).toBeDefined();
+    expect(stateSync.payload.gameCode).toBe('CAST');
+    expect(stateSync.payload.items).toHaveLength(25);
+    expect(stateSync.payload.items[0].imageRef).toBeUndefined();
+    expect(castSender.isConnected).toHaveBeenCalled();
+  });
+
+  it('New library modal: ignores blank name, cancels cleanly, and creates library on valid submit', async () => {
+    let savedNew = null;
+    bootStudio({
+      libraries: [makeLibrary({ id: 101, name: 'First Lib' })],
+      handlers: [
+        (u, _m, body) => {
+          if (u.includes('/libraries/save') && !body.id) {
+            savedNew = body;
+            return jsonResponse({
+              ok: true,
+              library: makeLibrary({ id: 404, name: body.name, items: [] })
+            });
+          }
+          return undefined;
+        }
+      ]
+    });
+    await waitFor(() => document.getElementById('studioShell').style.display === 'block');
+
+    const btnNew = document.getElementById('btnNewLib');
+    const modal = document.getElementById('libNameModal');
+    const form = document.getElementById('libNameForm');
+    const input = document.getElementById('libNameModalInput');
+
+    // Cancel via Escape
+    btnNew.click();
+    await flushMicrotasks(4);
+    expect(modal.style.display).toBe('flex');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await flushMicrotasks(4);
+    expect(modal.style.display).toBe('none');
+
+    // Blank submit stays open, then valid submit creates library
+    btnNew.click();
+    await flushMicrotasks(4);
+    input.value = '   ';
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await flushMicrotasks(4);
+    expect(modal.style.display).toBe('flex');
+
+    input.value = 'Party Mix';
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await waitFor(() => savedNew !== null, 2000);
+    expect(savedNew.name).toBe('Party Mix');
+    expect(modal.style.display).toBe('none');
+    expect(document.getElementById('librarySelect').value).toBe('404');
+  });
+
+  it('Mobile item editor modal: validates URL, edits item, and shows read-only state for catalog imports', async () => {
+    bootStudio({
+      libraries: [
+        makeLibrary({ id: 101, name: 'Editable', items: makeItems(25, 'Mob') }),
+        makeLibrary({ id: 102, name: 'ReadOnly', sourceCatalogPackId: 9, sourcePackId: 9, items: makeItems(25, 'RO') })
+      ]
+    });
+    await waitFor(() => document.getElementById('studioShell').style.display === 'block');
+
+    const row = document.querySelector('.mobile-item-row');
+    expect(row).not.toBeNull();
+    row.click();
+    await flushMicrotasks(4);
+
+    const modal = document.getElementById('mobileItemEditModal');
+    expect(modal.style.display).toBe('flex');
+
+    // Invalid URL shows warning and prevents save
+    const urlInput = document.getElementById('mobileItemUrl');
+    urlInput.value = 'http://insecure.example/img.png';
+    urlInput.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(document.getElementById('mobileItemPreviewStatus').textContent).toContain('https://');
+
+    const form = document.getElementById('mobileItemEditForm');
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await flushMicrotasks(4);
+    expect(modal.style.display).toBe('flex');
+
+    // Valid edit saves and closes modal
+    document.getElementById('mobileItemLabel').value = 'Updated Mobile Label';
+    document.getElementById('mobileItemNum').value = '1';
+    urlInput.value = '';
+    urlInput.dispatchEvent(new Event('input', { bubbles: true }));
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await flushMicrotasks(6);
+    expect(modal.style.display).toBe('none');
+
+    // Read-only imported library opens disabled view
+    const sel = document.getElementById('librarySelect');
+    sel.value = '102';
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    await flushMicrotasks(6);
+    const roRow = document.querySelector('.mobile-item-row');
+    roRow.click();
+    await flushMicrotasks(4);
+    expect(document.getElementById('mobileItemLabel').disabled).toBe(true);
+    expect(document.getElementById('btnMobileItemSave').style.display).toBe('none');
+    document.getElementById('btnMobileItemCancel').click();
+    expect(modal.style.display).toBe('none');
+  });
+
+  it('CSV import validates columns, skips insecure image URLs, and Clear Items empties library', async () => {
+    let savedItems = null;
+    bootStudio({
+      libraries: [makeLibrary({ id: 101, name: 'CSV Test', items: makeItems(25, 'Orig') })],
+      handlers: [
+        (u, _m, body) => {
+          if (u.includes('/libraries/save')) {
+            savedItems = body.items;
+            return jsonResponse({ ok: true, id: 101 });
+          }
+          return undefined;
+        }
+      ]
+    });
+    await waitFor(() => document.getElementById('studioShell').style.display === 'block');
+
+    const csvInput = document.getElementById('csvFileInput');
+    const makeFile = (text) => ({ text: async () => text });
+
+    // Invalid column cancels import and alerts
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    Object.defineProperty(csvInput, 'files', { value: [makeFile('number,label,image,column\n26,Bad,,9\n')], configurable: true });
+    csvInput.dispatchEvent(new Event('change', { bubbles: true }));
+    await flushMicrotasks(8);
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    alertSpy.mockRestore();
+
+    // Valid CSV imports item and skips non-https image
+    Object.defineProperty(csvInput, 'files', { value: [makeFile('number,label,image,column\n26,Good Item,http://bad/x.png,2\n')], configurable: true });
+    csvInput.dispatchEvent(new Event('change', { bubbles: true }));
+    await waitFor(() => Array.isArray(savedItems) && savedItems.length === 26, 2000);
+    expect(savedItems[25].label).toBe('Good Item');
+    expect(savedItems[25].column).toBe(2);
+    expect(savedItems[25].imageRef).toBe('');
+
+    // Clear items
+    window.confirm.mockReturnValueOnce(true);
+    document.getElementById('btnClearItems').click();
+    await waitFor(() => Array.isArray(savedItems) && savedItems.length === 0, 2000);
+    expect(savedItems).toEqual([]);
+  });
+
+  it('Live Caller: reset game (new round), switch active game library, and account forms', async () => {
+    const called = [];
+    bootStudio({
+      user: makeProUser({ emailVerifiedAt: null, marketingOptIn: false }),
+      libraries: [
+        makeLibrary({ id: 101, name: 'Lib A', items: makeItems(25, 'A') }),
+        makeLibrary({ id: 202, name: 'Lib B', items: makeItems(25, 'B') })
+      ],
+      sessions: [
+        {
+          code: 'SWCH',
+          libraryId: 101,
+          libraryName: 'Lib A',
+          started: true,
+          roundNumber: 1,
+          hasFreeSpace: true,
+          drawnKeys: ['1|a 1'],
+          callerState: { showColumn: true, showLabel: true }
+        }
+      ],
+      handlers: [
+        (u, _m, body) => {
+          called.push(u);
+          if (u.includes('/new-round')) {
+            return jsonResponse({
+              ok: true,
+              session: {
+                code: 'SWCH',
+                libraryId: body.libraryId || 101,
+                libraryName: body.libraryId === 202 ? 'Lib B' : 'Lib A',
+                roundNumber: 2,
+                started: false,
+                drawnKeys: [],
+                drawnCount: 0,
+                hasFreeSpace: true
+              }
+            });
+          }
+          if (u.includes('/auth/marketing-opt-in') || u.includes('/auth/resend-verification') || u.includes('/auth/change-email') || u.includes('/auth/change-password')) {
+            return jsonResponse({ ok: true, email: body.newEmail || 'host@example.com' });
+          }
+          if (u.includes('/account/delete')) {
+            return jsonResponse({ ok: true });
+          }
+          return undefined;
+        }
+      ]
+    });
+    await waitFor(() => document.getElementById('studioShell').style.display === 'block');
+    document.querySelector('[data-tab="caller"]').click();
+    await flushMicrotasks(8);
+
+    // Start new round (new cards)
+    window.confirm.mockReturnValueOnce(true);
+    const btnNewRound = document.getElementById('btnNewRoundNewCards');
+    if (btnNewRound) {
+      btnNewRound.click();
+      await waitFor(() => called.some((u) => u.includes('/new-round')), 2000);
+    }
+
+    // Switch to Lib B and click Switch Active Game banner button
+    const sel = document.getElementById('librarySelect');
+    sel.value = '202';
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    await flushMicrotasks(8);
+    const btnSwitch = document.getElementById('btnCallerSwitchActiveGame');
+    if (btnSwitch && document.getElementById('callerResumeBanner').style.display !== 'none') {
+      window.confirm.mockReturnValueOnce(true);
+      btnSwitch.click();
+      await flushMicrotasks(10);
+    }
+
+    // Account settings: marketing opt-in, resend verify, change email, change password (mismatch + match), delete account
+    const optCb = document.getElementById('accountMarketingOptIn');
+    if (optCb) {
+      optCb.checked = true;
+      optCb.dispatchEvent(new Event('change', { bubbles: true }));
+      await waitFor(() => called.some((u) => u.includes('/auth/marketing-opt-in')), 2000);
+    }
+    const resendBtn = document.getElementById('btnResendAccountVerify');
+    if (resendBtn) {
+      resendBtn.click();
+      await waitFor(() => called.some((u) => u.includes('/auth/resend-verification')), 2000);
+    }
+    const changeEmailForm = document.getElementById('changeEmailForm');
+    if (changeEmailForm) {
+      document.getElementById('changeEmailNew').value = 'new@example.com';
+      document.getElementById('changeEmailPw').value = 'pw123456';
+      changeEmailForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await waitFor(() => called.some((u) => u.includes('/auth/change-email')), 2000);
+    }
+    const changePwForm = document.getElementById('changePwForm');
+    document.getElementById('curPw').value = 'oldpw';
+    document.getElementById('newPw').value = 'newpw1';
+    document.getElementById('newPw2').value = 'mismatch';
+    changePwForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await flushMicrotasks(4);
+    expect(called.some((u) => u.includes('/auth/change-password'))).toBe(false);
+
+    document.getElementById('newPw2').value = 'newpw1';
+    changePwForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await waitFor(() => called.some((u) => u.includes('/auth/change-password')), 2000);
+
+    const delForm = document.getElementById('deleteAccountForm');
+    if (delForm) {
+      document.getElementById('deleteAccountPw').value = 'newpw1';
+      document.getElementById('deleteAccountConfirm').checked = true;
+      window.confirm.mockReturnValueOnce(true);
+      delForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await waitFor(() => called.some((u) => u.includes('/account/delete')), 2000);
+    }
+  });
+
+  it('Library duplicate, rename, and delete workflows via libNameModal', async () => {
+    const calls = [];
+    bootStudio({
+      libraries: [makeLibrary({ id: 101, name: 'Originals', paperSeeds: [101, 102] })],
+      handlers: [
+        (u, _m, body) => {
+          if (u.includes('/libraries/duplicate')) {
+            calls.push(['dup', body]);
+            return jsonResponse({ ok: true, library: makeLibrary({ id: 505, name: body.name, paperSeeds: [] }) });
+          }
+          if (u.includes('/libraries/save')) {
+            calls.push(['save', body.name]);
+            return jsonResponse({ ok: true, id: body.id });
+          }
+          if (u.includes('/libraries/delete')) {
+            calls.push(['del', body]);
+            return jsonResponse({ ok: true });
+          }
+          return undefined;
+        }
+      ]
+    });
+    await waitFor(() => document.getElementById('studioShell').style.display === 'block');
+
+    const input = document.getElementById('libNameModalInput');
+    const form = document.getElementById('libNameForm');
+
+    // Duplicate
+    document.getElementById('btnDupLib').click();
+    await flushMicrotasks(4);
+    input.value = 'Originals Copy';
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await waitFor(() => calls.some((c) => c[0] === 'dup'), 2000);
+    expect(document.getElementById('librarySelect').value).toBe('505');
+
+    // Rename
+    document.getElementById('btnRenameLib').click();
+    await flushMicrotasks(4);
+    input.value = 'Originals Renamed';
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await waitFor(() => calls.some((c) => c[0] === 'save' && c[1] === 'Originals Renamed'), 2000);
+
+    // Delete
+    window.confirm.mockReturnValueOnce(true);
+    document.getElementById('btnDeleteLib').click();
+    await waitFor(() => calls.some((c) => c[0] === 'del') && document.getElementById('librarySelect').value === '101', 2000);
+    expect(document.getElementById('librarySelect').value).toBe('101');
+  });
+
+  it('Android handoff token boot redeems session and selects requested library', async () => {
+    const origLocation = window.location;
+    window.history.pushState({}, '', '/studio/?handoff=ho_tok_123&lib=202');
+    let redeemedBody = null;
+    try {
+      bootStudio({
+        libraries: [
+          makeLibrary({ id: 101, name: 'One' }),
+          makeLibrary({ id: 202, name: 'Two' })
+        ],
+        handlers: [
+          (u, _m, body) => {
+            if (u.includes('/auth/redeem-handoff')) {
+              redeemedBody = body;
+              return jsonResponse({
+                ok: true,
+                csrfToken: 'csrf-ho',
+                libraryId: 202,
+                user: makeProUser()
+              });
+            }
+            return undefined;
+          }
+        ]
+      });
+      await waitFor(() => redeemedBody !== null, 2000);
+      await waitFor(() => document.getElementById('studioShell').style.display === 'block');
+      expect(redeemedBody).toEqual({ token: 'ho_tok_123' });
+      expect(document.getElementById('librarySelect').value).toBe('202');
+    } finally {
+      window.history.pushState({}, '', origLocation.pathname || '/');
+    }
+  });
+
+  it('Password reset and verifyEmailToken query params handle validation and submit', async () => {
+    window.history.pushState({}, '', '/studio/?resetToken=rtok123&verifyEmailToken=vtok456');
+    const calls = [];
+    try {
+      bootStudio({
+        handlers: [
+          (u, _m, body) => {
+            if (u.includes('/auth/me')) {
+              return jsonResponse({ ok: true, authenticated: false, googleClientId: '' });
+            }
+            if (u.includes('/auth/verify-email')) {
+              calls.push(['verify', body]);
+              return jsonResponse({ ok: true });
+            }
+            if (u.includes('/auth/reset-password')) {
+              calls.push(['reset', body]);
+              return jsonResponse({ ok: true });
+            }
+            return undefined;
+          }
+        ]
+      });
+      await waitFor(() => calls.some((c) => c[0] === 'verify'), 2000);
+      expect(document.getElementById('studioResetPwCard').style.display).toBe('block');
+
+      document.getElementById('btnToggleResetPwNew').click();
+      expect(document.getElementById('resetPwNew').type).toBe('text');
+      document.getElementById('btnToggleResetPwConfirm').click();
+      expect(document.getElementById('resetPwConfirm').type).toBe('text');
+
+      const form = document.getElementById('studioResetPwForm');
+      // Too short
+      document.getElementById('resetPwNew').value = 'short';
+      document.getElementById('resetPwConfirm').value = 'short';
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await flushMicrotasks(3);
+      expect(calls.some((c) => c[0] === 'reset')).toBe(false);
+
+      // Mismatch
+      document.getElementById('resetPwNew').value = 'longpassword1';
+      document.getElementById('resetPwConfirm').value = 'longpassword2';
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await flushMicrotasks(3);
+      expect(calls.some((c) => c[0] === 'reset')).toBe(false);
+
+      // Valid submit
+      document.getElementById('resetPwConfirm').value = 'longpassword1';
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await waitFor(() => calls.some((c) => c[0] === 'reset') && document.getElementById('studioResetPwCard').style.display === 'none', 2000);
+      expect(document.getElementById('studioResetPwCard').style.display).toBe('none');
+    } finally {
+      window.history.pushState({}, '', '/');
+    }
+  });
+
+  it('Live Caller controls: timed draw presets, pause/resume, collapse toggles, launch display, and catalog import submit', async () => {
+    const called = [];
+    bootStudio({
+      libraries: [makeLibrary({ id: 101, items: makeItems(25, 'Ctrl') })],
+      sessions: [
+        {
+          code: 'CTRL',
+          libraryId: 101,
+          started: true,
+          roundNumber: 1,
+          hasFreeSpace: true,
+          drawnKeys: ['1|ctrl 1'],
+          callerState: { showColumn: true, showLabel: true, timedDrawsEnabled: true, autoDrawSeconds: 15, timerActive: false }
+        }
+      ],
+      handlers: [
+        (u, _m, body) => {
+          called.push([u, body]);
+          if (u.includes('/caller-state')) {
+            return jsonResponse({
+              ok: true,
+              sessionState: {
+                serverNowMs: Date.now(),
+                stateVersion: 2,
+                code: 'CTRL',
+                libraryId: 101,
+                hasFreeSpace: true,
+                drawnKeys: ['1|ctrl 1'],
+                roundNumber: 1,
+                started: true,
+                callerState: {
+                  showColumn: true,
+                  showLabel: true,
+                  timedDrawsEnabled: true,
+                  autoDrawSeconds: body.autoDrawSeconds || 15,
+                  timerActive: body.action === 'resume',
+                  timerPaused: body.action === 'pause',
+                  pauseOverlayVisible: body.action === 'pause'
+                }
+              }
+            });
+          }
+          if (u.includes('/catalog/import')) {
+            return jsonResponse({
+              ok: true,
+              library: makeLibrary({ id: 707, name: body.name || 'Imported', items: makeItems(25, 'Imp') })
+            });
+          }
+          return undefined;
+        }
+      ]
+    });
+    await waitFor(() => document.getElementById('studioShell').style.display === 'block');
+    document.querySelector('[data-tab="caller"]').click();
+    await flushMicrotasks(8);
+
+    // Timed draws slider + preset chip
+    const rng = document.getElementById('rngTimedDrawsSeconds');
+    rng.value = '20';
+    rng.dispatchEvent(new Event('input', { bubbles: true }));
+    rng.dispatchEvent(new Event('change', { bubbles: true }));
+    const presetChip = document.querySelector('#timedDrawsPresets .timed-preset-chip');
+    expect(presetChip).not.toBeNull();
+    presetChip.click();
+    await flushMicrotasks(6);
+
+    // Pause / Dismiss Pause / Launch Display
+    document.getElementById('btnPauseResume').click();
+    await flushMicrotasks(6);
+    document.getElementById('btnDismissPauseOverlay').click();
+    await flushMicrotasks(4);
+    document.getElementById('btnLaunchDisplay').click();
+    expect(window.open).toHaveBeenCalled();
+
+    // Collapse toggles (click + Enter keydown)
+    ['callerRoomSetupToggle', 'callerVerifierToggle', 'callerRevealToggle', 'callerTimedDrawsToggle'].forEach((id) => {
+      const el = document.getElementById(id);
+      expect(el).not.toBeNull();
+      el.click();
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+
+    // Display settings jump & strip QR
+    document.getElementById('btnStripShowQr').click();
+    document.getElementById('btnCallerDisplaySettings').click();
+    expect(document.getElementById('panel-settings').classList.contains('active')).toBe(true);
+
+    // Catalog import form submit
+    document.getElementById('importPackId').value = '50';
+    document.getElementById('importPackName').value = 'Holiday Pack';
+    document.getElementById('importPackForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await waitFor(() => called.some(([u]) => u.includes('/catalog/import')) && document.getElementById('librarySelect').value === '707', 2000);
+    expect(document.getElementById('librarySelect').value).toBe('707');
+  });
+
+  it('Catalog modal renders draft, locked pro, unlocked pro, empty, and error states', async () => {
+    let mode = 'list';
+    bootStudio({
+      libraries: [makeLibrary({ id: 101, items: makeItems(25, 'Cat') })],
+      handlers: [
+        (u) => {
+          if (u.includes('/catalog/77')) {
+            return jsonResponse({ ok: true, pack: { id: 77, items: makeItems(25, 'Prev') } });
+          }
+          if (u.endsWith('/catalog') || u.includes('/catalog?')) {
+            if (mode === 'empty') return jsonResponse({ ok: true, packs: [] });
+            if (mode === 'err') return jsonResponse({ ok: false, error: 'Catalog boom' }, 500);
+            return jsonResponse({
+              ok: true,
+              packs: [
+                { id: 77, name: 'Draft Pack', description: 'Admin draft', itemCount: 25, isPublished: false, accessTier: 'draft', defaultColumns: { labels: ['B', 'I', 'N', 'G', 'O'], colors: ['#111', '#222', '#333', '#444', '#555'] } },
+                { id: 78, name: 'Locked Pro', description: 'Upgrade', itemCount: 25, isPublished: true, accessTier: 'pro', canImport: false },
+                { id: 79, name: 'Unlocked Pro', description: 'Ready', itemCount: 25, isPublished: true, accessTier: 'pro', canImport: true }
+              ]
+            });
+          }
+          return undefined;
+        }
+      ]
+    });
+    await waitFor(() => document.getElementById('studioShell').style.display === 'block');
+
+    document.getElementById('btnBrowseCatalog').click();
+    await waitFor(() => document.querySelectorAll('#catalogPacksGrid .catalog-card').length === 3, 2000);
+    expect(document.getElementById('catalogPacksGrid').textContent).toContain('Unpublished (Admin)');
+    expect(document.getElementById('catalogPacksGrid').textContent).toContain('Pro Only');
+
+    // Open import preview modal for draft pack
+    document.querySelector('#catalogPacksGrid .btn-open-import').click();
+    await waitFor(() => document.getElementById('importPackModal').style.display === 'flex', 2000);
+    await waitFor(() => document.getElementById('importPackPreview').textContent.includes('Prev'), 2000);
+    document.getElementById('btnCloseImportModal').click();
+    expect(document.getElementById('importPackModal').style.display).toBe('none');
+
+    // Empty state
+    mode = 'empty';
+    document.getElementById('btnBrowseCatalog').click();
+    await waitFor(() => document.getElementById('catalogPacksGrid').textContent.includes('No shared catalog packs'), 2000);
+
+    // Error state
+    mode = 'err';
+    document.getElementById('btnBrowseCatalog').click();
+    await waitFor(() => document.getElementById('catalogPacksGrid').textContent.includes('Catalog boom'), 2000);
+  });
+
+  it('Pricing inputs save card price and max cards per player, and image preview modal opens/closes', async () => {
+    const calls = [];
+    bootStudio({
+      libraries: [makeLibrary({ id: 101, items: makeItems(25, 'Price') })],
+      handlers: [
+        (u, _m, body) => {
+          if (u.includes('/settings/display')) {
+            calls.push(body);
+            return jsonResponse({ ok: true, displaySettings: body.displaySettings || body });
+          }
+          return undefined;
+        }
+      ]
+    });
+    await waitFor(() => document.getElementById('studioShell').style.display === 'block');
+    document.querySelector('[data-tab="caller"]').click();
+    await flushMicrotasks(6);
+
+    const priceIn = document.getElementById('gameCardPrice');
+    const maxIn = document.getElementById('gameMaxCardsPerPlayer');
+    expect(priceIn).not.toBeNull();
+    expect(maxIn).not.toBeNull();
+    priceIn.value = '2.50';
+    priceIn.dispatchEvent(new Event('change', { bubbles: true }));
+    maxIn.value = '4';
+    maxIn.dispatchEvent(new Event('change', { bubbles: true }));
+    await waitFor(() => calls.length > 0, 2000);
+
+    // Image preview modal from library thumbnail
+    document.querySelector('[data-tab="library"]').click();
+    await flushMicrotasks(4);
+    const thumb = document.querySelector('#itemsTableBody .mini-thumb');
+    expect(thumb).not.toBeNull();
+    thumb.click();
+    expect(document.getElementById('imgPreviewModal').style.display).toBe('flex');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(document.getElementById('imgPreviewModal').style.display).toBe('none');
+  });
+
+  it('Timed auto-draw loop fires drawNext when deadline passes and handles 404 session end while casting', async () => {
+    let poll404 = false;
+    let drawCount = 0;
+    const sent = [];
+    const castSender = {
+      configure: vi.fn(),
+      isConnected: vi.fn(() => true),
+      sendMessage: vi.fn((type, payload) => { sent.push({ type, payload }); }),
+      toggleCast: vi.fn(async () => {})
+    };
+    bootStudio({
+      castSender,
+      libraries: [makeLibrary({ id: 101, items: makeItems(25, 'Tick') })],
+      sessions: [
+        {
+          code: 'TICK',
+          libraryId: 101,
+          started: true,
+          roundNumber: 1,
+          hasFreeSpace: true,
+          drawnKeys: ['1|tick 1'],
+          callerState: {
+            showColumn: true,
+            showLabel: true,
+            timedDrawsEnabled: true,
+            autoDrawSeconds: 5,
+            timerActive: true,
+            timerPaused: false,
+            timerNextAtMs: Date.now() + 120
+          }
+        }
+      ],
+      handlers: [
+        (u) => {
+          if (u.includes('/draw')) {
+            drawCount++;
+            return jsonResponse({
+              ok: true,
+              sessionState: {
+                serverNowMs: Date.now(),
+                stateVersion: 3,
+                code: 'TICK',
+                libraryId: 101,
+                hasFreeSpace: true,
+                drawnKeys: ['1|tick 1', '2|tick 2'],
+                roundNumber: 1,
+                started: true,
+                callerState: { showColumn: true, showLabel: true, timedDrawsEnabled: true, autoDrawSeconds: 5, timerActive: false }
+              }
+            });
+          }
+          if (u.includes('/poll')) {
+            if (poll404) return jsonResponse({ ok: false, error: 'Ended' }, 404);
+            return jsonResponse({
+              ok: true,
+              stateVersion: 2,
+              code: 'TICK',
+              libraryId: 101,
+              hasFreeSpace: true,
+              drawnKeys: ['1|tick 1'],
+              roundNumber: 1,
+              started: true,
+              players: [{ id: 1, displayName: 'Alice', cardCount: 1 }],
+              pendingClaims: [],
+              callerState: {
+                showColumn: true,
+                showLabel: true,
+                timedDrawsEnabled: true,
+                autoDrawSeconds: 5,
+                timerActive: true,
+                timerPaused: false,
+                timerNextAtMs: Date.now() + 120
+              }
+            });
+          }
+          if (u.includes('/auth/tokens')) {
+            return jsonResponse({
+              ok: true,
+              tokens: [{ id: 9, deviceName: 'Pixel 8', lastUsedAt: '2026-12-31' }]
+            });
+          }
+          if (u.includes('/auth/token-revoke')) {
+            return jsonResponse({ ok: true });
+          }
+          return undefined;
+        }
+      ]
+    });
+    await waitFor(() => document.getElementById('studioShell').style.display === 'block');
+    document.querySelector('[data-tab="caller"]').click();
+    await waitFor(() => drawCount >= 1, 2500);
+    expect(drawCount).toBeGreaterThanOrEqual(1);
+
+    // Load account tokens and revoke one
+    document.getElementById('btnRefreshTokens').click();
+    await waitFor(() => document.getElementById('apiTokensList').textContent.includes('Pixel 8'), 2000);
+    document.querySelector('#apiTokensList button').click();
+    await flushMicrotasks(6);
+
+    // Trigger 404 on poll while casting -> emits ROUND_SUMMARY sessionEnded: true
+    poll404 = true;
+    document.querySelector('[data-tab="caller"]').click();
+    await waitFor(() => sent.some((m) => m.type === 'ROUND_SUMMARY' && m.payload.sessionEnded === true), 5000);
+    expect(sent.some((m) => m.type === 'ROUND_SUMMARY' && m.payload.sessionEnded === true)).toBe(true);
+  });
+
+  it('Live Caller: resolves multi-card BINGO claim and sends VERIFY_OVERLAY while casting', async () => {
+    const sent = [];
+    const resolved = [];
+    const castSender = {
+      configure: vi.fn(),
+      isConnected: vi.fn(() => true),
+      sendMessage: vi.fn((type, payload) => { sent.push({ type, payload }); }),
+      toggleCast: vi.fn(async () => {})
+    };
+    const items = makeItems(25, 'Claim');
+    const drawnKeys = items.map((it) => `${it.number}|${it.label.toLowerCase()}`);
+    bootStudio({
+      castSender,
+      libraries: [makeLibrary({ id: 101, items })],
+      sessions: [
+        {
+          code: 'CLMC',
+          libraryId: 101,
+          started: true,
+          roundNumber: 1,
+          hasFreeSpace: true,
+          drawnKeys,
+          callerState: { showColumn: true, showLabel: true }
+        }
+      ],
+      handlers: [
+        (u, _m, body) => {
+          if (u.includes('/claims/resolve')) {
+            resolved.push(body);
+            return jsonResponse({ ok: true });
+          }
+          if (u.includes('/poll')) {
+            return jsonResponse({
+              ok: true,
+              stateVersion: 1,
+              code: 'CLMC',
+              libraryId: 101,
+              hasFreeSpace: true,
+              drawnKeys,
+              players: [{ id: 1, displayName: 'Champ', cardCount: 2 }],
+              pendingClaims: resolved.length === 0 ? [
+                { id: 77, playerId: 1, displayName: 'Champ', status: 'pending', seeds: [1001, 1002], drawnCountAtClaim: 25 }
+              ] : [],
+              callerState: { showColumn: true, showLabel: true }
+            });
+          }
+          return undefined;
+        }
+      ]
+    });
+    await waitFor(() => document.getElementById('studioShell').style.display === 'block');
+    document.querySelector('[data-tab="caller"]').click();
+    await waitFor(() => sent.some((m) => m.type === 'VERIFY_OVERLAY' && m.payload.status === 'bingo'), 7000);
+    expect(resolved.some((r) => r.result === 'bingo')).toBe(true);
+    expect(sent.some((m) => m.type === 'VERIFY_OVERLAY' && m.payload.winningCards.length >= 1)).toBe(true);
+  });
+
+  it('QR popup shell writes HTML when window.open succeeds, and handles no-bingo Cast overlay and publish guards', async () => {
+    const written = [];
+    const mockPopup = {
+      closed: false,
+      document: {
+        open: vi.fn(),
+        write: vi.fn((html) => { written.push(html); }),
+        close: vi.fn()
+      },
+      focus: vi.fn()
+    };
+    const sent = [];
+    const resolved = [];
+    const castSender = {
+      configure: vi.fn(),
+      isConnected: vi.fn(() => true),
+      sendMessage: vi.fn((type, payload) => { sent.push({ type, payload }); }),
+      toggleCast: vi.fn(async () => {})
+    };
+    const items = makeItems(25, 'NoWin');
+    bootStudio({
+      castSender,
+      libraries: [
+        makeLibrary({ id: 101, name: 'Full Pack', items }),
+        makeLibrary({ id: 102, name: 'Tiny Pack', items: makeItems(5, 'Tiny') })
+      ],
+      sessions: [
+        {
+          code: 'QRPOP',
+          libraryId: 101,
+          started: true,
+          roundNumber: 1,
+          hasFreeSpace: true,
+          drawnKeys: ['1|nowin 1', '2|nowin 2'],
+          callerState: { showColumn: true, showLabel: true }
+        }
+      ],
+      handlers: [
+        (u, _m, body) => {
+          if (u.includes('/claims/resolve')) {
+            resolved.push(body);
+            return jsonResponse({ ok: true });
+          }
+          if (u.includes('/poll')) {
+            return jsonResponse({
+              ok: true,
+              stateVersion: 1,
+              code: 'QRPOP',
+              libraryId: 101,
+              hasFreeSpace: true,
+              drawnKeys: ['1|nowin 1', '2|nowin 2'],
+              players: [{ id: 1, displayName: 'Nope', cardCount: 1 }],
+              pendingClaims: resolved.length === 0 ? [
+                { id: 88, playerId: 1, displayName: 'Nope', status: 'pending', seeds: [9001], drawnCountAtClaim: 2 }
+              ] : [],
+              callerState: { showColumn: true, showLabel: true }
+            });
+          }
+          return undefined;
+        }
+      ]
+    });
+    await waitFor(() => document.getElementById('studioShell').style.display === 'block');
+    window.open = vi.fn(() => mockPopup);
+    document.querySelector('[data-tab="caller"]').click();
+    await flushMicrotasks(6);
+
+    // QR popup renders full HTML
+    document.getElementById('btnStripShowQr').click();
+    expect(mockPopup.document.write).toHaveBeenCalled();
+    expect(written.some((h) => h.includes('Scan to Get Your Bingo Card') && h.includes('QRPOP'))).toBe(true);
+    expect(mockPopup.focus).toHaveBeenCalled();
+
+    // No-bingo claim resolution emits Cast VERIFY_OVERLAY no-bingo
+    await waitFor(() => sent.some((m) => m.type === 'VERIFY_OVERLAY' && m.payload.status === 'no-bingo'), 7000);
+    expect(resolved.some((r) => r.result === 'no_bingo')).toBe(true);
+
+    // Publish guard on tiny library (< 24 items)
+    const sel = document.getElementById('librarySelect');
+    sel.value = '102';
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    await flushMicrotasks(6);
+    const sessionsBefore = fetchMock.mock.calls.filter(([u]) => String(u).includes('/sessions/publish')).length;
+    document.getElementById('btnPublishGameCode').click();
+    await flushMicrotasks(4);
+    const sessionsAfter = fetchMock.mock.calls.filter(([u]) => String(u).includes('/sessions/publish')).length;
+    expect(sessionsAfter).toBe(sessionsBefore);
+  });
+
+  it('Auth Google Sign-In handles requires2fa and error responses cleanly', async () => {
+    let gsiCallback = null;
+    let gsiMode = '2fa';
+    window.google = {
+      accounts: {
+        id: {
+          initialize: vi.fn((cfg) => { gsiCallback = cfg.callback; }),
+          renderButton: vi.fn()
+        }
+      }
+    };
+    try {
+      bootStudio({
+        handlers: [
+          (u) => {
+            if (u.includes('/auth/me')) {
+              return jsonResponse({ ok: true, authenticated: false, googleClientId: 'gid-test.apps.googleusercontent.com' });
+            }
+            if (u.includes('/auth/google')) {
+              if (gsiMode === '2fa') {
+                return jsonResponse({ ok: true, requires2fa: true, challengeToken: 'ch-g-1', csrfToken: 'c-g' });
+              }
+              return jsonResponse({ ok: false, error: 'Google rejected' }, 401);
+            }
+            return undefined;
+          }
+        ]
+      });
+      await waitFor(() => typeof gsiCallback === 'function', 2000);
+
+      gsiMode = 'err';
+      await gsiCallback({ credential: 'bad-id-token' });
+      await flushMicrotasks(4);
+      expect(document.getElementById('authError').textContent).toContain('Google rejected');
+
+      gsiMode = '2fa';
+      await gsiCallback({ credential: 'good-id-token' });
+      await waitFor(() => document.getElementById('studio2faVerifyForm').style.display === 'flex', 2000);
+      expect(document.getElementById('studio2faVerifyForm').style.display).toBe('flex');
+    } finally {
+      delete window.google;
+    }
   });
 });

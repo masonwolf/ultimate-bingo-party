@@ -173,23 +173,56 @@ final class RouterAndMediaTest extends TestCase
         }
         $get = array_merge($query, ['route' => $route]);
 
+        $pcovOutFile = getenv('BINGO_CAPTURE_ROUTER_PCOV') === '1'
+            ? ($repoRoot . '/coverage/router-pcov.json')
+            : '';
         $runnerScript = sprintf(
             '<?php
             declare(strict_types=1);
+            $__pcovOut = %s;
+            if ($__pcovOut !== "" && extension_loaded("pcov")) {
+                \\pcov\\start();
+            }
             $_SERVER = array_merge($_SERVER, %s);
             $_GET = %s;
             $_POST = [];
             $_COOKIE = [];
             $_FILES = [];
-            register_shutdown_function(static function (): void {
+            register_shutdown_function(static function () use ($__pcovOut): void {
                 $code = http_response_code();
                 file_put_contents(%s, (string)(is_int($code) && $code > 0 ? $code : 200));
+                if ($__pcovOut !== "" && extension_loaded("pcov")) {
+                    \\pcov\\stop();
+                    $data = \\pcov\\collect(\\pcov\\all);
+                    $existing = [];
+                    if (is_file($__pcovOut)) {
+                        $dec = json_decode((string)@file_get_contents($__pcovOut), true);
+                        if (is_array($dec)) { $existing = $dec; }
+                    }
+                    foreach ($data as $file => $lines) {
+                        $norm = str_replace("\\\\", "/", (string)$file);
+                        if (!str_ends_with($norm, "/backend/public/api/v1/index.php") && !str_ends_with($norm, "/backend/public/api/v1/bootstrap.php")) {
+                            continue;
+                        }
+                        if (!isset($existing[$norm]) || !is_array($existing[$norm])) {
+                            $existing[$norm] = [];
+                        }
+                        foreach ($lines as $ln => $hit) {
+                            if ($hit > 0) {
+                                $k = (string)$ln;
+                                $existing[$norm][$k] = (int)($existing[$norm][$k] ?? 0) + 1;
+                            }
+                        }
+                    }
+                    @file_put_contents($__pcovOut, json_encode($existing));
+                }
             });
             require_once %s;
             \\BingoStudio\\Http::$throwOnJson = false;
             \\BingoStudio\\Http::$rawBodyOverride = %s;
             require %s;
             ',
+            var_export($pcovOutFile, true),
             var_export($server, true),
             var_export($get, true),
             var_export((string)$statusFile, true),
@@ -206,7 +239,15 @@ final class RouterAndMediaTest extends TestCase
             1 => ['pipe', 'w'],
             2 => ['pipe', 'w'],
         ];
-        $proc = proc_open([PHP_BINARY, (string)$scriptFile], $descriptors, $pipes);
+        $cmd = [PHP_BINARY];
+        if ($pcovOutFile !== '') {
+            $cmd[] = '-d';
+            $cmd[] = 'pcov.enabled=1';
+            $cmd[] = '-d';
+            $cmd[] = 'pcov.directory=' . $repoRoot . '/backend/public/api/v1';
+        }
+        $cmd[] = (string)$scriptFile;
+        $proc = proc_open($cmd, $descriptors, $pipes);
         if (!is_resource($proc)) {
             @unlink((string)$scriptFile);
             @unlink((string)$statusFile);

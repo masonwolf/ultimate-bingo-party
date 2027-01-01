@@ -20,9 +20,11 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -516,7 +518,9 @@ class CallerViewModelTest {
         val nextSess = sampleSession(code = "ROOM", libraryId = 1, drawnKeys = emptyList(), roundNumber = 2, stateVersion = 6)
         routes = { req, _ ->
             when {
-                req.path?.endsWith("/caller-state") == true -> jsonResponse("""{"ok":true,"sessionState":${authStateJson(version = 5)}}""")
+                req.path?.endsWith("/caller-state") == true -> jsonResponse(
+                    """{"ok":true,"sessionState":${authStateJson(version = 5, callerState = CallerStateDto(roundSummary = buildJsonObject { put("roundNumber", 1) }))}}"""
+                )
                 req.path?.endsWith("/new-round") == true -> jsonResponse("""{"ok":true,"session":${json.encodeToString(nextSess)}}""")
                 req.path?.endsWith("/poll") == true -> jsonResponse("""{"ok":true,"stateVersion":1,"libraryId":1}""")
                 else -> jsonResponse("""{"ok":true}""")
@@ -525,12 +529,12 @@ class CallerViewModelTest {
         createVm()
         runCurrent()
         vm.openLibrary(sampleLibrary(), resumeSession = sampleSession(drawnKeys = listOf("1|item 1")))
-        runCurrent()
+        waitFor { vm.ui.value.stateVersion == 1 }
 
         vm.endRoundWithTrophy()
         runCurrent()
         assertTrue(vm.ui.value.roundSummaryMode)
-        assertTrue(castEnvelopes.any { it.first == "ROUND_SUMMARY" })
+        waitFor { castEnvelopes.any { it.first == "ROUND_SUMMARY" } }
 
         vm.startNewRoundSameLibrary(forceSkipSummary = true)
         waitFor { vm.ui.value.roundNumber == 2 && !vm.ui.value.roundSummaryMode }

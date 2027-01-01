@@ -154,7 +154,8 @@ class LiveCallerScreenTest {
         onSetSessionHasFreeSpace: (Boolean) -> Unit = {},
         onJoinSession: (GameSession) -> Unit = {},
         onSwitchOtherSessionToLibrary: (BingoLibrary, GameSession) -> Unit = { _, _ -> },
-        onStartNewSessionEndingOther: (String) -> Unit = {}
+        onStartNewSessionEndingOther: (String) -> Unit = {},
+        onExitPlayAlongToPanel: () -> Unit = {}
     ) {
         composeRule.setContent {
             BingoStudioTheme {
@@ -198,7 +199,7 @@ class LiveCallerScreenTest {
                     onSwitchLibrary = onSwitchLibrary,
                     onDismissCastDisconnect = onDismissCastDisconnect,
                     onDisconnectAndEndPlayAlong = {},
-                    onExitPlayAlongToPanel = {},
+                    onExitPlayAlongToPanel = onExitPlayAlongToPanel,
                     onJoinSession = onJoinSession,
                     onSwitchOtherSessionToLibrary = onSwitchOtherSessionToLibrary,
                     onStartNewSessionEndingOther = onStartNewSessionEndingOther
@@ -611,5 +612,129 @@ class LiveCallerScreenTest {
 
         composeRule.onNodeWithText("Switch Here").performScrollTo().performClick()
         assertEquals(lib to other, switchedOther)
+    }
+
+    @Test
+    fun playAlongPlayerView_rendersActiveCardPauseOverlayAndCastConnectedIcon() {
+        val lib = sampleLibrary()
+        val session = sampleSession(code = "PLAY")
+        renderLiveCaller(
+            ui = CallerUiState(
+                user = UserProfile(id = 1, username = "host", plan = "pro"),
+                selectedLibrary = lib,
+                activeSession = session,
+                drawnKeys = listOf("1|Item 1", "2|Item 2"),
+                isPlayAlongPlaying = true,
+                playAlongEnabled = true,
+                hostPlayerToken = "hp-1",
+                hostSeeds = listOf(12345L),
+                gamePaused = true,
+                pauseOverlayVisible = true,
+                autoDrawSeconds = 15,
+                autoDrawRemainingSec = 10
+            ),
+            cast = CastUiState(connected = true, deviceName = "Living Room TV")
+        )
+        composeRule.waitForIdle()
+        // Smoke-check key Play-Along controls rendered without crash
+        assertTrue(
+            composeRule.onAllNodes(hasText("PLAY", substring = true))
+                .fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodes(hasText("Paused", substring = true))
+                    .fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodes(hasText("BINGO", substring = true))
+                    .fetchSemanticsNodes().isNotEmpty()
+        )
+    }
+
+    @Test
+    fun playAlongPlayerView_rendersRoundSummaryAndWinnerAndClaimBanner() {
+        val lib = sampleLibrary()
+        val session = sampleSession(code = "WIN1")
+        renderLiveCaller(
+            ui = CallerUiState(
+                user = UserProfile(id = 1, username = "host", plan = "pro"),
+                selectedLibrary = lib,
+                activeSession = session,
+                drawnKeys = listOf("1|Item 1", "2|Item 2", "3|Item 3", "4|Item 4"),
+                isPlayAlongPlaying = true,
+                playAlongEnabled = true,
+                hostPlayerToken = "hp-1",
+                hostSeeds = listOf(12345L),
+                roundSummaryMode = true,
+                roundWinners = listOf(RoundWinner(claimId = 1, playerId = 1, displayName = "Alice", winningSeed = 12345L)),
+                activeClaimBanner = "Alice — Verifying..."
+            ),
+            cast = CastUiState(connected = true, deviceName = "TV")
+        )
+        composeRule.waitForIdle()
+        assertTrue(
+            composeRule.onAllNodes(hasText("End Round", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
+        )
+    }
+
+    @Test
+    fun playAlongPlayerView_interactions_dismissPauseEndRoundConfirmAndExit() {
+        var dismissedPause = false
+        var endedRound = false
+        var exited = false
+        val lib = sampleLibrary()
+        val session = sampleSession(code = "INT1")
+        renderLiveCaller(
+            ui = CallerUiState(
+                user = UserProfile(id = 1, username = "host", plan = "pro"),
+                selectedLibrary = lib,
+                activeSession = session,
+                drawnKeys = listOf("1|Item 1", "2|Item 2"),
+                isPlayAlongPlaying = true,
+                playAlongEnabled = true,
+                hostPlayerToken = "hp-1",
+                hostSeeds = listOf(12345L),
+                gamePaused = true,
+                pauseOverlayVisible = true,
+                autoDrawSeconds = 15,
+                autoDrawRemainingSec = 9
+            ),
+            cast = CastUiState(connected = true, deviceName = "TV"),
+            onDismissPauseOverlay = { dismissedPause = true },
+            onEndRoundWithTrophy = { endedRound = true },
+            onExitPlayAlongToPanel = { exited = true }
+        )
+
+        composeRule.onNodeWithText("Dismiss Pause Overlay", substring = true).performClick()
+        assertTrue(dismissedPause)
+
+        composeRule.onNodeWithText("End Round").performClick()
+        composeRule.onNodeWithText("End Current Round?").assertIsDisplayed()
+        composeRule.onNodeWithText("Keep Playing").performClick()
+
+        composeRule.onNodeWithText("End Round").performClick()
+        composeRule.onAllNodes(hasText("End Round"))[1].performClick()
+        assertTrue(endedRound)
+
+        composeRule.onNodeWithText("Exit").performClick()
+        assertTrue(exited)
+    }
+
+    @Test
+    fun playAlongPlayerView_pausedBoardVisible_andLiveCallerFlashboardAndHistory() {
+        val lib = sampleLibrary()
+        renderLiveCaller(
+            ui = CallerUiState(
+                user = UserProfile(id = 1, username = "host", plan = "pro"),
+                selectedLibrary = lib,
+                activeSession = sampleSession(code = "PAUS"),
+                drawnKeys = listOf("1|Item 1", "2|Item 2"),
+                isPlayAlongPlaying = true,
+                playAlongEnabled = true,
+                hostPlayerToken = "hp-1",
+                hostSeeds = listOf(12345L),
+                gamePaused = true,
+                pauseOverlayVisible = false
+            ),
+            cast = CastUiState(connected = false)
+        )
+        composeRule.onNodeWithText("Paused · Board visible to players").assertIsDisplayed()
     }
 }

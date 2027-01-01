@@ -100,6 +100,10 @@ android {
         unitTests.isReturnDefaultValues = true
         unitTests.all {
             it.maxHeapSize = "1536m"
+            it.extensions.configure(org.gradle.testing.jacoco.plugins.JacocoTaskExtension::class.java) {
+                isIncludeNoLocationClasses = true
+                excludes = listOf("jdk.internal.*")
+            }
         }
     }
 
