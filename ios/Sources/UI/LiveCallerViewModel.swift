@@ -986,7 +986,7 @@ public final class LiveCallerViewModel: ObservableObject {
             showCallColumn = cs.showColumn
             waitToShowCallColumn = cs.waitToShowColumn
             showCallLabel = cs.showLabel
-            waitToShowLabel = cs.waitToShowLabel
+            waitToShowCallLabel = cs.waitToShowLabel
             showCallNumber = cs.showNumber
             includeCurrentInHistory = cs.includeCurrentInHistory
             timedDrawsEnabled = cs.timedDrawsEnabled

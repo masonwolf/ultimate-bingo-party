@@ -13,11 +13,11 @@ public final class AudienceDisplayCoordinator: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
 
     public init(
-        externalDisplay: ExternalDisplayManager = .shared,
+        externalDisplay: ExternalDisplayManager? = nil,
         castManager: BingoCastManager,
         getPlayBaseURL: @escaping () -> String = { AppConfig.current.playBaseURL }
     ) {
-        self.externalDisplay = externalDisplay
+        self.externalDisplay = externalDisplay ?? .shared
         self.castManager = castManager
         self.getPlayBaseURL = getPlayBaseURL
 
