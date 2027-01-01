@@ -607,7 +607,10 @@ final class LiveCallerViewModelTests: XCTestCase {
         XCTAssertEqual(resumedEnv.payload["paused"] as? Bool, false)
         XCTAssertEqual(resumedEnv.payload["showOverlay"] as? Bool, false)
 
-        try? await Task.sleep(nanoseconds: 50_000_000)
+        for _ in 0..<40 {
+            if api.callerStatePatches.count >= 2 { break }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
         XCTAssertGreaterThanOrEqual(api.callerStatePatches.count, 2)
     }
 
