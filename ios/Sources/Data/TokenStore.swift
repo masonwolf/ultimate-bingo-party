@@ -23,6 +23,7 @@ public final class TokenStore: TokenStoring {
 
     private let keyHostPlayerName = "ubp_host_player_name"
     private let keyDrawsPrefix = "ubp_local_draws_"
+    private let keyUnsignedFallbackToken = "ubp_unsigned_sim_fallback_token"
 
     public init(
         defaults: UserDefaults = .standard,
@@ -100,6 +101,11 @@ public final class TokenStore: TokenStoring {
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
+        if status == errSecMissingEntitlement {
+            let fallback = defaults.string(forKey: keyUnsignedFallbackToken)?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return (fallback?.isEmpty == false) ? fallback : nil
+        }
         guard status == errSecSuccess, let data = item as? Data else {
             return nil
         }
@@ -113,11 +119,15 @@ public final class TokenStore: TokenStoring {
         var query = baseQuery()
         query[kSecValueData as String] = data
         query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(query as CFDictionary, nil)
+        let status = SecItemAdd(query as CFDictionary, nil)
+        if status == errSecMissingEntitlement {
+            defaults.set(token, forKey: keyUnsignedFallbackToken)
+        }
     }
 
     private func deleteKeychainToken() {
         SecItemDelete(baseQuery() as CFDictionary)
+        defaults.removeObject(forKey: keyUnsignedFallbackToken)
     }
 }
 
