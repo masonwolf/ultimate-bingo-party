@@ -2999,6 +2999,19 @@
     const electronicDisabled = isProUser() && state.showQrLobby === false;
     const disChk = $('chkDisableElectronic');
     if (disChk) disChk.checked = electronicDisabled;
+    const phoneBody = $('callerPhoneCardsBody');
+    if (phoneBody) {
+      phoneBody.querySelectorAll('input, select, textarea, button').forEach((el) => {
+        if (el.id === 'chkDisableElectronic' || el.id === 'btnPublishGameCode' || el.id === 'btnEndGameCode') {
+          return;
+        }
+        el.disabled = electronicDisabled;
+        const lbl = el.closest('label');
+        if (lbl && lbl.id !== 'callerDisableElectronicWrap') {
+          lbl.style.opacity = electronicDisabled ? '0.5' : '';
+        }
+      });
+    }
 
     if (!s) {
       lockBadge.style.display = 'none';
