@@ -694,7 +694,8 @@ final class CoverageBoostTests: XCTestCase {
         manager.destroy()
     }
 
-    func testBingoCastStaticPayloadHelpers() {
+    @MainActor
+    func testBingoCastStaticPayloadHelpers() throws {
         let lib = makeSampleLibrary()
         let chunks = BingoCastManager.buildPreloadImageChunks(
             items: [
@@ -714,7 +715,7 @@ final class CoverageBoostTests: XCTestCase {
 
         XCTAssertEqual(BingoCastManager.buildVerifyOverlayPayload(result: nil)["status"] as? String, "clear")
 
-        let card = BingoPrng.generateCard(items: lib.items, seed: 1001, freeSpace: true)
+        let card = try BingoPrng.generateCardFromSeed(items: lib.items, seed: 1001, freeSpace: true)
         let unregResult = VerificationResult(
             seed: 1001,
             card: card,
@@ -1011,7 +1012,7 @@ final class CoverageBoostTests: XCTestCase {
         let airPlay = ExternalDisplayManager()
         let renderer = BoostMockRenderer()
         airPlay.attach(renderer: renderer)
-        let coordinator = AudienceDisplayCoordinator(castManager: cast, externalDisplayManager: airPlay)
+        let coordinator = AudienceDisplayCoordinator(externalDisplay: airPlay, castManager: cast)
 
         let vm = LiveCallerViewModel(api: api, tokenStore: tokenStore, displayCoordinator: coordinator)
         defer {
