@@ -749,20 +749,6 @@
                 <div id="setRequireEmailConfirmNote" class="muted" style="font-size:12px; margin-left:24px; margin-top:2px;">Email delivery activates once Email Gateway is configured.</div>
               </div>
             </div>
-            <div class="form-grid-3" style="margin-bottom:14px;">
-              <div class="field">
-                <label for="setMaxLibrariesPerUser">Max Libraries per User</label>
-                <input id="setMaxLibrariesPerUser" class="input" type="number" min="1" max="10000" step="1" value="10" />
-              </div>
-              <div class="field">
-                <label for="setMaxItemsPerLibrary">Max Items per Library</label>
-                <input id="setMaxItemsPerLibrary" class="input" type="number" min="1" max="500" step="1" value="100" />
-              </div>
-              <div class="field">
-                <label for="setMaxPlayersPerGame">Max Players per Game</label>
-                <input id="setMaxPlayersPerGame" class="input" type="number" min="1" max="10000" step="1" value="100" />
-              </div>
-            </div>
             <div class="form-grid-3">
               <div class="field">
                 <label for="setGooglePlayUrl">Google Play Store URL</label>
@@ -777,6 +763,32 @@
                 <input id="setAndroidPackage" class="input" type="text" placeholder="party.ultimatebingo.caller" />
               </div>
             </div>
+          </div>
+
+          <!-- Site Limits -->
+          <div id="siteLimitsCard" class="card">
+            <div class="card-head">
+              <div>
+                <h2>🚦 Site Limits</h2>
+                <p class="muted">Server capacity and per-account limits. <strong>Max Players per Session</strong> applies to all hosts on standalone and to Pro hosts when the Pro plugin is enabled.</p>
+              </div>
+              <button id="btnSaveSiteLimits" class="btn btn-sm btn-primary" type="button">Save Site Limits</button>
+            </div>
+            <div class="form-grid-3" style="margin-bottom:12px;">
+              <div class="field">
+                <label for="setMaxLibrariesPerUser">Max Libraries per User</label>
+                <input id="setMaxLibrariesPerUser" class="input" type="number" min="1" max="10000" step="1" value="10" />
+              </div>
+              <div class="field">
+                <label for="setMaxItemsPerLibrary">Max Items per Library</label>
+                <input id="setMaxItemsPerLibrary" class="input" type="number" min="1" max="500" step="1" value="100" />
+              </div>
+              <div class="field">
+                <label for="setMaxPlayersPerGame">Max Players per Session</label>
+                <input id="setMaxPlayersPerGame" class="input" type="number" min="1" max="10000" step="1" value="100" />
+              </div>
+            </div>
+            <div id="siteLimitsProSlot"></div>
           </div>
 
           <!-- Google Cast / Chromecast Receiver -->
@@ -935,6 +947,6 @@
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
   <script src="../shared/qr.js?v=1"></script>
-  <script src="admin.js?v=22"></script>
+  <script src="admin.js?v=23"></script>
 </body>
 </html>
