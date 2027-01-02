@@ -1459,6 +1459,58 @@ describe('web/cast-receiver/receiver.js', () => {
     expect(document.getElementById('keepAwakeVideo')).toBeNull();
   });
 
+  it('skips keep-awake video on Gen 1 / legacy low-memory Chromecast while keeping it on LG webOS', () => {
+    const origUa = Object.getOwnPropertyDescriptor(navigator, 'userAgent');
+    const origMem = Object.getOwnPropertyDescriptor(navigator, 'deviceMemory');
+    const origCores = Object.getOwnPropertyDescriptor(navigator, 'hardwareConcurrency');
+    try {
+      // Gen 1 Chromecast (armv7l, Chrome 70, CrKey 1.36, 1 core, 0.5 GB)
+      Object.defineProperty(navigator, 'userAgent', {
+        value: 'Mozilla/5.0 (X11; Linux armv7l) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/70.0.3538.102 Safari/537.36 CrKey/1.36.159268',
+        configurable: true
+      });
+      Object.defineProperty(navigator, 'deviceMemory', { value: 0.5, configurable: true });
+      Object.defineProperty(navigator, 'hardwareConcurrency', { value: 1, configurable: true });
+
+      bootReceiver();
+      expect(document.getElementById('keepAwakeVideo')).toBeNull();
+
+      // LG webOS Smart TV (even with CrKey and 2 cores) MUST still mount keep-awake video
+      loadHtmlFixture('web/cast-receiver/index.html');
+      Object.defineProperty(navigator, 'userAgent', {
+        value: 'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/94.0.4606.128 Safari/537.36 CrKey/1.56.500000',
+        configurable: true
+      });
+      Object.defineProperty(navigator, 'deviceMemory', { value: 1, configurable: true });
+      Object.defineProperty(navigator, 'hardwareConcurrency', { value: 2, configurable: true });
+
+      bootReceiver();
+      expect(document.getElementById('keepAwakeVideo')).not.toBeNull();
+    } finally {
+      if (origUa) Object.defineProperty(navigator, 'userAgent', origUa);
+      if (origMem) Object.defineProperty(navigator, 'deviceMemory', origMem);
+      else delete navigator.deviceMemory;
+      if (origCores) Object.defineProperty(navigator, 'hardwareConcurrency', origCores);
+      else delete navigator.hardwareConcurrency;
+    }
+  });
+
+  it('disables and removes keep-awake video cleanly on hardware decoder error', () => {
+    bootReceiver();
+    const video = document.getElementById('keepAwakeVideo');
+    expect(video).not.toBeNull();
+    video.pause = vi.fn();
+    video.load = vi.fn();
+
+    video.dispatchEvent(new Event('error'));
+    expect(document.getElementById('keepAwakeVideo')).toBeNull();
+
+    // Subsequent PING heartbeat does not recreate the failed video element
+    vi.advanceTimersByTime(30000);
+    sendCast('PING', {});
+    expect(document.getElementById('keepAwakeVideo')).toBeNull();
+  });
+
   it('exits immediately on explicit SENDER_DISCONNECTED and after 60s grace period on abrupt drop', () => {
     bootReceiver();
 

@@ -1855,6 +1855,7 @@
 
   let keepAwakeActive = false;
   let keepAwakeVideo = null;
+  let keepAwakeVideoDisabled = false;
   let wakeLockSentinel = null;
   let wakeLockPending = false;
   let lastKeepAwakeCheckMs = 0;
@@ -1901,7 +1902,44 @@
     } catch (e) {}
   }
 
+  function shouldUseKeepAwakeVideo() {
+    if (keepAwakeVideoDisabled) return false;
+    const ua = String((navigator && navigator.userAgent) || '');
+    // Smart TV OSes (LG webOS, Samsung Tizen, Vizio, etc.) require active fullscreen
+    // video playback to suppress their built-in OLED/TV screensavers.
+    if (/\b(web0s|webos|netcast|tizen|smarttv|smart-tv|vizio|hisense|vidaa)\b/i.test(ua)) {
+      return true;
+    }
+    // Legacy/low-memory Chromecast dongles (e.g. Gen 1 Chromecast: single-core armv7l,
+    // 512 MB RAM, frozen at Chrome 70 / CrKey 1.36) can OOM/GPU-crash under a fullscreen
+    // looping H.264 video layer, and CAF natively keeps dedicated Chromecast dongles awake.
+    const mem = navigator && typeof navigator.deviceMemory === 'number' ? navigator.deviceMemory : null;
+    if (mem !== null && mem > 0 && mem <= 1) return false;
+    const cores = navigator && typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : null;
+    if (cores !== null && cores > 0 && cores <= 2) return false;
+    if (/\bCrKey\b/i.test(ua)) {
+      if (/\barmv7l\b/i.test(ua)) return false;
+      const chromeMatch = ua.match(/Chrome\/(\d+)/i);
+      if (chromeMatch && parseInt(chromeMatch[1], 10) < 85) return false;
+    }
+    return true;
+  }
+
+  function teardownKeepAwakeVideo() {
+    if (!keepAwakeVideo) return;
+    const video = keepAwakeVideo;
+    keepAwakeVideo = null;
+    try { video.pause(); } catch (e) {}
+    try { video.removeAttribute('src'); } catch (e) {}
+    try { if (typeof video.load === 'function') video.load(); } catch (e) {}
+    if (video.parentNode) video.parentNode.removeChild(video);
+  }
+
   function ensureKeepAwakeVideo() {
+    if (!shouldUseKeepAwakeVideo()) {
+      teardownKeepAwakeVideo();
+      return;
+    }
     if (!keepAwakeVideo) {
       const video = document.createElement('video');
       video.id = 'keepAwakeVideo';
@@ -1927,6 +1965,10 @@
       video.addEventListener('ended', () => {
         try { video.currentTime = 0; } catch (e) {}
         playKeepAwakeVideo(false);
+      });
+      video.addEventListener('error', () => {
+        keepAwakeVideoDisabled = true;
+        teardownKeepAwakeVideo();
       });
       document.body.appendChild(video);
       keepAwakeVideo = video;
@@ -1968,14 +2010,7 @@
         }
       } catch (e) {}
     }
-    if (keepAwakeVideo) {
-      const video = keepAwakeVideo;
-      keepAwakeVideo = null;
-      try { video.pause(); } catch (e) {}
-      try { video.removeAttribute('src'); } catch (e) {}
-      try { if (typeof video.load === 'function') video.load(); } catch (e) {}
-      if (video.parentNode) video.parentNode.removeChild(video);
-    }
+    teardownKeepAwakeVideo();
   }
 
   function shutdownReceiver() {
