@@ -784,6 +784,39 @@ public struct LiveCallerView: View {
                     .disabled(vm.busy || vm.displaySettings.maxCardsPerPlayer >= 20)
                 }
             }
+
+            Divider().background(BingoColors.border)
+
+            HStack(spacing: 10) {
+                TextField(
+                    "Host handle",
+                    text: Binding(
+                        get: { vm.hostPlayerName },
+                        set: { vm.setHostPlayerName($0) }
+                    )
+                )
+                .font(.subheadline)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(BingoColors.elevated)
+                .foregroundColor(BingoColors.text)
+                .cornerRadius(8)
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(BingoColors.border, lineWidth: 1))
+                .disabled(vm.busy)
+
+                Toggle(
+                    "Play-Along",
+                    isOn: Binding(
+                        get: { vm.playAlongEnabled },
+                        set: { vm.setPlayAlongEnabled($0) }
+                    )
+                )
+                .font(.subheadline.weight(.semibold))
+                .foregroundColor(BingoColors.text)
+                .tint(BingoColors.primary)
+                .fixedSize()
+                .disabled(vm.busy)
+            }
         }
         .padding(14)
         .background(BingoColors.card)
@@ -993,19 +1026,22 @@ public struct LiveCallerView: View {
                                     let isCurrent = vm.drawnKeys.last == key
 
                                     Text(item.label)
-                                        .font(.system(size: 11, weight: isCalled ? .bold : .regular))
-                                        .foregroundColor(isCalled ? contrastTextColor(forHex: hex) : BingoColors.muted.opacity(0.65))
+                                        .font(.system(size: 11, weight: isCalled ? .bold : .medium))
+                                        .foregroundColor(isCalled ? contrastTextColor(forHex: hex) : BingoColors.text.opacity(0.88))
                                         .multilineTextAlignment(.center)
                                         .lineLimit(2)
                                         .minimumScaleFactor(0.65)
                                         .frame(maxWidth: .infinity)
                                         .padding(.horizontal, 4)
                                         .padding(.vertical, 6)
-                                        .background(isCalled ? Color(hex: hex) : BingoColors.elevated.opacity(0.55))
+                                        .background(isCalled ? Color(hex: hex) : BingoColors.elevated.opacity(0.82))
                                         .cornerRadius(6)
                                         .overlay(
                                             RoundedRectangle(cornerRadius: 6)
-                                                .stroke(isCurrent ? Color.white : Color.clear, lineWidth: isCurrent ? 2 : 0)
+                                                .stroke(
+                                                    isCurrent ? Color.white : (isCalled ? Color.clear : BingoColors.border.opacity(0.85)),
+                                                    lineWidth: isCurrent ? 2 : (isCalled ? 0 : 1)
+                                                )
                                         )
                                 }
                             }

@@ -509,7 +509,6 @@ public struct DisplaySettingsSheet: View {
     @State private var waitToShowLabel: Bool
     @State private var showNumber: Bool
     @State private var includeCurrentInHistory: Bool
-    @State private var playAlongEnabled: Bool
     @State private var hasFreeSpace: Bool
     @State private var saving = false
 
@@ -528,7 +527,6 @@ public struct DisplaySettingsSheet: View {
         _waitToShowLabel = State(initialValue: vm.waitToShowCallLabel)
         _showNumber = State(initialValue: vm.showCallNumber)
         _includeCurrentInHistory = State(initialValue: vm.includeCurrentInHistory)
-        _playAlongEnabled = State(initialValue: vm.playAlongEnabled)
         _hasFreeSpace = State(initialValue: vm.sessionHasFreeSpace)
     }
 
@@ -644,9 +642,6 @@ public struct DisplaySettingsSheet: View {
 
     private var gameplayCard: some View {
         settingsCard(title: "GAMEPLAY") {
-            Toggle("Play-Along Host Card", isOn: $playAlongEnabled)
-                .tint(BingoColors.primary)
-
             Toggle("Free Space (Center Square)", isOn: $hasFreeSpace)
                 .tint(BingoColors.primary)
         }
@@ -754,7 +749,6 @@ public struct DisplaySettingsSheet: View {
             showNumber: showNumber,
             includeCurrentInHistory: includeCurrentInHistory
         )
-        vm.setPlayAlongEnabled(playAlongEnabled)
         vm.setSessionHasFreeSpace(hasFreeSpace)
 
         Task {
