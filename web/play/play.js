@@ -822,11 +822,19 @@
           });
         if (cleanCards.length > 0) {
           const savedIdx = Number(parsed.activeCardIdx);
+          const savedRound = Number.isFinite(Number(parsed.roundNumber)) && Number(parsed.roundNumber) >= 1
+            ? Math.floor(Number(parsed.roundNumber))
+            : null;
+          const savedBr = (parsed.boardResetSeq !== undefined && parsed.boardResetSeq !== null && Number.isFinite(Number(parsed.boardResetSeq)) && Number(parsed.boardResetSeq) >= 0)
+            ? Math.floor(Number(parsed.boardResetSeq))
+            : null;
           return {
             code: parsed.code || code,
             cards: cleanCards,
             viewMode: parsed.viewMode === 'single' ? 'single' : 'stacked',
-            activeCardIdx: (Number.isInteger(savedIdx) && savedIdx >= 0 && savedIdx < cleanCards.length) ? savedIdx : 0
+            activeCardIdx: (Number.isInteger(savedIdx) && savedIdx >= 0 && savedIdx < cleanCards.length) ? savedIdx : 0,
+            roundNumber: savedRound,
+            boardResetSeq: savedBr
           };
         }
       }
@@ -855,6 +863,8 @@
       }),
       viewMode: multiCardViewMode,
       activeCardIdx: activeCardIdx,
+      roundNumber: currentRound,
+      boardResetSeq: currentBoardResetSeq,
       updatedAt: Date.now()
     };
     try {
@@ -1093,8 +1103,13 @@
   function buildActiveCards(game, issuedSeeds, preferredViewMode) {
     const tpl = getMergedTemplate(game);
     const saved = loadSavedPlayerSession(game.code);
+    const savedIsStaleRound = Boolean(saved) && (
+      (saved.boardResetSeq !== null && saved.boardResetSeq < currentBoardResetSeq) ||
+      (saved.roundNumber !== null && saved.roundNumber < currentRound) ||
+      (saved.boardResetSeq === null && saved.roundNumber === null && (currentBoardResetSeq > 0 || currentRound > 1))
+    );
     const savedBySeed = new Map();
-    if (saved && Array.isArray(saved.cards)) {
+    if (saved && !savedIsStaleRound && Array.isArray(saved.cards)) {
       saved.cards.forEach(function (c) { savedBySeed.set(c.seed >>> 0, c.marked); });
     }
 
