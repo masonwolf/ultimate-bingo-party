@@ -412,9 +412,9 @@
 
   function applyAutoDrawTimer(timer) {
     if (!dom.autoDrawTimerWrap || !dom.autoDrawTimerFill) return;
-    stopAutoDrawRaf();
     const fill = dom.autoDrawTimerFill;
     if (!timer || !timer.active || !(Number(timer.durationSec) > 0)) {
+      stopAutoDrawRaf();
       autoDrawTimerMeta = { active: false, paused: false, durationMs: 0, remainingMs: 0, startPerfMs: 0, nextAtMs: 0 };
       lastTimerRunKey = '';
       deferredTimer = null;
@@ -434,6 +434,7 @@
     const paused = Boolean(timer.paused);
 
     if (paused) {
+      stopAutoDrawRaf();
       lastTimerRunKey = '';
       deferredTimer = null;
       timerTransitionRunning = false;
@@ -453,12 +454,15 @@
       return;
     }
 
-    // If a periodic STATE_SYNC / poll arrives for the SAME draw while the GPU transition
-    // is already gliding smoothly to 0, do NOT interrupt or restart the bar!
+    // If a periodic STATE_SYNC / AUTO_DRAW_TIMER tick arrives for the SAME draw while
+    // the GPU transition is already scheduled or gliding smoothly to 0, do NOT cancel
+    // the pending rAF or interrupt/restart the bar!
     const runKey = currentTimerDrawKey() + '|' + durationMs;
     if (runKey === lastTimerRunKey && autoDrawTimerMeta.active && !autoDrawTimerMeta.paused) {
       return;
     }
+
+    stopAutoDrawRaf();
 
     // If a new draw's image is still downloading/decoding, hold the new timer at 0
     // until commitSwap() actually paints the image on screen!
@@ -487,6 +491,8 @@
     fill.classList.remove('is-paused');
     fill.style.transition = 'none';
     fill.style.transform = 'translate3d(' + startPct + ', 0, 0)';
+    // Force style/layout commit of the starting transform before arming the CSS transition
+    void fill.offsetWidth;
 
     if (effectiveRemainingMs <= 0) {
       fill.style.transform = 'translate3d(-100%, 0, 0)';
@@ -495,6 +501,7 @@
 
     timerTransitionRunning = true;
     clearTimerEndFallback();
+    timerEndFallbackId = setTimeout(onTimerReachedZero, Math.round(effectiveRemainingMs) + 400);
     autoDrawRafId = requestAnimationFrame(function () {
       autoDrawRafId = requestAnimationFrame(function () {
         autoDrawRafId = null;

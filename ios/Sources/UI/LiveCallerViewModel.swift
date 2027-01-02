@@ -322,22 +322,32 @@ public final class LiveCallerViewModel: ObservableObject {
         stopBackgroundTasks()
         autoDrawRunning = false
 
+        let endedRoundNumber = roundNumber
+        let endedWinners = buildRoundWinnerDisplayItems()
+
         do {
             try await api.endSession(code: code)
-            displayCoordinator.sendRoundSummary(
-                roundNumber: roundNumber,
-                winners: buildRoundWinnerDisplayItems(),
-                sessionEnded: true
-            )
             activeSession = nil
             lobbyPlayers = []
             sessionIssuedSeeds = [:]
             sessionSeedCounts = SeedCounts()
+            roundWinners = []
+            postBingoWinner = nil
+            verifyResult = nil
+            activeClaimBanner = nil
+            roundSummaryMode = false
             localRoundSummaryRound = nil
+            gamePaused = false
+            pauseOverlayVisible = false
             resetHostPlayAlongState()
             clearClaimTracking()
             statusToast = "Ended session \(code)"
-            pushFullDisplaySync()
+            displayCoordinator.externalDisplay.showStandby()
+            displayCoordinator.sendRoundSummary(
+                roundNumber: endedRoundNumber,
+                winners: endedWinners,
+                sessionEnded: true
+            )
         } catch {
             errorMessage = error.localizedDescription
             startPollingLoops()
@@ -412,6 +422,7 @@ public final class LiveCallerViewModel: ObservableObject {
         drawInFlight = true
         errorMessage = nil
         defer { drawInFlight = false }
+        let wasBeforeFirstDraw = drawnKeys.isEmpty
 
         if let code = activeSession?.code {
             do {
@@ -436,6 +447,9 @@ public final class LiveCallerViewModel: ObservableObject {
                 verifyResult = nil
                 roundSummaryMode = false
                 autoDrawRemainingSec = autoDrawSeconds
+                if wasBeforeFirstDraw && playAlongEnabled && !hostSeeds.isEmpty {
+                    isPlayAlongPlaying = true
+                }
                 displayCoordinator.sendDrawUpdate(
                     library: library,
                     drawnKeys: drawnKeys,
@@ -715,6 +729,9 @@ public final class LiveCallerViewModel: ObservableObject {
             if autoDrawRemainingSec <= 0 {
                 autoDrawRemainingSec = autoDrawSeconds
             }
+            if playAlongEnabled && !hostSeeds.isEmpty {
+                isPlayAlongPlaying = true
+            }
             startAutoDrawLoop()
             syncCallerStatePatch([
                 "timedDrawsEnabled": .bool(true),
@@ -913,6 +930,7 @@ public final class LiveCallerViewModel: ObservableObject {
         postBingoWinner = nil
         verifyResult = nil
         activeClaimBanner = nil
+        isPlayAlongPlaying = false
         roundSummaryMode = true
         localRoundSummaryRound = roundNumber
         let winners = buildRoundWinnerDisplayItems()
@@ -1117,6 +1135,10 @@ public final class LiveCallerViewModel: ObservableObject {
             }
             roundSummaryMode = (cs.roundSummary != nil) || (localRoundSummaryRound == nextRoundNumber)
 
+            if prevDrawnCount == 0 && !drawnKeys.isEmpty && playAlongEnabled && !hostSeeds.isEmpty {
+                isPlayAlongPlaying = true
+            }
+
             if drawnKeys.count != prevDrawnCount, let library {
                 displayCoordinator.sendDrawUpdate(
                     library: library,
@@ -1199,20 +1221,8 @@ public final class LiveCallerViewModel: ObservableObject {
                 }
                 if self.autoDrawRemainingSec > 1 {
                     self.autoDrawRemainingSec -= 1
-                    self.displayCoordinator.sendAutoDrawTimer(
-                        active: true,
-                        paused: false,
-                        durationSec: self.autoDrawSeconds,
-                        remainingSec: self.autoDrawRemainingSec
-                    )
                 } else {
                     self.autoDrawRemainingSec = 0
-                    self.displayCoordinator.sendAutoDrawTimer(
-                        active: true,
-                        paused: false,
-                        durationSec: self.autoDrawSeconds,
-                        remainingSec: 0
-                    )
                     await self.drawNext(reason: "auto")
                     if self.autoDrawRunning {
                         self.autoDrawRemainingSec = self.autoDrawSeconds
