@@ -583,6 +583,56 @@ final class LiveCallerViewModelTests: XCTestCase {
         XCTAssertNotNil(vm.errorMessage)
     }
 
+    func testVerifyCard_WinningPaperSeedAddsToRoundWinnersWithoutDuplicate() throws {
+        let seed: Int64 = 12345
+        let baseLib = makeLibrary()
+        let lib = BingoLibrary(
+            id: baseLib.id,
+            name: baseLib.name,
+            hasFreeSpace: baseLib.hasFreeSpace,
+            items: baseLib.items,
+            paperSeeds: [seed]
+        )
+        let card = try BingoPrng.generateCardFromSeed(items: lib.items, seed: seed, freeSpace: true)
+        let row1Keys = (0..<5).map { card.cells[$0].key }
+
+        vm.attach(library: lib, session: makeSession(code: "VER2", drawnKeys: row1Keys), user: nil)
+
+        vm.verifyCard(rawSeed: String(seed))
+        XCTAssertEqual(vm.roundWinners.count, 1)
+        let winner = try XCTUnwrap(vm.roundWinners.first)
+        XCTAssertEqual(winner.claimId, -seed)
+        XCTAssertEqual(winner.displayName, "Card #\(seed)")
+        XCTAssertEqual(winner.winningSeed, seed)
+        XCTAssertFalse(winner.linesText.isEmpty)
+
+        // Repeat verify should not duplicate the winner entry
+        vm.verifyCard(rawSeed: String(seed))
+        XCTAssertEqual(vm.roundWinners.count, 1)
+
+        // Polling same round with draws preserves local paper winner; new round clears it
+        let mergedSameRound = LiveCallerViewModel.mergeRoundWinnersWithLocalPaper(
+            existing: vm.roundWinners,
+            polled: [],
+            currentRound: 1,
+            polledRound: 1,
+            hadDraws: true,
+            polledDrawnCount: 5
+        )
+        XCTAssertEqual(mergedSameRound.count, 1)
+        XCTAssertEqual(mergedSameRound.first?.winningSeed, seed)
+
+        let mergedNewRound = LiveCallerViewModel.mergeRoundWinnersWithLocalPaper(
+            existing: vm.roundWinners,
+            polled: [],
+            currentRound: 1,
+            polledRound: 2,
+            hadDraws: true,
+            polledDrawnCount: 0
+        )
+        XCTAssertTrue(mergedNewRound.isEmpty)
+    }
+
     // MARK: - Pause & Play-Along
 
     func testToggleHostPauseAndDismissPauseOverlay() async throws {

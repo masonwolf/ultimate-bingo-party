@@ -403,6 +403,33 @@ class CallerViewModelTest {
     }
 
     @Test
+    fun verifyCard_winningPaperSeedAddsToRoundWinnersWithoutDuplicate() = runTest(testDispatcher) {
+        val lib = sampleLibrary(
+            paperSeeds = listOf(1001L),
+            paperSeedMeta = mapOf("1001" to PaperSeedMeta(hasFreeSpace = true, batchLabel = "Hall A")),
+            paperBundles = listOf(PaperBundleSummary(batchLabel = "Hall A", displayLabel = "Hall A", seedCount = 1))
+        )
+        val card = BingoPrng.generateCardFromSeed(lib.items, 1001L, freeSpace = true)
+        val row1Keys = (0 until 5).map { card.cells[it].key }
+        createVm()
+        runCurrent()
+        vm.openLibrary(lib, resumeSession = sampleSession(drawnKeys = row1Keys))
+        runCurrent()
+
+        vm.verifyCard("1001")
+        assertEquals(1, vm.ui.value.roundWinners.size)
+        val winner = vm.ui.value.roundWinners.first()
+        assertEquals(-1001L, winner.claimId)
+        assertEquals("Card #1001", winner.displayName)
+        assertEquals(1001L, winner.winningSeed)
+        assertTrue(winner.linesText.isNotBlank())
+
+        // Repeat verify should not duplicate the winner entry
+        vm.verifyCard("1001")
+        assertEquals(1, vm.ui.value.roundWinners.size)
+    }
+
+    @Test
     fun paperBundles_multiBundleRequiresSelectionAndToggleCallsApi() = runTest(testDispatcher) {
         val lib = sampleLibrary(
             paperSeeds = listOf(1001L, 2002L),

@@ -334,8 +334,12 @@ public struct LiveCallerView: View {
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(Array(vm.roundWinners.enumerated()), id: \.element.claimId) { idx, winner in
+                        let trimmedName = winner.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let winnerLabel = trimmedName.isEmpty
+                            ? (winner.winningSeed.map { "CARD #\($0)" } ?? "PLAYER")
+                            : trimmedName.uppercased()
                         HStack {
-                            Text("\(idx + 1). \(winner.displayName.uppercased())")
+                            Text("\(idx + 1). \(winnerLabel)")
                                 .font(.subheadline.weight(.bold))
                                 .foregroundColor(BingoColors.text)
                             Spacer()

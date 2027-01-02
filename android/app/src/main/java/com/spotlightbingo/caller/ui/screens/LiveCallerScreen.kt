@@ -468,8 +468,13 @@ fun LiveCallerScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        val winnerLabel = when {
+                                            w.displayName.isNotBlank() -> w.displayName.uppercase()
+                                            w.winningSeed != null -> "CARD #${w.winningSeed}"
+                                            else -> "PLAYER"
+                                        }
                                         Text(
-                                            "${idx + 1}. ${w.displayName.uppercase()}",
+                                            "${idx + 1}. $winnerLabel",
                                             fontWeight = FontWeight.ExtraBold,
                                             fontSize = 14.5.sp,
                                             color = BingoColors.Text

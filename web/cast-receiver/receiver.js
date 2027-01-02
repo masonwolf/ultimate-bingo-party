@@ -848,7 +848,8 @@
         li.className = 'round-summary-item';
         const left = document.createElement('span');
         left.className = 'round-summary-rank-name';
-        const pName = String((w && (w.playerName || w.displayName)) || 'Player').toUpperCase();
+        const rawName = String((w && (w.playerName || w.displayName)) || '').trim();
+        const pName = (rawName || (w && w.winningSeed ? ('Card #' + Number(w.winningSeed)) : 'Player')).toUpperCase();
         left.textContent = (idx + 1) + '. ' + pName;
         li.appendChild(left);
         if (w && w.linesText) {

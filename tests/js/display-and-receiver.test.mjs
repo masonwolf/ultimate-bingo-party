@@ -495,6 +495,19 @@ describe('web/display/display.js', () => {
     expect(document.getElementById('roundSummaryList').children.length).toBe(2);
     expect(document.getElementById('roundSummaryList').children[1].textContent).toContain('Multiple');
 
+    // ROUND_SUMMARY falls back to CARD #<seed> when playerName/displayName are omitted
+    window.__bingoHandleDisplayMessage({
+      type: 'ROUND_SUMMARY',
+      payload: {
+        roundNumber: 2,
+        winners: [
+          { winningSeed: 123456, linesText: 'Row 1' }
+        ]
+      }
+    });
+    expect(document.getElementById('roundSummaryList').children.length).toBe(1);
+    expect(document.getElementById('roundSummaryList').children[0].textContent).toContain('1. CARD #123456');
+
     // ROUND_SUMMARY with no winners
     window.__bingoHandleDisplayMessage({
       type: 'ROUND_SUMMARY',
@@ -1279,6 +1292,13 @@ describe('web/cast-receiver/receiver.js', () => {
     });
     expect(document.getElementById('roundSummaryOverlay').style.display).toBe('flex');
     expect(document.getElementById('roundSummaryHeading').textContent).toBe('Round 4 Champions');
+
+    sendCast('ROUND_SUMMARY', {
+      roundNumber: 4,
+      winners: [{ winningSeed: 123456, linesText: 'Row 1' }]
+    });
+    expect(document.getElementById('roundSummaryList').children.length).toBe(1);
+    expect(document.getElementById('roundSummaryList').children[0].textContent).toContain('1. CARD #123456');
 
     sendCast('ROUND_SUMMARY', { roundNumber: 5, winners: [] });
     expect(document.getElementById('roundSummaryHeading').textContent).toBe('Round Complete');

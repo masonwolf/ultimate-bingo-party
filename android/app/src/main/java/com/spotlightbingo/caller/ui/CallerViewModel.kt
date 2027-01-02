@@ -1936,7 +1936,14 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                     else it.copy(
                         lobbyPlayers = poll.players,
                         roundNumber = poll.roundNumber,
-                        roundWinners = poll.roundWinners,
+                        roundWinners = mergeRoundWinnersWithLocalPaper(
+                            existing = it.roundWinners,
+                            polled = poll.roundWinners,
+                            currentRound = it.roundNumber,
+                            polledRound = poll.roundNumber,
+                            hadDraws = it.drawnKeys.isNotEmpty(),
+                            polledDrawnCount = poll.drawnKeys.size
+                        ),
                         hostWonSeeds = if (syncedHostWon.isNotEmpty()) it.hostWonSeeds + syncedHostWon else it.hostWonSeeds,
                         playAlongEnabled = if (shouldRestoreHostSeat) true else it.playAlongEnabled,
                         hostPlayerName = if (shouldRestoreHostSeat && it.hostPlayerName.isBlank()) hostLobbyPlayer!!.displayName else it.hostPlayerName
@@ -2161,7 +2168,14 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                             _ui.update { st ->
                                 if (st.activeSession?.code != code) st
                                 else st.copy(
-                                    roundWinners = p.roundWinners,
+                                    roundWinners = mergeRoundWinnersWithLocalPaper(
+                                        existing = st.roundWinners,
+                                        polled = p.roundWinners,
+                                        currentRound = st.roundNumber,
+                                        polledRound = p.roundNumber,
+                                        hadDraws = st.drawnKeys.isNotEmpty(),
+                                        polledDrawnCount = p.drawnKeys.size
+                                    ),
                                     lobbyPlayers = p.players,
                                     hostWonSeeds = if (polledHostWon.isNotEmpty()) st.hostWonSeeds + polledHostWon else st.hostWonSeeds
                                 )
@@ -2504,6 +2518,23 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun mergeRoundWinnersWithLocalPaper(
+        existing: List<RoundWinner>,
+        polled: List<RoundWinner>,
+        currentRound: Int,
+        polledRound: Int,
+        hadDraws: Boolean,
+        polledDrawnCount: Int
+    ): List<RoundWinner> {
+        val resetToEmpty = hadDraws && polledDrawnCount == 0
+        if (polledRound != currentRound || resetToEmpty) return polled
+        val polledSeeds = polled.mapNotNull { it.winningSeed }.toSet()
+        val localPaper = existing.filter { w ->
+            w.claimId < 0L && w.winningSeed != null && w.winningSeed !in polledSeeds
+        }
+        return if (localPaper.isEmpty()) polled else polled + localPaper
+    }
+
     fun verifyCard(rawSeed: String) {
         val lib = _ui.value.selectedLibrary ?: return
         val parsedSeed = rawSeed.filter { it.isDigit() }.toLongOrNull()
@@ -2546,7 +2577,27 @@ class CallerViewModel(application: Application) : AndroidViewModel(application) 
                 sessionSeeds = _ui.value.sessionIssuedSeeds
             )
         }.onSuccess { result ->
-            _ui.update { it.copy(verifyResult = result) }
+            _ui.update { state ->
+                val updatedWinners = if (
+                    result.hasBingo &&
+                    result.isRegistered &&
+                    state.roundWinners.none { it.winningSeed == result.seed }
+                ) {
+                    val linesText = when {
+                        result.winningLines.size > 1 -> "Multiple"
+                        else -> result.winningLines.joinToString(", ") { it.name }
+                    }
+                    state.roundWinners + RoundWinner(
+                        claimId = -result.seed,
+                        displayName = "Card #${result.seed}",
+                        winningSeed = result.seed,
+                        winningDetail = if (linesText.isNotBlank()) JsonPrimitive(linesText) else null
+                    )
+                } else {
+                    state.roundWinners
+                }
+                state.copy(verifyResult = result, roundWinners = updatedWinners)
+            }
             castManager.sendVerifyOverlay(result)
         }.onFailure { e ->
             showToast(e.message ?: "Enter a valid numeric card seed.")

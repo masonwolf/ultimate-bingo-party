@@ -550,6 +550,25 @@ public final class LiveCallerViewModel: ObservableObject {
 
     // MARK: - Verification
 
+    static func mergeRoundWinnersWithLocalPaper(
+        existing: [RoundWinner],
+        polled: [RoundWinner],
+        currentRound: Int,
+        polledRound: Int,
+        hadDraws: Bool,
+        polledDrawnCount: Int
+    ) -> [RoundWinner] {
+        let resetToEmpty = hadDraws && polledDrawnCount == 0
+        if polledRound != currentRound || resetToEmpty {
+            return polled
+        }
+        let polledSeeds = Set(polled.compactMap(\.winningSeed))
+        let localPaper = existing.filter { w in
+            w.claimId < 0 && w.winningSeed.map { !polledSeeds.contains($0) } == true
+        }
+        return localPaper.isEmpty ? polled : polled + localPaper
+    }
+
     public func verifyCard(rawSeed: String) {
         guard let library else { return }
         errorMessage = nil
@@ -568,6 +587,19 @@ public final class LiveCallerViewModel: ObservableObject {
                 sessionSeeds: sessionIssuedSeeds
             )
             verifyResult = result
+            if result.hasBingo && result.isRegistered && !roundWinners.contains(where: { $0.winningSeed == result.seed }) {
+                let linesText = result.winningLines.count > 1
+                    ? "Multiple"
+                    : result.winningLines.map(\.name).joined(separator: ", ")
+                roundWinners.append(
+                    RoundWinner(
+                        claimId: -result.seed,
+                        displayName: "Card #\(result.seed)",
+                        winningSeed: result.seed,
+                        winningDetail: linesText.isEmpty ? nil : .string(linesText)
+                    )
+                )
+            }
             displayCoordinator.sendVerifyOverlay(result: result)
         } catch {
             errorMessage = error.localizedDescription
@@ -1035,12 +1067,21 @@ public final class LiveCallerViewModel: ObservableObject {
         do {
             let poll = try await api.pollSession(code: code)
             let prevDrawnCount = drawnKeys.count
+            let prevRoundNumber = roundNumber
+            let nextRoundNumber = max(1, poll.roundNumber)
 
+            roundWinners = Self.mergeRoundWinnersWithLocalPaper(
+                existing: roundWinners,
+                polled: poll.roundWinners,
+                currentRound: prevRoundNumber,
+                polledRound: nextRoundNumber,
+                hadDraws: prevDrawnCount > 0,
+                polledDrawnCount: poll.drawnKeys.count
+            )
             drawnKeys = poll.drawnKeys
             stateVersion = max(stateVersion, poll.stateVersion)
             lobbyPlayers = poll.players
-            roundNumber = max(1, poll.roundNumber)
-            roundWinners = poll.roundWinners
+            roundNumber = nextRoundNumber
             showQrLobby = poll.showQrLobby
             sessionHasFreeSpace = poll.hasFreeSpace
             hostWonSeeds = Set(poll.hostWonSeeds)

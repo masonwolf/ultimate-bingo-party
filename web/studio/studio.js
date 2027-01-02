@@ -3454,7 +3454,22 @@
 
       const activeLib = getActiveLib();
       if (Array.isArray(res && res.roundWinners)) {
-        state.roundWinners = res.roundWinners;
+        const incoming = res.roundWinners.slice();
+        const curRound = Number((state.activeSession && state.activeSession.roundNumber) || 1);
+        const pollRound = typeof res.roundNumber === 'number' && res.roundNumber > 0 ? res.roundNumber : curRound;
+        const hadDraws = Array.isArray(state.drawnKeys) && state.drawnKeys.length > 0;
+        const resetToEmpty = Array.isArray(res.drawnKeys) && hadDraws && res.drawnKeys.length === 0;
+        if (pollRound === curRound && !resetToEmpty && Array.isArray(state.roundWinners)) {
+          const incomingSeeds = new Set(
+            incoming.filter((w) => w && w.winningSeed != null).map((w) => Number(w.winningSeed))
+          );
+          state.roundWinners.forEach((w) => {
+            if (w && Number(w.claimId) < 0 && w.winningSeed != null && !incomingSeeds.has(Number(w.winningSeed))) {
+              incoming.push(w);
+            }
+          });
+        }
+        state.roundWinners = incoming;
       }
       const serverVer = typeof res.stateVersion === 'number' ? res.stateVersion : 0;
       const libChanged = Boolean(res.libraryId && (!activeLib || Number(res.libraryId) !== Number(activeLib.id)));
@@ -3966,6 +3981,23 @@
     });
     $('verifyGridWrap').style.display = 'block';
 
+    const linesText = validWin
+      ? (check.winningLines.length > 1 ? 'Multiple' : check.winningLines.map((l) => l.name).join(', '))
+      : '';
+    if (validWin && (!seedSource || seedSource === 'Paper Card')) {
+      if (!Array.isArray(state.roundWinners)) state.roundWinners = [];
+      const alreadyRecorded = state.roundWinners.some((w) => w && Number(w.winningSeed) === Number(seed));
+      if (!alreadyRecorded) {
+        state.roundWinners.push({
+          claimId: -seed,
+          displayName: 'Card #' + seed,
+          winningSeed: seed,
+          linesText: linesText
+        });
+        syncTimedDrawsUi();
+      }
+    }
+
     if (o.triggerOverlay) {
       clearAutoDismissOverlayTimer();
       const manualOverlay = {
@@ -3973,7 +4005,7 @@
         status: validWin ? 'bingo' : 'no-bingo',
         seed: seed,
         hasFreeSpace: verifyFreeSpace,
-        linesText: validWin ? (check.winningLines.length > 1 ? 'Multiple' : check.winningLines.map((l) => l.name).join(', ')) : '',
+        linesText: linesText,
         detailText: !isRegistered ? ('Card #' + seed + ' is not registered') : ('Card #' + seed),
         ts: Date.now()
       };
