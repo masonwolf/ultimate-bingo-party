@@ -61,6 +61,10 @@ jobs:
             cgi-bin/**
             .well-known/acme-challenge/**
             index.html
+            !studio/index.html
+            !admin/index.html
+            !display/index.html
+            !cast-receiver/index.html
             buy.html
             buy.js
             privacy.html
