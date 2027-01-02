@@ -60,6 +60,11 @@ jobs:
             plugins/**
             cgi-bin/**
             .well-known/acme-challenge/**
+            assets/branding/**
+            assets/live/**
+            assets/curated/**
+            !assets/curated/.htaccess
+            !assets/curated/classic-75-ball-bingo/**
             index.html
             !studio/index.html
             !admin/index.html
@@ -225,6 +230,11 @@ jobs:
             plugins/**
             cgi-bin/**
             .well-known/acme-challenge/**
+            assets/branding/**
+            assets/live/**
+            assets/curated/**
+            !assets/curated/.htaccess
+            !assets/curated/classic-75-ball-bingo/**
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
