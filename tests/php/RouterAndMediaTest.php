@@ -173,23 +173,56 @@ final class RouterAndMediaTest extends TestCase
         }
         $get = array_merge($query, ['route' => $route]);
 
+        $pcovOutFile = getenv('BINGO_CAPTURE_ROUTER_PCOV') === '1'
+            ? ($repoRoot . '/coverage/router-pcov.json')
+            : '';
         $runnerScript = sprintf(
             '<?php
             declare(strict_types=1);
+            $__pcovOut = %s;
+            if ($__pcovOut !== "" && extension_loaded("pcov")) {
+                \\pcov\\start();
+            }
             $_SERVER = array_merge($_SERVER, %s);
             $_GET = %s;
             $_POST = [];
             $_COOKIE = [];
             $_FILES = [];
-            register_shutdown_function(static function (): void {
+            register_shutdown_function(static function () use ($__pcovOut): void {
                 $code = http_response_code();
                 file_put_contents(%s, (string)(is_int($code) && $code > 0 ? $code : 200));
+                if ($__pcovOut !== "" && extension_loaded("pcov")) {
+                    \\pcov\\stop();
+                    $data = \\pcov\\collect(\\pcov\\all);
+                    $existing = [];
+                    if (is_file($__pcovOut)) {
+                        $dec = json_decode((string)@file_get_contents($__pcovOut), true);
+                        if (is_array($dec)) { $existing = $dec; }
+                    }
+                    foreach ($data as $file => $lines) {
+                        $norm = str_replace("\\\\", "/", (string)$file);
+                        if (!str_ends_with($norm, "/backend/public/api/v1/index.php") && !str_ends_with($norm, "/backend/public/api/v1/bootstrap.php")) {
+                            continue;
+                        }
+                        if (!isset($existing[$norm]) || !is_array($existing[$norm])) {
+                            $existing[$norm] = [];
+                        }
+                        foreach ($lines as $ln => $hit) {
+                            if ($hit > 0) {
+                                $k = (string)$ln;
+                                $existing[$norm][$k] = (int)($existing[$norm][$k] ?? 0) + 1;
+                            }
+                        }
+                    }
+                    @file_put_contents($__pcovOut, json_encode($existing));
+                }
             });
             require_once %s;
             \\BingoStudio\\Http::$throwOnJson = false;
             \\BingoStudio\\Http::$rawBodyOverride = %s;
             require %s;
             ',
+            var_export($pcovOutFile, true),
             var_export($server, true),
             var_export($get, true),
             var_export((string)$statusFile, true),
@@ -206,7 +239,15 @@ final class RouterAndMediaTest extends TestCase
             1 => ['pipe', 'w'],
             2 => ['pipe', 'w'],
         ];
-        $proc = proc_open([PHP_BINARY, (string)$scriptFile], $descriptors, $pipes);
+        $cmd = [PHP_BINARY];
+        if ($pcovOutFile !== '') {
+            $cmd[] = '-d';
+            $cmd[] = 'pcov.enabled=1';
+            $cmd[] = '-d';
+            $cmd[] = 'pcov.directory=' . $repoRoot . '/backend/public/api/v1';
+        }
+        $cmd[] = (string)$scriptFile;
+        $proc = proc_open($cmd, $descriptors, $pipes);
         if (!is_resource($proc)) {
             @unlink((string)$scriptFile);
             @unlink((string)$statusFile);
@@ -938,5 +979,93 @@ final class RouterAndMediaTest extends TestCase
 
         $curatedUpload = $this->dispatch('POST', '/curated/upload', [], ['folder' => 'phpunit-router'], $ownerAuth);
         $this->assertSame(400, $curatedUpload['status']);
+    }
+
+    public function testCuratedMediaDownsamplingAllFormatsAndAnimatedGif(): void
+    {
+        if (!function_exists('imagecreatetruecolor')) {
+            $this->markTestSkipped('GD extension not available');
+        }
+
+        $tmpDir = rtrim(sys_get_temp_dir(), '/\\') . '/bingo_curated_ds_' . bin2hex(random_bytes(6));
+        $destDir = $tmpDir . '/out';
+        @mkdir($destDir, 0755, true);
+
+        $srcPng = $tmpDir . '/big.png';
+        $srcJpg = $tmpDir . '/big.jpg';
+        $srcWebp = $tmpDir . '/big.webp';
+        $srcGif = $tmpDir . '/big.gif';
+
+        $rmTree = static function (string $dir): void {
+            if (!is_dir($dir)) {
+                return;
+            }
+            $it = new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+                \RecursiveIteratorIterator::CHILD_FIRST
+            );
+            foreach ($it as $f) {
+                $f->isDir() ? @rmdir($f->getPathname()) : @unlink($f->getPathname());
+            }
+            @rmdir($dir);
+        };
+
+        try {
+            $im = imagecreatetruecolor(120, 80);
+            $bg = imagecolorallocate($im, 40, 120, 200);
+            imagefilledrectangle($im, 0, 0, 120, 80, $bg);
+            imagepng($im, $srcPng);
+            imagejpeg($im, $srcJpg, 85);
+            if (function_exists('imagewebp')) {
+                imagewebp($im, $srcWebp, 85);
+            }
+            imagedestroy($im);
+
+            // Transparent palette GIF
+            $gim = imagecreate(120, 80);
+            $tcol = imagecolorallocate($gim, 255, 0, 255);
+            imagecolortransparent($gim, $tcol);
+            imagefilledrectangle($gim, 0, 0, 120, 80, $tcol);
+            imagegif($gim, $srcGif);
+            imagedestroy($gim);
+
+            // PNG downsample
+            $resPng = CuratedMedia::processAndStoreImage($srcPng, $destDir, 'big.png', 'image/png', 60, false);
+            $this->assertTrue($resPng['downsampled']);
+            $this->assertSame(60, $resPng['width']);
+            $this->assertSame(40, $resPng['height']);
+            $this->assertNotNull($resPng['originalPath']);
+            $this->assertFileExists($resPng['originalPath']);
+
+            // JPEG downsample (also exercises readJpegOrientation)
+            $resJpg = CuratedMedia::processAndStoreImage($srcJpg, $destDir, 'big.jpg', 'image/jpeg', 60, false);
+            $this->assertTrue($resJpg['downsampled']);
+            $this->assertSame(60, $resJpg['width']);
+            $this->assertSame(40, $resJpg['height']);
+
+            // WebP downsample when supported
+            if (function_exists('imagewebp') && is_file($srcWebp)) {
+                $resWebp = CuratedMedia::processAndStoreImage($srcWebp, $destDir, 'big.webp', 'image/webp', 60, false);
+                $this->assertTrue($resWebp['downsampled']);
+                $this->assertSame(60, $resWebp['width']);
+            }
+
+            // Transparent GIF downsample (also exercises isAnimatedGif)
+            $resGif = CuratedMedia::processAndStoreImage($srcGif, $destDir, 'big.gif', 'image/gif', 60, false);
+            $this->assertTrue($resGif['downsampled']);
+            $this->assertSame(60, $resGif['width']);
+            $this->assertSame(40, $resGif['height']);
+
+            // Direct private helper coverage for animated-GIF detection (missing file & synthetic 2-frame marker)
+            $animRef = new \ReflectionMethod(CuratedMedia::class, 'isAnimatedGif');
+            $animRef->setAccessible(true);
+            $this->assertFalse($animRef->invoke(null, $tmpDir . '/missing.gif'));
+            $fakeAnim = $tmpDir . '/anim.gif';
+            $frameMarker = "\x00\x21\xF9\x04\x04\x00\x00\x00\x00\x2C";
+            file_put_contents($fakeAnim, 'GIF89a' . $frameMarker . 'A' . $frameMarker . 'B');
+            $this->assertTrue($animRef->invoke(null, $fakeAnim));
+        } finally {
+            $rmTree($tmpDir);
+        }
     }
 }

@@ -182,7 +182,7 @@
       $('authTitle').textContent = 'Create Platform Owner Account';
       $('authSubtitle').textContent = 'First-time setup: the first account created becomes the Owner.';
     } else if (mode === 'login') {
-      $('authTitle').textContent = 'Ultimate Bingo — Admin';
+      $('authTitle').textContent = 'Spotlight Bingo — Admin';
       $('authSubtitle').textContent = 'Sign in with an Owner or Admin account.';
     } else if (mode === '2fa-verify') {
       $('authTitle').textContent = 'Two-Factor Verification';
@@ -982,17 +982,8 @@
     renderCatalogList();
   }
 
-  function setCatalogDirty(dirty) {
-    const pill = $('catSaveStatus');
-    if (!pill) return;
-    if (dirty) {
-      pill.textContent = 'Unsaved';
-      pill.className = 'pill pill-pro';
-    } else {
-      pill.textContent = 'Saved';
-      pill.className = 'pill pill-active';
-    }
-  }
+  let catSaveInFlight = false;
+  let catSaveQueued = false;
 
   function syncCatCallRevealDisabled() {
     const showCol = $('catShowCallColumn') ? $('catShowCallColumn').checked : true;
@@ -1029,7 +1020,6 @@
       $('catEditorShell').style.display = 'none';
       return;
     }
-    setCatalogDirty(false);
     $('catEditorShell').style.display = 'block';
     $('catEditorHeading').textContent = p.name || 'Pack Editor';
     $('catPackName').value = p.name || '';
@@ -1177,7 +1167,7 @@
         const n = Number.parseInt(e.target.value, 10);
         if (Number.isFinite(n)) {
           it.number = n;
-          setCatalogDirty(true);
+          queueSaveActivePack();
         } else {
           e.target.value = String(it.number);
         }
@@ -1185,12 +1175,15 @@
 
       tr.querySelector('.cat-row-label').addEventListener('input', (e) => {
         it.label = e.target.value;
-        setCatalogDirty(true);
+      });
+      tr.querySelector('.cat-row-label').addEventListener('change', (e) => {
+        it.label = e.target.value;
+        queueSaveActivePack();
       });
 
       tr.querySelector('.cat-row-col').addEventListener('change', (e) => {
         it.column = e.target.value ? Number.parseInt(e.target.value, 10) : null;
-        setCatalogDirty(true);
+        queueSaveActivePack();
       });
 
       const imgInput = tr.querySelector('.cat-row-img');
@@ -1202,8 +1195,8 @@
           return;
         }
         it.imageRef = next;
-        setCatalogDirty(true);
         renderCatalogItems();
+        queueSaveActivePack();
       });
 
       tr.querySelector('.btn-row-upload').addEventListener('click', () => {
@@ -1213,16 +1206,26 @@
 
       tr.querySelector('.btn-del-item').addEventListener('click', () => {
         p.items.splice(idx, 1);
-        setCatalogDirty(true);
         renderCatalogItems();
+        queueSaveActivePack();
       });
       tbody.appendChild(tr);
     });
   }
 
+  function queueSaveActivePack() {
+    if (!state.activePack) return;
+    if (catSaveInFlight) {
+      catSaveQueued = true;
+      return;
+    }
+    saveActivePack().catch((err) => toast('Could not save catalog pack: ' + err.message, 'err'));
+  }
+
   async function saveActivePack() {
     const p = state.activePack;
     if (!p) return;
+    const packId = Number(p.id);
     const labels = [];
     const colors = [];
     const fullNames = [];
@@ -1231,24 +1234,53 @@
     document.querySelectorAll('#catColumnsGrid .cat-col-fullname').forEach((el) => fullNames.push(el.value.trim()));
 
     const tier = $('catPackTier').value || 'draft';
-    const res = await api('/catalog/save', {
-      method: 'POST',
-      body: {
-        id: p.id,
-        name: $('catPackName').value.trim(),
-        description: $('catPackDesc').value.trim(),
-        accessTier: tier,
-        isPublished: tier !== 'draft',
-        allowShuffle: Boolean($('catAllowShuffle') && $('catAllowShuffle').checked),
-        defaultColumns: { labels, colors, fullNames },
-        defaultCallReveal: readCatCallReveal(),
-        items: p.items || []
+    catSaveInFlight = true;
+    catSaveQueued = false;
+    try {
+      const res = await api('/catalog/save', {
+        method: 'POST',
+        body: {
+          id: packId,
+          name: $('catPackName').value.trim(),
+          description: $('catPackDesc').value.trim(),
+          accessTier: tier,
+          isPublished: tier !== 'draft',
+          allowShuffle: Boolean($('catAllowShuffle') && $('catAllowShuffle').checked),
+          defaultColumns: { labels, colors, fullNames },
+          defaultCallReveal: readCatCallReveal(),
+          items: p.items || []
+        }
+      });
+      if (res.pack) {
+        const idx = state.packs.findIndex((item) => Number(item.id) === packId);
+        if (idx !== -1) {
+          state.packs[idx] = Object.assign({}, state.packs[idx], res.pack, {
+            itemCount: Array.isArray(res.pack.items) ? res.pack.items.length : (res.pack.itemCount ?? state.packs[idx].itemCount)
+          });
+        }
+        if (state.activePack && Number(state.activePack.id) === packId) {
+          // Update metadata in place so mounted row input listeners keep mutating the live items array.
+          state.activePack.name = res.pack.name;
+          state.activePack.slug = res.pack.slug;
+          state.activePack.description = res.pack.description;
+          state.activePack.accessTier = res.pack.accessTier;
+          state.activePack.isPublished = res.pack.isPublished;
+          state.activePack.allowShuffle = res.pack.allowShuffle;
+          state.activePack.defaultColumns = res.pack.defaultColumns;
+          state.activePack.defaultCallReveal = res.pack.defaultCallReveal;
+          $('catEditorHeading').textContent = res.pack.name || 'Pack Editor';
+        }
+        renderCatalogList();
       }
-    });
-    state.activePack = res.pack;
-    setCatalogDirty(false);
-    toast('Saved catalog pack "' + res.pack.name + '"', 'ok');
-    await loadCatalogs(res.pack.id);
+    } finally {
+      catSaveInFlight = false;
+      if (catSaveQueued && state.activePack && Number(state.activePack.id) === packId) {
+        catSaveQueued = false;
+        saveActivePack().catch((err) => toast('Could not save catalog pack: ' + err.message, 'err'));
+      } else {
+        catSaveQueued = false;
+      }
+    }
   }
 
   $('catSelectAll').addEventListener('change', (e) => {
@@ -1299,18 +1331,17 @@
   $('btnCatNextPage').addEventListener('click', () => { state.catPage = state.catPage + 1; renderCatalogList(); });
 
   $('catItemSearch').addEventListener('input', renderCatalogItems);
-  $('catPackName').addEventListener('input', () => setCatalogDirty(true));
-  $('catPackDesc').addEventListener('input', () => setCatalogDirty(true));
-  $('catPackTier').addEventListener('change', () => setCatalogDirty(true));
-  if ($('catAllowShuffle')) $('catAllowShuffle').addEventListener('change', () => setCatalogDirty(true));
-  $('catColumnsGrid').addEventListener('input', () => setCatalogDirty(true));
+  $('catPackName').addEventListener('change', () => queueSaveActivePack());
+  $('catPackDesc').addEventListener('change', () => queueSaveActivePack());
+  $('catPackTier').addEventListener('change', () => queueSaveActivePack());
+  if ($('catAllowShuffle')) $('catAllowShuffle').addEventListener('change', () => queueSaveActivePack());
+  $('catColumnsGrid').addEventListener('change', () => queueSaveActivePack());
   if ($('catCallRevealSection')) {
     $('catCallRevealSection').addEventListener('change', () => {
       syncCatCallRevealDisabled();
-      setCatalogDirty(true);
+      queueSaveActivePack();
     });
   }
-  $('btnCatSavePack').addEventListener('click', () => saveActivePack().catch((err) => toast(err.message, 'err')));
 
   $('btnCatNewPack').addEventListener('click', async () => {
     const name = window.prompt('New Catalog Pack Name:', 'New Curated Pack');
@@ -1592,12 +1623,12 @@
     try {
       const info = await uploadSingleCuratedImage(f);
       state.activePack.items[idx].imageRef = info.imageRef;
-      setCatalogDirty(true);
       renderCatalogItems();
       const suffix = info.downsampled && info.width && info.height
         ? (' — downsampled to ' + info.width + '×' + info.height + ', original saved')
         : '';
-      toast('Image uploaded for "' + (state.activePack.items[idx].label || ('Item #' + state.activePack.items[idx].number)) + '"' + suffix + ' (click Save Pack to persist).', 'ok');
+      toast('Image uploaded for "' + (state.activePack.items[idx].label || ('Item #' + state.activePack.items[idx].number)) + '"' + suffix + '.', 'ok');
+      queueSaveActivePack();
     } catch (err) {
       toast(err.message, 'err');
     }
@@ -1621,8 +1652,8 @@
     $('catItemLabel').value = '';
     $('catItemImg').value = '';
     updateCatAddImgPreview();
-    setCatalogDirty(true);
     renderCatalogItems();
+    queueSaveActivePack();
   });
 
   $('btnCatExportCsv').addEventListener('click', () => {
@@ -1672,10 +1703,10 @@
         it.number = idx + 1;
         it.column = null;
       });
-      setCatalogDirty(true);
       syncNextCatItemNum();
       renderCatalogItems();
-      toast('Shuffled ' + items.length + ' items into randomized columns (click Save Pack to persist).', 'ok');
+      toast('Shuffled ' + items.length + ' items into randomized columns.', 'ok');
+      queueSaveActivePack();
     });
   }
 
@@ -1684,13 +1715,13 @@
     if (!p || !(p.items && p.items.length)) return;
     openConfirm(
       'Clear All Items?',
-      'Remove all ' + p.items.length + ' items from "' + (p.name || 'this pack') + '"? (Click Save Pack afterwards to persist.)',
+      'Remove all ' + p.items.length + ' items from "' + (p.name || 'this pack') + '"?',
       'Clear All',
       () => {
         p.items = [];
-        setCatalogDirty(true);
         syncNextCatItemNum();
         renderCatalogItems();
+        queueSaveActivePack();
       },
       true
     );
@@ -1715,10 +1746,10 @@
       added++;
     }
     e.target.value = '';
-    if (added > 0) setCatalogDirty(true);
+    if (added > 0) queueSaveActivePack();
     syncNextCatItemNum();
     renderCatalogItems();
-    toast('Added ' + added + ' items from CSV (click Save Pack to persist).', 'ok');
+    toast('Added ' + added + ' items from CSV.', 'ok');
   });
 
   $('btnCatBatchImg').addEventListener('click', () => $('catBatchImgInput').click());
@@ -1742,7 +1773,7 @@
           matched++;
         }
       });
-      if (matched > 0) setCatalogDirty(true);
+      if (matched > 0) queueSaveActivePack();
       renderCatalogItems();
       toast(
         'Uploaded ' + uploaded.length + ' image(s)' +
@@ -1873,14 +1904,14 @@
     $('setRequireEmailConfirmNote').style.display = emailConfigured ? 'none' : 'block';
     const whEl = $('stripeWebhookEndpointUrl');
     if (whEl) {
-      const fallbackHost = (window.location && window.location.hostname) ? window.location.hostname : 'ultimatebingo.party';
+      const fallbackHost = (window.location && window.location.hostname) ? window.location.hostname : 'spotlightbingo.com';
       let dom = String(s.primaryDomain || fallbackHost).replace(/^https?:\/\//i, '');
       while (dom.endsWith('/')) dom = dom.slice(0, -1);
       whEl.textContent = 'https://' + (dom || fallbackHost) + '/api/v1/webhooks/stripe';
     }
     $('setGooglePlayUrl').value = s.googlePlayUrl || '';
     $('setAppleAppStoreUrl').value = s.appleAppStoreUrl || '';
-    $('setAndroidPackage').value = s.androidPackageName || 'party.ultimatebingo.caller';
+    $('setAndroidPackage').value = s.androidPackageName || 'com.spotlightbingo.caller';
     if ($('setCastAppId')) $('setCastAppId').value = s.castAppId || '';
     if ($('setCastReceiverUrl')) $('setCastReceiverUrl').value = window.location.origin + '/cast-receiver/';
 
@@ -2095,7 +2126,7 @@
       requireEmailConfirmation: $('setRequireEmailConfirm').checked,
       googlePlayUrl: $('setGooglePlayUrl').value.trim(),
       appleAppStoreUrl: $('setAppleAppStoreUrl').value.trim(),
-      androidPackageName: $('setAndroidPackage').value.trim() || 'party.ultimatebingo.caller'
+      androidPackageName: $('setAndroidPackage').value.trim() || 'com.spotlightbingo.caller'
     }, 'Platform defaults & app links saved!').catch((err) => toast(err.message, 'err'));
   });
 
@@ -2431,7 +2462,7 @@
   });
 
   $('btnAdmin2faDownloadCodes').addEventListener('click', () => {
-    const content = 'Ultimate Bingo Party — Admin 2FA Recovery Codes\n'
+    const content = 'Spotlight Bingo — Admin 2FA Recovery Codes\n'
       + 'Account: ' + (state.actor ? (state.actor.email || state.actor.username) : 'admin') + '\n'
       + 'Each code can be used once.\n\n'
       + state.recoveryCodes.join('\n') + '\n';

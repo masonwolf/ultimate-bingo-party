@@ -236,12 +236,12 @@ final class AdminAndInfraTest extends TestCase
 
             // Regular host -> bingo-secrets/config.php
             $this->setConfigCache(null);
-            $_SERVER['HTTP_HOST'] = 'ultimatebingo.party';
+            $_SERVER['HTTP_HOST'] = 'spotlightbingo.com';
             self::assertSame('prod', Config::get('env'));
 
             // Stage host -> bingo-secrets-stage/config.php
             $this->setConfigCache(null);
-            $_SERVER['HTTP_HOST'] = 'stage.ultimatebingo.party';
+            $_SERVER['HTTP_HOST'] = 'stage.spotlightbingo.com';
             self::assertSame('stage', Config::get('env'));
 
             // HOME lookup when DOCUMENT_ROOT has no sibling secrets
@@ -502,7 +502,7 @@ final class AdminAndInfraTest extends TestCase
         ], $limits);
 
         $pub = SettingsRepo::getPublicBranding($pdo);
-        self::assertSame('Ultimate Bingo Party', $pub['siteName']);
+        self::assertSame('Spotlight Bingo', $pub['siteName']);
         self::assertSame('Custom Bingo Studio', $pub['tagline']);
         self::assertSame('party.example.com', $pub['primaryDomain']);
         self::assertSame('midnight', $pub['themePreset']);
@@ -571,7 +571,7 @@ final class AdminAndInfraTest extends TestCase
         self::assertSame(250, $saved['maxPlayersPerGame']);
         self::assertSame('https://play.google.com/store/apps/details?id=party.bingo', $saved['googlePlayUrl']);
         self::assertSame('', $saved['appleAppStoreUrl']);
-        self::assertSame('party.ultimatebingo.caller', $saved['androidPackageName']);
+        self::assertSame('com.spotlightbingo.caller', $saved['androidPackageName']);
         self::assertSame('AB12CD34', $saved['castAppId']);
         self::assertSame('AB12CD34', SettingsRepo::getEffectiveCastAppId($pdo));
 
@@ -586,7 +586,7 @@ final class AdminAndInfraTest extends TestCase
             'siteName' => '   ',
             'clearFavicon' => true,
         ]);
-        self::assertSame('Ultimate Bingo Party', $saved2['siteName']);
+        self::assertSame('Spotlight Bingo', $saved2['siteName']);
         self::assertSame('', $saved2['faviconUrl']);
 
         // Invalid emailFromAddress -> 400

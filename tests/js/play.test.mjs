@@ -340,7 +340,7 @@ describe('card-renderer.js', () => {
 
     const texts = env.ctxSpies.fillText.mock.calls.map((c) => c[0]);
     expect(texts).toContain('FREE');
-    expect(texts).toContain('Powered by Ultimate Bingo Party');
+    expect(texts).toContain('Powered by Spotlight Bingo');
     expect(texts.some((t) => String(t).includes('Card #123456'))).toBe(true);
 
     env.ctxSpies.fillText.mockClear();
@@ -357,7 +357,7 @@ describe('card-renderer.js', () => {
 
     const texts2 = env.ctxSpies.fillText.mock.calls.map((c) => c[0]);
     expect(texts2).not.toContain('FREE');
-    expect(texts2).not.toContain('Powered by Ultimate Bingo Party');
+    expect(texts2).not.toContain('Powered by Spotlight Bingo');
     expect(texts2.some((t) => String(t).startsWith('#'))).toBe(true);
   });
 
@@ -1305,5 +1305,82 @@ describe('play.js — multi-card navigation, heartbeat, claims & disqualificatio
     document.getElementById('btnPayCheckout').click();
     await flushAsync(6);
     expect(document.getElementById('buyPaymentNotice').textContent).toMatch(/Network error/i);
+  });
+
+  it('clears previous-round daubs when embedded host reloads after New Round (Keep Cards) + added card, while preserving mid-round daubs', async () => {
+    env = setupEnvironment('http://localhost/play/?code=HOST&embedded=1&hostName=Host&hostSeeds=111111,222222#hostToken=host-tok-1234567890');
+    // Seed Round 1 localStorage with daubs on seed 111111
+    localStorage.setItem('bingo-studio-v2-player:HOST', JSON.stringify({
+      code: 'HOST',
+      cards: [{ seed: 111111, marked: [0, 1, 2, 12] }],
+      viewMode: 'single',
+      activeCardIdx: 0,
+      roundNumber: 1,
+      boardResetSeq: 0
+    }));
+
+    const game = makeGame({ code: 'HOST', roundNumber: 2, boardResetSeq: 1, drawnCount: 0 });
+    mockFetchRoutes([
+      ['/api/v1/play/issue-card', jsonResponse({
+        ok: true,
+        game,
+        seeds: [111111, 222222],
+        playerToken: 'host-tok-1234567890',
+        displayName: 'Host',
+        roundNumber: 2,
+        boardResetSeq: 1,
+        drawnCount: 0,
+        minDrawsForBingo: 4
+      })],
+      ['assets/live/HOST.json', jsonResponse(makeHeartbeat({ d: 0, r: 2, br: 1 }))]
+    ]);
+
+    loadPlayScript();
+    await flushAsync(12);
+
+    // Round 1 daubs (0, 1, 2) must be cleared; only FREE space (12) remains on each card
+    const storedAfterReset = JSON.parse(localStorage.getItem('bingo-studio-v2-player:HOST'));
+    expect(storedAfterReset.roundNumber).toBe(2);
+    expect(storedAfterReset.boardResetSeq).toBe(1);
+    expect(storedAfterReset.cards).toEqual([
+      { seed: 111111, marked: [12] },
+      { seed: 222222, marked: [12] }
+    ]);
+
+    // Now simulate a mid-round daub on Round 2 / br=1 and reload within the SAME round
+    env = setupEnvironment('http://localhost/play/?code=HOST&embedded=1&hostName=Host&hostSeeds=111111,222222#hostToken=host-tok-1234567890');
+    localStorage.setItem('bingo-studio-v2-player:HOST', JSON.stringify({
+      code: 'HOST',
+      cards: [
+        { seed: 111111, marked: [4, 12] },
+        { seed: 222222, marked: [7, 12] }
+      ],
+      viewMode: 'stacked',
+      activeCardIdx: 0,
+      roundNumber: 2,
+      boardResetSeq: 1
+    }));
+    mockFetchRoutes([
+      ['/api/v1/play/issue-card', jsonResponse({
+        ok: true,
+        game,
+        seeds: [111111, 222222],
+        playerToken: 'host-tok-1234567890',
+        displayName: 'Host',
+        roundNumber: 2,
+        boardResetSeq: 1,
+        drawnCount: 0,
+        minDrawsForBingo: 4
+      })],
+      ['assets/live/HOST.json', jsonResponse(makeHeartbeat({ d: 0, r: 2, br: 1 }))]
+    ]);
+    loadPlayScript();
+    await flushAsync(12);
+
+    const storedSameRound = JSON.parse(localStorage.getItem('bingo-studio-v2-player:HOST'));
+    expect(storedSameRound.cards).toEqual([
+      { seed: 111111, marked: [4, 12] },
+      { seed: 222222, marked: [7, 12] }
+    ]);
   });
 });

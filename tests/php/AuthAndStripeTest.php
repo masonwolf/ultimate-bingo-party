@@ -343,7 +343,7 @@ final class AuthAndStripeTest extends TestCase
         $this->assertStringContainsString('period=30', $uri);
 
         $defaultUri = Totp::buildOtpAuthUri('   ', '', 'JBSWY3DPEHPK');
-        $this->assertStringStartsWith('otpauth://totp/Ultimate%20Bingo%20Party:admin?', $defaultUri);
+        $this->assertStringStartsWith('otpauth://totp/Spotlight%20Bingo:admin?', $defaultUri);
 
         $codes = Totp::generateRecoveryCodes(8);
         $this->assertCount(8, $codes);

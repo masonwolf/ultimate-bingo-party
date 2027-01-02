@@ -1,12 +1,12 @@
 <#
 .SYNOPSIS
-    Builds a self-hosted / no-Pro Android APK configured for any Ultimate Bingo Party server domain.
+    Builds a self-hosted / no-Pro Android APK configured for any Spotlight Bingo server domain.
 .PARAMETER Domain
-    Target server hostname (e.g. spotlightbingo.com). Required.
+    Target server hostname (e.g. bingo.example.com). Required.
 .PARAMETER AppName
-    Display name for the launcher icon (default: "UBP Self-Hosted").
+    Display name for the launcher icon (default: "Spotlight Self-Hosted").
 .PARAMETER AppIdSuffix
-    Application ID suffix appended to party.ultimatebingo.caller (default: ".selfhosted").
+    Application ID suffix appended to com.spotlightbingo.caller (default: ".selfhosted").
 .PARAMETER CastAppId
     Optional Google Cast Custom Web Receiver App ID.
 .PARAMETER Install
@@ -15,7 +15,7 @@
 param(
     [Parameter(Mandatory = $true)]
     [string]$Domain,
-    [string]$AppName = 'UBP Self-Hosted',
+    [string]$AppName = 'Spotlight Self-Hosted',
     [string]$AppIdSuffix = '.selfhosted',
     [string]$CastAppId = '',
     [switch]$Install
@@ -34,10 +34,10 @@ Push-Location $androidDir
 try {
     $gradleArgs = @(
         'assembleSelfHosted',
-        "-PubpHost=$cleanDomain",
-        "-PubpAppName=$AppName",
-        "-PubpAppIdSuffix=$AppIdSuffix",
-        "-PubpCastAppId=$CastAppId"
+        "-PsbHost=$cleanDomain",
+        "-PsbAppName=$AppName",
+        "-PsbAppIdSuffix=$AppIdSuffix",
+        "-PsbCastAppId=$CastAppId"
     )
     & .\gradlew.bat @gradleArgs
     if ($LASTEXITCODE -ne 0) {

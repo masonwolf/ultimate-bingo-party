@@ -59,9 +59,9 @@ final class Mailer
 
         $provider = strtolower(trim((string)($cfg['emailProvider'] ?? 'smtp')));
         $fromEmail = trim((string)$cfg['emailFromAddress']);
-        $fromName = trim((string)($cfg['emailFromName'] ?? 'Ultimate Bingo Party'));
+        $fromName = trim((string)($cfg['emailFromName'] ?? 'Spotlight Bingo'));
         if ($fromName === '') {
-            $fromName = 'Ultimate Bingo Party';
+            $fromName = 'Spotlight Bingo';
         }
 
         return match ($provider) {

@@ -129,7 +129,7 @@ final class Totp
      */
     public static function buildOtpAuthUri(string $issuer, string $accountName, string $secret): string
     {
-        $cleanIssuer = trim($issuer) !== '' ? trim($issuer) : 'Ultimate Bingo Party';
+        $cleanIssuer = trim($issuer) !== '' ? trim($issuer) : 'Spotlight Bingo';
         $cleanAccount = trim($accountName) !== '' ? trim($accountName) : 'admin';
         $label = rawurlencode($cleanIssuer) . ':' . rawurlencode($cleanAccount);
         $query = http_build_query([

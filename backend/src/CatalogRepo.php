@@ -1134,6 +1134,16 @@ final class CatalogRepo
             Http::json(400, ['ok' => false, 'error' => $msg]);
         }
 
+        return self::importPacksZipFromPath($pdo, $adminId, $tmpName, $conflictMode);
+    }
+
+    /**
+     * Imports a validated local .zip path (called by importPacksZip after upload verification).
+     *
+     * @return array<string, mixed>
+     */
+    private static function importPacksZipFromPath(PDO $pdo, int $adminId, string $tmpName, string $conflictMode = 'ask'): array
+    {
         $mode = in_array($conflictMode, ['ask', 'overwrite', 'copy', 'skip'], true) ? $conflictMode : 'ask';
         $stagingDir = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'bingo_pack_import_' . bin2hex(random_bytes(8));
         if (!@mkdir($stagingDir, 0700, true)) {

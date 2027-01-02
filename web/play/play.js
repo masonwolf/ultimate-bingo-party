@@ -129,12 +129,22 @@
     return '$' + (n / 100).toFixed(2);
   }
 
+  function siteRootUrl() {
+    try {
+      const u = new URL(window.location.href);
+      return /\/play(\/|$)/i.test(u.pathname) ? new URL('../', u) : new URL('./', u);
+    } catch (e) {
+      return null;
+    }
+  }
+
   function resolveAssetUrl(ref) {
     const s = String(ref || '').trim();
     if (!s) return '';
     if (/^https?:\/\//i.test(s) || /^data:/i.test(s) || s.startsWith('/')) return s;
     try {
-      return new URL(s, window.location.href).href;
+      const root = siteRootUrl();
+      return new URL(s, root ? root.href : window.location.href).href;
     } catch (e) {
       return s;
     }
@@ -142,17 +152,19 @@
 
   function apiUrl(path) {
     try {
-      return new URL('api/v1' + path, window.location.href).href;
+      const root = siteRootUrl();
+      return new URL('api/v1' + path, root ? root.href : window.location.href).href;
     } catch (e) {
-      return 'api/v1' + path;
+      return '../api/v1' + path;
     }
   }
 
   function liveHeartbeatUrl(code) {
     try {
-      return new URL('assets/live/' + encodeURIComponent(code) + '.json', window.location.href).href;
+      const root = siteRootUrl();
+      return new URL('assets/live/' + encodeURIComponent(code) + '.json', root ? root.href : window.location.href).href;
     } catch (e) {
-      return 'assets/live/' + encodeURIComponent(code) + '.json';
+      return '../assets/live/' + encodeURIComponent(code) + '.json';
     }
   }
 
@@ -810,11 +822,19 @@
           });
         if (cleanCards.length > 0) {
           const savedIdx = Number(parsed.activeCardIdx);
+          const savedRound = Number.isFinite(Number(parsed.roundNumber)) && Number(parsed.roundNumber) >= 1
+            ? Math.floor(Number(parsed.roundNumber))
+            : null;
+          const savedBr = (parsed.boardResetSeq !== undefined && parsed.boardResetSeq !== null && Number.isFinite(Number(parsed.boardResetSeq)) && Number(parsed.boardResetSeq) >= 0)
+            ? Math.floor(Number(parsed.boardResetSeq))
+            : null;
           return {
             code: parsed.code || code,
             cards: cleanCards,
             viewMode: parsed.viewMode === 'single' ? 'single' : 'stacked',
-            activeCardIdx: (Number.isInteger(savedIdx) && savedIdx >= 0 && savedIdx < cleanCards.length) ? savedIdx : 0
+            activeCardIdx: (Number.isInteger(savedIdx) && savedIdx >= 0 && savedIdx < cleanCards.length) ? savedIdx : 0,
+            roundNumber: savedRound,
+            boardResetSeq: savedBr
           };
         }
       }
@@ -843,6 +863,8 @@
       }),
       viewMode: multiCardViewMode,
       activeCardIdx: activeCardIdx,
+      roundNumber: currentRound,
+      boardResetSeq: currentBoardResetSeq,
       updatedAt: Date.now()
     };
     try {
@@ -953,7 +975,7 @@
 
     dom.buyCodeBadge.textContent = 'GAME ' + info.code;
     dom.buyPricePill.textContent = formatUsdCents(info.cardPriceCents) + ' / card';
-    dom.buyGameTitle.textContent = info.gameTitle || info.libraryName || 'Ultimate Bingo Party';
+    dom.buyGameTitle.textContent = info.gameTitle || info.libraryName || 'Spotlight Bingo';
 
     if (existingCount > 0) {
       dom.buySubtitle.textContent = 'Add additional digital bingo cards to your hand before the round begins.';
@@ -1081,8 +1103,13 @@
   function buildActiveCards(game, issuedSeeds, preferredViewMode) {
     const tpl = getMergedTemplate(game);
     const saved = loadSavedPlayerSession(game.code);
+    const savedIsStaleRound = Boolean(saved) && (
+      (saved.boardResetSeq !== null && saved.boardResetSeq < currentBoardResetSeq) ||
+      (saved.roundNumber !== null && saved.roundNumber < currentRound) ||
+      (saved.boardResetSeq === null && saved.roundNumber === null && (currentBoardResetSeq > 0 || currentRound > 1))
+    );
     const savedBySeed = new Map();
-    if (saved && Array.isArray(saved.cards)) {
+    if (saved && !savedIsStaleRound && Array.isArray(saved.cards)) {
       saved.cards.forEach(function (c) { savedBySeed.set(c.seed >>> 0, c.marked); });
     }
 
@@ -1727,9 +1754,11 @@
   if (dom.btnJoinAsDisplay) {
     dom.btnJoinAsDisplay.addEventListener('click', function () {
       const code = sanitizeCode(dom.joinCodeInput.value);
-      window.location.href = code.length >= 3
+      const root = siteRootUrl();
+      const target = code.length >= 3
         ? ('display/?code=' + encodeURIComponent(code))
         : 'display/';
+      window.location.href = root ? new URL(target, root.href).href : ('../' + target);
     });
   }
 
@@ -1854,8 +1883,8 @@
     if (!activeGame) return;
     showBuyView({
       code: activeGame.code,
-      gameTitle: activeGame.gameTitle || activeGame.libraryName || 'Ultimate Bingo Party',
-      libraryName: activeGame.libraryName || 'Ultimate Bingo Party',
+      gameTitle: activeGame.gameTitle || activeGame.libraryName || 'Spotlight Bingo',
+      libraryName: activeGame.libraryName || 'Spotlight Bingo',
       started: Boolean(activeGame.started),
       cardPriceCents: Number(activeGame.cardPriceCents) || 0,
       maxCardsPerPlayer: Number(activeGame.maxCardsPerPlayer) || 1

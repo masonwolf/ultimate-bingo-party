@@ -1297,7 +1297,7 @@ final class Auth
     }
 
     public const GUEST_USERNAME = 'guest';
-    public const GUEST_EMAIL = 'guest@ultimatebingo.party';
+    public const GUEST_EMAIL = 'guest@spotlightbingo.com';
 
     /**
      * Ensures the canonical `guest` profile account exists and, on first creation

@@ -1,0 +1,105 @@
+name: SpotlightBingo
+options:
+  bundleIdPrefix: com.spotlightbingo
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+  defaultConfig: Stage
+
+configs:
+  Stage: debug
+  Prod: release
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    SUPPORTS_MACCATALYST: NO
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    GENERATE_INFOPLIST_FILE: NO
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    ENABLE_TESTABILITY: YES
+  configs:
+    Stage:
+      PRODUCT_BUNDLE_IDENTIFIER: com.spotlightbingo.caller.stage
+      UBP_APP_NAME: "Spotlight Stage"
+      UBP_HOST: stage.spotlightbingo.com
+      UBP_CAST_APP_ID: 85CFF561
+      UBP_ENVIRONMENT: stage
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: "DEBUG STAGE"
+    Prod:
+      PRODUCT_BUNDLE_IDENTIFIER: com.spotlightbingo.caller
+      UBP_APP_NAME: "Spotlight Bingo"
+      UBP_HOST: spotlightbingo.com
+      UBP_CAST_APP_ID: 88356940
+      UBP_ENVIRONMENT: prod
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: "PROD"
+
+packages:
+  GoogleCast:
+    url: https://github.com/googlecast/google-cast-ios-sdk
+    from: "4.8.6"
+
+targets:
+  SpotlightBingo:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+        excludes:
+          - Info.plist
+      - path: Resources
+    dependencies:
+      - package: GoogleCast
+        product: GoogleCastDynamic
+    settings:
+      base:
+        INFOPLIST_FILE: Sources/Info.plist
+        PRODUCT_NAME: SpotlightBingo
+
+  SpotlightBingoTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: SpotlightBingo
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/SpotlightBingo.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/SpotlightBingo"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+
+schemes:
+  SpotlightBingoStage:
+    build:
+      targets:
+        SpotlightBingo: all
+        SpotlightBingoTests: [test]
+    run:
+      config: Stage
+    test:
+      config: Stage
+      gatherCoverageData: true
+      targets:
+        - SpotlightBingoTests
+    archive:
+      config: Stage
+
+  SpotlightBingoProd:
+    build:
+      targets:
+        SpotlightBingo: all
+        SpotlightBingoTests: [test]
+    run:
+      config: Prod
+    test:
+      config: Prod
+      gatherCoverageData: true
+      targets:
+        - SpotlightBingoTests
+    archive:
+      config: Prod

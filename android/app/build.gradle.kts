@@ -7,11 +7,11 @@ plugins {
 }
 
 android {
-    namespace = "party.ultimatebingo.caller"
+    namespace = "com.spotlightbingo.caller"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "party.ultimatebingo.caller"
+        applicationId = "com.spotlightbingo.caller"
         minSdk = 26
         targetSdk = 36
         versionCode = 6
@@ -20,7 +20,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Registered Google Cast Custom Web Receiver App ID
-        buildConfigField("String", "CAST_APP_ID", "\"1FFED2B5\"")
+        buildConfigField("String", "CAST_APP_ID", "\"88356940\"")
         buildConfigField("String", "CAST_NAMESPACE", "\"urn:x-cast:com.custombingo.game\"")
         buildConfigField("boolean", "PRO_FEATURES_ENABLED", "true")
         buildConfigField("boolean", "ALLOW_CUSTOM_SERVER", "false")
@@ -29,9 +29,9 @@ android {
     buildTypes {
         debug {
             // Hard-coded production backend URL (no manual server URL field in app UI)
-            manifestPlaceholders["appHost"] = "ultimatebingo.party"
-            buildConfigField("String", "API_BASE_URL", "\"https://ultimatebingo.party/api/v1\"")
-            buildConfigField("String", "PLAY_BASE_URL", "\"https://ultimatebingo.party\"")
+            manifestPlaceholders["appHost"] = "spotlightbingo.com"
+            buildConfigField("String", "API_BASE_URL", "\"https://spotlightbingo.com/api/v1\"")
+            buildConfigField("String", "PLAY_BASE_URL", "\"https://spotlightbingo.com\"")
         }
         create("stage") {
             initWith(getByName("debug"))
@@ -39,11 +39,11 @@ android {
             applicationIdSuffix = ".stage"
             versionNameSuffix = "-stage"
             matchingFallbacks += listOf("debug")
-            manifestPlaceholders["appHost"] = "stage.ultimatebingo.party"
-            resValue("string", "app_name", "UBP Stage")
+            manifestPlaceholders["appHost"] = "stage.spotlightbingo.com"
+            resValue("string", "app_name", "Spotlight Stage")
             buildConfigField("String", "CAST_APP_ID", "\"85CFF561\"")
-            buildConfigField("String", "API_BASE_URL", "\"https://stage.ultimatebingo.party/api/v1\"")
-            buildConfigField("String", "PLAY_BASE_URL", "\"https://stage.ultimatebingo.party\"")
+            buildConfigField("String", "API_BASE_URL", "\"https://stage.spotlightbingo.com/api/v1\"")
+            buildConfigField("String", "PLAY_BASE_URL", "\"https://stage.spotlightbingo.com\"")
         }
         release {
             isMinifyEnabled = true
@@ -54,18 +54,18 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            manifestPlaceholders["appHost"] = "ultimatebingo.party"
-            buildConfigField("String", "API_BASE_URL", "\"https://ultimatebingo.party/api/v1\"")
-            buildConfigField("String", "PLAY_BASE_URL", "\"https://ultimatebingo.party\"")
+            manifestPlaceholders["appHost"] = "spotlightbingo.com"
+            buildConfigField("String", "API_BASE_URL", "\"https://spotlightbingo.com/api/v1\"")
+            buildConfigField("String", "PLAY_BASE_URL", "\"https://spotlightbingo.com\"")
         }
         create("selfHosted") {
             initWith(getByName("release"))
-            val shHost = (project.findProperty("ubpHost") as String?)?.trim()?.removePrefix("https://")?.removePrefix("http://")?.trimEnd('/') ?: ""
-            val shAppIdSuffix = (project.findProperty("ubpAppIdSuffix") as String?)?.trim()
+            val shHost = ((project.findProperty("sbHost") ?: project.findProperty("ubpHost")) as String?)?.trim()?.removePrefix("https://")?.removePrefix("http://")?.trimEnd('/') ?: ""
+            val shAppIdSuffix = ((project.findProperty("sbAppIdSuffix") ?: project.findProperty("ubpAppIdSuffix")) as String?)?.trim()
                 ?.takeIf { it.isNotEmpty() } ?: ".selfhosted"
-            val shAppName = (project.findProperty("ubpAppName") as String?)?.trim()
-                ?.takeIf { it.isNotEmpty() } ?: "UBP Self-Hosted"
-            val shCastAppId = (project.findProperty("ubpCastAppId") as String?)?.trim() ?: ""
+            val shAppName = ((project.findProperty("sbAppName") ?: project.findProperty("ubpAppName")) as String?)?.trim()
+                ?.takeIf { it.isNotEmpty() } ?: "Spotlight Self-Hosted"
+            val shCastAppId = ((project.findProperty("sbCastAppId") ?: project.findProperty("ubpCastAppId")) as String?)?.trim() ?: ""
             val shPlayUrl = if (shHost.isNotEmpty()) "https://$shHost" else ""
             val shApiUrl = if (shHost.isNotEmpty()) "https://$shHost/api/v1" else ""
             applicationIdSuffix = shAppIdSuffix
@@ -100,6 +100,10 @@ android {
         unitTests.isReturnDefaultValues = true
         unitTests.all {
             it.maxHeapSize = "1536m"
+            it.extensions.configure(org.gradle.testing.jacoco.plugins.JacocoTaskExtension::class.java) {
+                isIncludeNoLocationClasses = true
+                excludes = listOf("jdk.internal.*")
+            }
         }
     }
 

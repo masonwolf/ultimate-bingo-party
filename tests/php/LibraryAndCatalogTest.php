@@ -843,4 +843,139 @@ final class LibraryAndCatalogTest extends TestCase
         $missing = TestHelper::captureHttp(static fn () => LibraryRepo::shuffleForUser($pdo, $user, 999999));
         $this->assertSame(404, $missing['status']);
     }
+
+    public function testImportPacksZipFreshConflictSkipOverwriteCopyAndValidation(): void
+    {
+        $pdo = TestHelper::pdo();
+        $admin = TestHelper::createUser('zip-admin@example.com', 'zipadmin', 'owner', 'pro');
+        $adminId = (int)$admin['id'];
+
+        $slug = 'zip-test-pack';
+        $tmpZip = tempnam(sys_get_temp_dir(), 'bingo_zimp_') . '.zip';
+        $badZip = tempnam(sys_get_temp_dir(), 'bingo_zbad_') . '.zip';
+        $slipZip = tempnam(sys_get_temp_dir(), 'bingo_zslip_') . '.zip';
+        $noManifestZip = tempnam(sys_get_temp_dir(), 'bingo_zno_') . '.zip';
+
+        $pngBytes = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', true);
+        $csvRows = ["number,label,image,column"];
+        for ($i = 1; $i <= 25; $i++) {
+            $img = ($i === 1) ? 'images/one.png' : (($i === 2) ? 'https://example.com/two.png' : '');
+            $col = ($i <= 5) ? $i : '';
+            $csvRows[] = "{$i},\"Zip Item {$i}\",\"{$img}\",{$col}";
+        }
+        $csv = implode("\n", $csvRows) . "\n";
+
+        $makeZip = static function (string $path, array $entries): void {
+            $z = new \ZipArchive();
+            $res = $z->open($path, \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
+            if ($res !== true) {
+                throw new \RuntimeException('Could not create test zip: ' . $path);
+            }
+            foreach ($entries as $name => $content) {
+                $z->addFromString($name, $content);
+            }
+            $z->close();
+        };
+
+        $curatedRoot = dirname(__DIR__, 2) . '/web/assets/curated';
+        $removeDir = static function (string $dir): void {
+            if (!is_dir($dir)) {
+                return;
+            }
+            $it = new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+                \RecursiveIteratorIterator::CHILD_FIRST
+            );
+            foreach ($it as $f) {
+                $f->isDir() ? @rmdir($f->getPathname()) : @unlink($f->getPathname());
+            }
+            @rmdir($dir);
+        };
+
+        try {
+            $makeZip($tmpZip, [
+                "{$slug}/manifest.json" => (string)json_encode([
+                    'name' => 'Zip Test Pack',
+                    'slug' => $slug,
+                    'description' => 'Imported from zip',
+                    'accessTier' => 'free',
+                    'allowShuffle' => true,
+                    'defaultColumns' => ['labels' => ['B', 'I', 'N', 'G', 'O']],
+                    'defaultCallReveal' => ['showColumn' => true, 'showLabel' => true],
+                ]),
+                "{$slug}/items.csv" => $csv,
+                "{$slug}/images/one.png" => (string)$pngBytes,
+                "{$slug}/images/ignored.txt" => 'ignore me',
+                "__MACOSX/junk" => 'junk',
+            ]);
+
+            // 0. Upload error guards on public importPacksZip
+            $noFile = TestHelper::captureHttp(static fn () => CatalogRepo::importPacksZip($pdo, $adminId, ['error' => UPLOAD_ERR_NO_FILE]));
+            $this->assertSame(400, $noFile['status']);
+            $tooBig = TestHelper::captureHttp(static fn () => CatalogRepo::importPacksZip($pdo, $adminId, ['error' => UPLOAD_ERR_INI_SIZE]));
+            $this->assertSame(400, $tooBig['status']);
+            $partial = TestHelper::captureHttp(static fn () => CatalogRepo::importPacksZip($pdo, $adminId, ['error' => UPLOAD_ERR_PARTIAL]));
+            $this->assertSame(400, $partial['status']);
+
+            $importFromPath = new \ReflectionMethod(CatalogRepo::class, 'importPacksZipFromPath');
+            $importFromPath->setAccessible(true);
+
+            // 1. Fresh import succeeds with image stored and HTTPS image preserved
+            $res = $importFromPath->invoke(null, $pdo, $adminId, $tmpZip, 'ask');
+            $this->assertTrue($res['ok']);
+            $this->assertCount(1, $res['imported']);
+            $this->assertSame($slug, $res['imported'][0]['slug']);
+            $this->assertSame(25, $res['imported'][0]['itemCount']);
+
+            // 2. Ask mode detects conflict -> 409
+            $conflict = $importFromPath->invoke(null, $pdo, $adminId, $tmpZip, 'ask');
+            $this->assertFalse($conflict['ok']);
+            $this->assertSame(409, $conflict['httpStatus']);
+            $this->assertTrue($conflict['needsConflictResolution']);
+            $this->assertCount(1, $conflict['conflicts']);
+
+            // 3. Skip mode skips duplicate
+            $skipRes = $importFromPath->invoke(null, $pdo, $adminId, $tmpZip, 'skip');
+            $this->assertTrue($skipRes['ok']);
+            $this->assertSame([], $skipRes['imported']);
+            $this->assertSame([$slug], $skipRes['skipped']);
+
+            // 4. Overwrite mode updates existing pack
+            $overRes = $importFromPath->invoke(null, $pdo, $adminId, $tmpZip, 'overwrite');
+            $this->assertTrue($overRes['ok']);
+            $this->assertSame($res['imported'][0]['id'], $overRes['imported'][0]['id']);
+
+            // 5. Copy mode creates -copy-2 pack
+            $copyRes = $importFromPath->invoke(null, $pdo, $adminId, $tmpZip, 'copy');
+            $this->assertTrue($copyRes['ok']);
+            $this->assertSame($slug . '-copy-2', $copyRes['imported'][0]['slug']);
+
+            // 6. Export zip single pack & verify valid archive created
+            $exp = CatalogRepo::exportPacksZip($pdo, [(int)$res['imported'][0]['id']]);
+            $this->assertSame(1, $exp['packCount']);
+            $this->assertFileExists($exp['zipPath']);
+            @unlink($exp['zipPath']);
+
+            // 7. Corrupted archive -> 400
+            file_put_contents($badZip, 'not a zip');
+            $badRes = TestHelper::captureHttp(static fn () => $importFromPath->invoke(null, $pdo, $adminId, $badZip, 'ask'));
+            $this->assertSame(400, $badRes['status']);
+
+            // 8. Zip-slip entry rejected -> 400
+            $makeZip($slipZip, ['../evil.txt' => 'boom']);
+            $slipRes = TestHelper::captureHttp(static fn () => $importFromPath->invoke(null, $pdo, $adminId, $slipZip, 'ask'));
+            $this->assertSame(400, $slipRes['status']);
+
+            // 9. No manifest.json -> 400
+            $makeZip($noManifestZip, ['readme.txt' => 'hello']);
+            $noManRes = TestHelper::captureHttp(static fn () => $importFromPath->invoke(null, $pdo, $adminId, $noManifestZip, 'ask'));
+            $this->assertSame(400, $noManRes['status']);
+        } finally {
+            foreach ([$tmpZip, $badZip, $slipZip, $noManifestZip] as $zf) {
+                @unlink($zf);
+            }
+            $removeDir($curatedRoot . '/' . $slug);
+            $removeDir($curatedRoot . '/' . $slug . '-copy-2');
+        }
+    }
 }

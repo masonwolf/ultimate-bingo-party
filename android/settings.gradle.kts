@@ -23,5 +23,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "UltimateBingoCaller"
+rootProject.name = "SpotlightBingoCaller"
 include(":app")

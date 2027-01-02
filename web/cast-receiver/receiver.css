@@ -59,6 +59,19 @@ html, body {
   cursor: none;
 }
 
+/* Fullscreen silent keep-awake video (keeps smart TV OS screensavers suppressed) */
+.keep-awake-video {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  object-fit: fill;
+  opacity: 0.01;
+  pointer-events: none;
+  z-index: 10000;
+}
+
 /* ==================== AUTO-DRAW TIMER BAR (BOTTOM, OVERSCAN-SAFE, RIGHT-TO-LEFT) ==================== */
 .auto-draw-timer-wrap {
   position: fixed;
@@ -459,6 +472,7 @@ body.theme-light .tv-code-val { background: #1e3a8a; color: #ffffff; }
 }
 
 .stage-qr-heading {
+  font-size: 2.5vw;
   font-size: clamp(22px, 2.5vw, 38px);
   font-weight: 900;
   line-height: 1.1;
@@ -486,6 +500,7 @@ body.theme-light .tv-code-val { background: #1e3a8a; color: #ffffff; }
 }
 
 .stage-qr-cta {
+  font-size: 1.6vw;
   font-size: clamp(17px, 1.6vw, 26px);
   font-weight: 800;
   color: var(--d-text);
@@ -866,6 +881,7 @@ body.theme-light .tv-code-val { background: #1e3a8a; color: #ffffff; }
 
 .result-overlay-title {
   white-space: nowrap;
+  font-size: 7.5vw;
   font-size: clamp(44px, 7.5vw, 108px);
   font-weight: 900;
   line-height: 1;
@@ -880,6 +896,16 @@ body.theme-light .tv-code-val { background: #1e3a8a; color: #ffffff; }
 
 .result-overlay.is-bingo .result-overlay-title {
   animation: bingoFlash var(--flash-speed, 0.65s) ease-in-out infinite alternate;
+}
+
+.result-overlay.is-bingo:not(.has-verified-card) .result-overlay-title {
+  font-size: 13vw;
+  font-size: clamp(84px, 14vw, 210px);
+}
+
+.result-overlay.is-bingo:not(.has-verified-card) .result-overlay-player {
+  font-size: 7vw;
+  font-size: clamp(48px, 7.5vw, 128px);
 }
 
 .result-overlay.is-no-bingo .result-overlay-title {
@@ -899,6 +925,7 @@ body.theme-light .tv-code-val { background: #1e3a8a; color: #ffffff; }
 }
 
 .result-overlay-player {
+  font-size: 3.2vw;
   font-size: clamp(24px, 3.2vw, 48px);
   font-weight: 900;
   line-height: 1.02;
@@ -1194,6 +1221,7 @@ body.theme-hall .session-outro-overlay {
 
 .session-outro-heading {
   margin: 0;
+  font-size: 5.4vw;
   font-size: clamp(40px, 5.4vw, 88px);
   font-weight: 900;
   letter-spacing: -0.01em;
@@ -1202,6 +1230,7 @@ body.theme-hall .session-outro-overlay {
 
 .session-outro-sub {
   margin: 14px 0 0;
+  font-size: 2vw;
   font-size: clamp(18px, 2vw, 32px);
   font-weight: 600;
   letter-spacing: 0.02em;

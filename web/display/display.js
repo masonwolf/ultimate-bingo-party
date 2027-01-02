@@ -789,7 +789,8 @@
         li.className = 'round-summary-item';
         const left = document.createElement('span');
         left.className = 'round-summary-rank-name';
-        const pName = String((w && (w.playerName || w.displayName)) || 'Player').toUpperCase();
+        const rawName = String((w && (w.playerName || w.displayName)) || '').trim();
+        const pName = (rawName || (w && w.winningSeed ? ('Card #' + Number(w.winningSeed)) : 'Player')).toUpperCase();
         left.textContent = (idx + 1) + '. ' + pName;
         li.appendChild(left);
         if (w && w.linesText) {
@@ -835,7 +836,7 @@
     }
     if (!sessionOutroQrRendered && dom.sessionOutroQrBox && window.BingoQR) {
       try {
-        dom.sessionOutroQrBox.innerHTML = window.BingoQR.toSvgString('https://ultimatebingoparty.com', { quietZone: 4 });
+        dom.sessionOutroQrBox.innerHTML = window.BingoQR.toSvgString('https://spotlightbingo.com', { quietZone: 4 });
         sessionOutroQrRendered = true;
       } catch (e) {
         dom.sessionOutroQrBox.innerHTML = '';
@@ -1102,16 +1103,16 @@
 
   function buildFallbackJoinUrl(code) {
     try {
-      const base = new URL('../', window.location.href);
+      const base = new URL('../play/', window.location.href);
       if (base.protocol === 'http:' || base.protocol === 'https:') {
         if (code) base.searchParams.set('code', code);
         return base.toString();
       }
-      const u = new URL('../', window.location.href);
+      const u = new URL('../play/', window.location.href);
       if (code) u.searchParams.set('code', code);
       return u.toString();
     } catch (e) {
-      return code ? ('../?code=' + encodeURIComponent(code)) : '../';
+      return code ? ('../play/?code=' + encodeURIComponent(code)) : '../play/';
     }
   }
 
@@ -1523,15 +1524,15 @@
       joinUrlFull: effectiveStandaloneCode ? buildFallbackJoinUrl(effectiveStandaloneCode) : null,
       joinUrlShort: (function () {
         try {
-          const u = new URL('../', window.location.href);
+          const u = new URL('../play/', window.location.href);
           if (u.protocol === 'http:' || u.protocol === 'https:') {
             const base = u.host + u.pathname.replace(/\/+$/, '');
             return effectiveStandaloneCode ? (base + '?code=' + encodeURIComponent(effectiveStandaloneCode)) : base;
           }
-          const fbHost = (window.location && window.location.host) ? window.location.host : 'ultimatebingo.party';
+          const fbHost = ((window.location && window.location.host) ? window.location.host : 'spotlightbingo.com') + '/play';
           return effectiveStandaloneCode ? (fbHost + '?code=' + encodeURIComponent(effectiveStandaloneCode)) : fbHost;
         } catch (e) {
-          const fbHost = (window.location && window.location.host) ? window.location.host : 'ultimatebingo.party';
+          const fbHost = ((window.location && window.location.host) ? window.location.host : 'spotlightbingo.com') + '/play';
           return effectiveStandaloneCode ? (fbHost + '?code=' + encodeURIComponent(effectiveStandaloneCode)) : fbHost;
         }
       })(),
@@ -1965,7 +1966,7 @@
   let remoteInfoChecked = false;
   const remoteState = {
     inStandby: false,
-    libraryName: 'Ultimate Bingo Party',
+    libraryName: 'Spotlight Bingo',
     hasFreeSpace: true,
     columnLabels: ['B', 'I', 'N', 'G', 'O'],
     columnFullNames: ['', '', '', '', ''],
@@ -2067,7 +2068,7 @@
     const ds = remoteState.displaySettings || {};
     return {
       displayConfig: Object.assign({}, ds, {
-        title: remoteState.libraryName || ds.title || 'ULTIMATE BINGO PARTY',
+        title: remoteState.libraryName || ds.title || 'SPOTLIGHT BINGO',
         showGameCode: true
       }),
       freeSpace: remoteState.hasFreeSpace,
@@ -2076,7 +2077,7 @@
       columnColors: remoteState.columnColors,
       gameCode: remoteState.gameCode || activeRemoteCode,
       joinUrlFull: remoteState.joinUrl || buildFallbackJoinUrl(remoteState.gameCode || activeRemoteCode),
-      joinUrlShort: remoteState.joinUrlShort || ((window.location && window.location.host) ? window.location.host : 'ultimatebingo.party'),
+      joinUrlShort: remoteState.joinUrlShort || (((window.location && window.location.host) ? window.location.host : 'spotlightbingo.com') + '/play'),
       showQrLobby: remoteState.showQrLobby !== false,
       showColumn: remoteState.showColumn !== false,
       waitToShowColumn: Boolean(remoteState.waitToShowColumn),
@@ -2101,7 +2102,7 @@
   function hydrateRemoteState(p) {
     if (!p || typeof p !== 'object') return;
     remoteState.inStandby = Boolean(p.inStandby);
-    if (p.libraryName !== undefined) remoteState.libraryName = String(p.libraryName || 'Ultimate Bingo Party');
+    if (p.libraryName !== undefined) remoteState.libraryName = String(p.libraryName || 'Spotlight Bingo');
     if (typeof p.hasFreeSpace === 'boolean') remoteState.hasFreeSpace = p.hasFreeSpace;
     if (Array.isArray(p.columnLabels)) remoteState.columnLabels = p.columnLabels;
     if (Array.isArray(p.columnFullNames)) remoteState.columnFullNames = p.columnFullNames;
@@ -2336,10 +2337,10 @@
               remotePollFailedCount = 0;
               hasEverConnected = true;
               hydrateRemoteState({
-                libraryName: infoData.info.libraryName || infoData.info.gameTitle || 'Ultimate Bingo Party',
+                libraryName: infoData.info.libraryName || infoData.info.gameTitle || 'Spotlight Bingo',
                 gameCode: code,
                 joinUrl: buildFallbackJoinUrl(code),
-                joinUrlShort: (window.location && window.location.host) ? window.location.host : 'ultimatebingo.party',
+                joinUrlShort: ((window.location && window.location.host) ? window.location.host : 'spotlightbingo.com') + '/play',
                 showQrLobby: true,
                 drawnKeys: [],
                 items: []

@@ -1,11 +1,11 @@
-# Ultimate Bingo Party — Self-Hosting & Installation Guide
+# Spotlight Bingo — Self-Hosting & Installation Guide
 
-This archive is the complete, standalone (open-core, no-Pro-plugin) server package for **Ultimate Bingo Party**. No Composer install, build step, or manual SQL import is required — the database schema initializes automatically on the first API request.
+This archive is the complete, standalone (open-core, no-Pro-plugin) server package for **Spotlight Bingo**. No Composer install, build step, or manual SQL import is required — the database schema initializes automatically on the first API request.
 
 ## License & Attribution
 
-Licensed under the **Ultimate Bingo Party Software License Agreement (EULA)** (see `LICENSE.md` — 1 live production domain per purchased Commercial Self-Hosted License; redistribution, resale, and competing SaaS/hosting services prohibited).
-Deployments must keep the `"Powered by Ultimate Bingo Party"` footer on printed cards, link on electronic player cards, and attribution/QR on End Session screens intact unless covered by a written White-Label Addendum (see `NOTICE`).
+Licensed under the **Spotlight Bingo Software License Agreement (EULA)** (see `LICENSE.md` — 1 live production domain per purchased Commercial Self-Hosted License; redistribution, resale, and competing SaaS/hosting services prohibited).
+Deployments must keep the `"Powered by Spotlight Bingo"` footer on printed cards, link on electronic player cards, and attribution/QR on End Session screens intact unless covered by a written White-Label Addendum (see `NOTICE`).
 
 ## 1. Archive Layout
 
@@ -86,7 +86,7 @@ Create an empty MySQL database and database user with **ALL PRIVILEGES** on that
 
 #### Shared Hosting With Multiple UBP Sites (Important)
 
-If you host more than one Ultimate Bingo Party instance under the same account (e.g., an addon domain), add this line to the **top** of that domain's `.htaccess` so it never inherits another site's `bingo-secrets/config.php`:
+If you host more than one Spotlight Bingo instance under the same account (e.g., an addon domain), add this line to the **top** of that domain's `.htaccess` so it never inherits another site's `bingo-secrets/config.php`:
 
 ```apache
 SetEnv BINGO_CONFIG_PATH /path/outside/public_html/bingo-secrets-yoursite/config.php
@@ -165,7 +165,7 @@ Most URLs automatically follow your **Primary Domain** setting. The only places 
 | --- | --- |
 | `.well-known/assetlinks.json` | Optional Android App Links (`package_name` and `sha256_cert_fingerprints`) if you use a custom Android Caller APK |
 | `config.php` (`cast_app_id`) | Optional default Google Cast Receiver App ID (can also be set in **Admin → Settings**) |
-| `play.html` (`Powered by Ultimate Bingo Party`) | Required attribution link per `NOTICE` — leave intact |
+| `play.html` (`Powered by Spotlight Bingo`) | Required attribution link per `NOTICE` — leave intact |
 
 ## 8. Additional Reference Docs (Included in `docs/`)
 

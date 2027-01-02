@@ -630,13 +630,13 @@ final class SessionRepo
 
         // Join URLs
         $branding = SettingsRepo::getPublicBranding($pdo);
-        $domain = trim((string)($branding['primaryDomain'] ?? 'ultimatebingo.party'));
+        $domain = trim((string)($branding['primaryDomain'] ?? 'spotlightbingo.com'));
         if ($domain === '') {
-            $domain = 'ultimatebingo.party';
+            $domain = 'spotlightbingo.com';
         }
         $domain = preg_replace('/^https?:\/\//i', '', rtrim($domain, '/')) ?? $domain;
-        $joinUrlShort = $domain . '?code=' . $code;
-        $joinUrl = 'https://' . $domain . '/?code=' . $code;
+        $joinUrlShort = $domain . '/play?code=' . $code;
+        $joinUrl = 'https://' . $domain . '/play/?code=' . $code;
 
         // Active players for TV lobby roster
         $roundNumber = max(1, (int)($row['round_number'] ?? 1));
@@ -3070,14 +3070,14 @@ final class SessionRepo
         $orderId = (int)$pdo->lastInsertId();
 
         $branding = SettingsRepo::getPublicBranding($pdo);
-        $domain = trim((string)($branding['primaryDomain'] ?? 'ultimatebingo.party'));
+        $domain = trim((string)($branding['primaryDomain'] ?? 'spotlightbingo.com'));
         if ($domain === '') {
-            $domain = 'ultimatebingo.party';
+            $domain = 'spotlightbingo.com';
         }
         $domain = preg_replace('/^https?:\/\//i', '', rtrim($domain, '/')) ?? $domain;
 
-        $successUrl = 'https://' . $domain . '/?code=' . rawurlencode($code) . '&checkoutSuccess=1&orderId=' . $orderId;
-        $cancelUrl = 'https://' . $domain . '/?code=' . rawurlencode($code) . '&checkoutCanceled=1';
+        $successUrl = 'https://' . $domain . '/play/?code=' . rawurlencode($code) . '&checkoutSuccess=1&orderId=' . $orderId;
+        $cancelUrl = 'https://' . $domain . '/play/?code=' . rawurlencode($code) . '&checkoutCanceled=1';
 
         try {
             $stripeSess = StripeClient::createCheckoutSession($pdo, [

@@ -186,6 +186,12 @@
       if (currentSession) {
         const stop = window.confirm('Disconnect from "' + (getDeviceName() || 'Chromecast') + '"?');
         if (stop) {
+          let exitTimer = null;
+          await Promise.race([
+            sendMessage('EXIT', {}),
+            new Promise(function (resolve) { exitTimer = setTimeout(resolve, 150); })
+          ]);
+          if (exitTimer !== null) clearTimeout(exitTimer);
           ctx.endCurrentSession(true);
         }
         return;

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Delete Account — Ultimate Bingo Party</title>
+  <title>Delete Account — Spotlight Bingo</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=1" />
   <style>
     :root {
@@ -178,12 +178,12 @@
   <div class="wrap">
     <a class="brand" href="./">
       <div class="brand-icon" aria-hidden="true">B</div>
-      <div class="brand-name">Ultimate Bingo Party</div>
+      <div class="brand-name">Spotlight Bingo</div>
     </a>
 
     <div class="card">
       <h1>Delete Your Account</h1>
-      <p>Use this page to permanently delete your <strong>Ultimate Bingo Party</strong> account and associated data. You do not need the Android app installed to complete this request.</p>
+      <p>Use this page to permanently delete your <strong>Spotlight Bingo</strong> account and associated data. You do not need the Android app installed to complete this request.</p>
 
       <div class="info-box">
         <h2 style="margin-top:0;">What gets deleted immediately</h2>
@@ -213,7 +213,7 @@
         </div>
         <label class="check-row">
           <input id="confirmCheck" type="checkbox" required />
-          <span>I understand that deleting my Ultimate Bingo Party account is permanent and cannot be undone.</span>
+          <span>I understand that deleting my Spotlight Bingo account is permanent and cannot be undone.</span>
         </label>
         <button id="submitBtn" type="submit">Permanently Delete My Account</button>
       </form>
@@ -223,12 +223,12 @@
 
       <div class="fallback">
         Lost access to your password? Email
-        <a href="mailto:support@ultimatebingoparty.com?subject=Account%20Deletion%20Request">support@ultimatebingoparty.com</a>
+        <a href="mailto:support@spotlightbingo.com?subject=Account%20Deletion%20Request">support@spotlightbingo.com</a>
         from your registered email address with the subject <strong>Account Deletion Request</strong> and we will process your deletion within 7 business days.
       </div>
     </div>
 
-    <a class="back-link" href="studio/">← Back to Ultimate Bingo Party Studio</a>
+    <a class="back-link" href="studio/">← Back to Spotlight Bingo Studio</a>
   </div>
 
   <script>
@@ -280,7 +280,7 @@
           const subNote = data.cancelledSubscriptions > 0
             ? ' Your active Pro subscription has also been cancelled.'
             : '';
-          showOk('Your Ultimate Bingo Party account and associated data have been permanently deleted.' + subNote);
+          showOk('Your Spotlight Bingo account and associated data have been permanently deleted.' + subNote);
         } catch (err) {
           showErr(err && err.message ? err.message : 'Could not delete account right now.');
           submitBtn.disabled = false;

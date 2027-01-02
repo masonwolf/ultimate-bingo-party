@@ -79,7 +79,7 @@
 
   const state = {
     inStandby: true,
-    libraryName: 'Ultimate Bingo Party',
+    libraryName: 'Spotlight Bingo',
     hasFreeSpace: true,
     columnLabels: ['B', 'I', 'N', 'G', 'O'],
     columnFullNames: ['', '', '', '', ''],
@@ -134,6 +134,7 @@
   let allDrawnOverlayTimer = null;
   let allDrawnCompletedPerfMs = 0;
   let autoDrawTimerMeta = { active: false, paused: false, durationMs: 0, remainingMs: 0, startPerfMs: 0, nextAtMs: 0 };
+  let incomingTimerHint = null;
   let lastRenderedQrUrl = null;
   let sessionOutroQrRendered = false;
   let castContext = null;
@@ -300,6 +301,16 @@
   }
 
   function isWithinWaitRevealWindow() {
+    const pending = incomingTimerHint;
+    if (pending && pending.active && Number(pending.durationSec) > 0) {
+      if (pending.paused || (state.pauseState && state.pauseState.paused)) return true;
+      return Math.max(0, (Number(pending.remainingSec) || 0) * 1000) > 3000;
+    }
+    if (pending && pending.active === false) {
+      if (state.pauseState && state.pauseState.paused) return true;
+      if (currentCallShownAtMs <= 0) return false;
+      return (Date.now() - currentCallShownAtMs) < 3000;
+    }
     const explicitNextAt = Number(autoDrawTimerMeta.nextAtMs || 0);
     if (autoDrawTimerMeta.active || explicitNextAt > 0) {
       if (autoDrawTimerMeta.paused || (state.pauseState && state.pauseState.paused)) return true;
@@ -837,7 +848,8 @@
         li.className = 'round-summary-item';
         const left = document.createElement('span');
         left.className = 'round-summary-rank-name';
-        const pName = String((w && (w.playerName || w.displayName)) || 'Player').toUpperCase();
+        const rawName = String((w && (w.playerName || w.displayName)) || '').trim();
+        const pName = (rawName || (w && w.winningSeed ? ('Card #' + Number(w.winningSeed)) : 'Player')).toUpperCase();
         left.textContent = (idx + 1) + '. ' + pName;
         li.appendChild(left);
         if (w && w.linesText) {
@@ -883,7 +895,7 @@
     }
     if (!sessionOutroQrRendered && dom.sessionOutroQrBox && QR) {
       try {
-        dom.sessionOutroQrBox.innerHTML = QR.toSvgString('https://ultimatebingoparty.com', { quietZone: 4 });
+        dom.sessionOutroQrBox.innerHTML = QR.toSvgString('https://spotlightbingo.com', { quietZone: 4 });
         sessionOutroQrRendered = true;
       } catch (e) {
         dom.sessionOutroQrBox.innerHTML = '';
@@ -1155,7 +1167,7 @@
     const current = drawnItems.length > 0 ? drawnItems[drawnItems.length - 1] : null;
     const currentKey = current ? itemKey(current) : null;
 
-    dom.tvTitle.textContent = state.libraryName || 'ULTIMATE BINGO PARTY';
+    dom.tvTitle.textContent = state.libraryName || 'SPOTLIGHT BINGO';
     dom.tvCounter.textContent = state.items.length > 0
       ? (drawnItems.length + ' / ' + state.items.length + ' called')
       : (drawnItems.length + ' called');
@@ -1274,6 +1286,7 @@
               delete t._receivedAt;
               t.nextAtMs = null;
               if (Number(t.durationSec) > 0 && !t.paused) {
+                t.remainingSec = Number(t.durationSec);
                 t.remainingMs = Number(t.durationSec) * 1000;
               }
               deferredTimer = null;
@@ -1398,7 +1411,7 @@
     state.inStandby = false;
     state.sessionEndedOutro = false;
     renderSessionOutroOverlay(false);
-    state.libraryName = p.libraryName || 'Ultimate Bingo Party';
+    state.libraryName = p.libraryName || 'Spotlight Bingo';
     if (typeof p.hasFreeSpace === 'boolean') state.hasFreeSpace = p.hasFreeSpace;
     if (Array.isArray(p.columnLabels)) state.columnLabels = p.columnLabels;
     if (Array.isArray(p.columnFullNames)) state.columnFullNames = p.columnFullNames;
@@ -1453,7 +1466,21 @@
     } else {
       state.finalDrawCompletedAtMs = null;
     }
-    renderAll();
+    const incomingDrawKey = state.drawnKeys.length > 0
+      ? (String(state.drawnKeys[state.drawnKeys.length - 1]) + ':' + state.drawnKeys.length)
+      : '';
+    const isSameRunningDraw = Boolean(
+      incomingDrawKey &&
+      incomingDrawKey === lastSeenCallKey &&
+      autoDrawTimerMeta.active &&
+      !autoDrawTimerMeta.paused
+    );
+    incomingTimerHint = (!isSameRunningDraw && p.autoDrawTimer !== undefined) ? p.autoDrawTimer : null;
+    try {
+      renderAll();
+    } finally {
+      incomingTimerHint = null;
+    }
     if (p.autoDrawTimer !== undefined) {
       applyAutoDrawTimer(p.autoDrawTimer);
     } else if (state.roundSummary || state.drawnKeys.length === 0) {
@@ -1494,7 +1521,21 @@
     if (typeof p.includeCurrentInHistory === 'boolean') state.includeCurrentInHistory = p.includeCurrentInHistory;
     if (Array.isArray(p.players)) state.players = p.players;
     if (p.clearOverlay !== false) state.overlayState = null;
-    renderAll();
+    const incomingDrawKey = state.drawnKeys.length > 0
+      ? (String(state.drawnKeys[state.drawnKeys.length - 1]) + ':' + state.drawnKeys.length)
+      : '';
+    const isSameRunningDraw = Boolean(
+      incomingDrawKey &&
+      incomingDrawKey === lastSeenCallKey &&
+      autoDrawTimerMeta.active &&
+      !autoDrawTimerMeta.paused
+    );
+    incomingTimerHint = (!isSameRunningDraw && p.autoDrawTimer !== undefined) ? p.autoDrawTimer : null;
+    try {
+      renderAll();
+    } finally {
+      incomingTimerHint = null;
+    }
     if (p.autoDrawTimer !== undefined) {
       applyAutoDrawTimer(p.autoDrawTimer);
     }
@@ -1528,6 +1569,15 @@
       try { msg = JSON.parse(rawData); } catch (e) { return; }
     }
     if (!msg || typeof msg !== 'object' || !msg.type) return;
+    clearNoSendersExitTimer();
+    if (msg.type === 'EXIT') {
+      shutdownReceiver();
+      return;
+    }
+    if (keepAwakeActive && Date.now() - lastKeepAwakeCheckMs >= KEEP_AWAKE_CHECK_INTERVAL_MS) {
+      lastKeepAwakeCheckMs = Date.now();
+      ensureKeepAwake();
+    }
     const p = msg.payload || {};
 
     if (msg.type === 'PING') {
@@ -1548,7 +1598,7 @@
       state.pauseState = { paused: false, showOverlay: false };
       clearAllDrawnOverlayState();
       stopFinalDrawExpiryTimer();
-      dom.standbyTitle.textContent = p.title || 'Ultimate Bingo Party';
+      dom.standbyTitle.textContent = p.title || 'Spotlight Bingo';
       dom.standbySub.textContent = p.subtitle || 'Connected to TV · Waiting for the caller to select a game…';
       dom.standbyStatusPill.textContent = p.pill || 'Ready for Next Game';
       renderAll();
@@ -1563,6 +1613,9 @@
       renderPauseOverlay();
       if (p.autoDrawTimer !== undefined) {
         applyAutoDrawTimer(p.autoDrawTimer);
+      }
+      if (!state.inStandby && state.drawnKeys.length > 0) {
+        renderAll();
       }
       return;
     }
@@ -1791,6 +1844,212 @@
     }
   }
 
+  // ==================== UNIVERSAL KEEP-AWAKE ====================
+  // Combines Screen Wake Lock API (Google TV / Android TV / newer Chromium)
+  // with a muted, looping fullscreen H.264 video (LG webOS OLED & Smart TV OSes
+  // that only suppress screensavers during active fullscreen video playback).
+  // keepalive.mp4 is sourced from NoSleep.js (MIT License, 3.7 KB, Baseline H.264).
+  const KEEP_AWAKE_VIDEO_SRC = 'keepalive.mp4';
+  const KEEP_AWAKE_CHECK_INTERVAL_MS = 25000;
+  const KEEP_AWAKE_RETRY_MS = 5000;
+  const NO_SENDERS_EXIT_DELAY_MS = 60000;
+
+  let keepAwakeActive = false;
+  let keepAwakeVideo = null;
+  let keepAwakeVideoDisabled = false;
+  let wakeLockSentinel = null;
+  let wakeLockPending = false;
+  let lastKeepAwakeCheckMs = 0;
+  let lastKeepAwakePlayAttemptMs = 0;
+  let lastWakeLockAttemptMs = 0;
+  let keepAwakeVisibilityBound = false;
+  let noSendersExitTimer = null;
+
+  function requestScreenWakeLock() {
+    if (!keepAwakeActive || document.hidden || wakeLockSentinel || wakeLockPending) return;
+    if (!navigator.wakeLock || typeof navigator.wakeLock.request !== 'function') return;
+    const now = Date.now();
+    if (now - lastWakeLockAttemptMs < KEEP_AWAKE_RETRY_MS) return;
+    lastWakeLockAttemptMs = now;
+    wakeLockPending = true;
+    try {
+      Promise.resolve(navigator.wakeLock.request('screen')).then((sentinel) => {
+        wakeLockPending = false;
+        if (!sentinel) return;
+        wakeLockSentinel = sentinel;
+        if (typeof sentinel.addEventListener === 'function') {
+          sentinel.addEventListener('release', () => {
+            if (wakeLockSentinel === sentinel) wakeLockSentinel = null;
+            if (keepAwakeActive && !document.hidden) requestScreenWakeLock();
+          });
+        }
+      }, () => {
+        wakeLockPending = false;
+      });
+    } catch (e) {
+      wakeLockPending = false;
+    }
+  }
+
+  function playKeepAwakeVideo(force) {
+    if (!keepAwakeActive || !keepAwakeVideo || document.hidden) return;
+    if (!force && !keepAwakeVideo.paused && !keepAwakeVideo.ended) return;
+    const now = Date.now();
+    if (!force && now - lastKeepAwakePlayAttemptMs < KEEP_AWAKE_RETRY_MS) return;
+    lastKeepAwakePlayAttemptMs = now;
+    try {
+      const p = keepAwakeVideo.play();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch (e) {}
+  }
+
+  function shouldUseKeepAwakeVideo() {
+    if (keepAwakeVideoDisabled) return false;
+    const ua = String((navigator && navigator.userAgent) || '');
+    // Smart TV OSes (LG webOS, Samsung Tizen, Vizio, etc.) require active fullscreen
+    // video playback to suppress their built-in OLED/TV screensavers.
+    if (/\b(web0s|webos|netcast|tizen|smarttv|smart-tv|vizio|hisense|vidaa)\b/i.test(ua)) {
+      return true;
+    }
+    // Legacy/low-memory Chromecast dongles (e.g. Gen 1 Chromecast: single-core armv7l,
+    // 512 MB RAM, frozen at Chrome 70 / CrKey 1.36) can OOM/GPU-crash under a fullscreen
+    // looping H.264 video layer, and CAF natively keeps dedicated Chromecast dongles awake.
+    const mem = navigator && typeof navigator.deviceMemory === 'number' ? navigator.deviceMemory : null;
+    if (mem !== null && mem > 0 && mem <= 1) return false;
+    const cores = navigator && typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : null;
+    if (cores !== null && cores > 0 && cores <= 2) return false;
+    if (/\bCrKey\b/i.test(ua)) {
+      if (/\barmv7l\b/i.test(ua)) return false;
+      const chromeMatch = ua.match(/Chrome\/(\d+)/i);
+      if (chromeMatch && parseInt(chromeMatch[1], 10) < 85) return false;
+    }
+    return true;
+  }
+
+  function teardownKeepAwakeVideo() {
+    if (!keepAwakeVideo) return;
+    const video = keepAwakeVideo;
+    keepAwakeVideo = null;
+    try { video.pause(); } catch (e) {}
+    try { video.removeAttribute('src'); } catch (e) {}
+    try { if (typeof video.load === 'function') video.load(); } catch (e) {}
+    if (video.parentNode) video.parentNode.removeChild(video);
+  }
+
+  function ensureKeepAwakeVideo() {
+    if (!shouldUseKeepAwakeVideo()) {
+      teardownKeepAwakeVideo();
+      return;
+    }
+    if (!keepAwakeVideo) {
+      const video = document.createElement('video');
+      video.id = 'keepAwakeVideo';
+      video.className = 'keep-awake-video';
+      video.muted = true;
+      video.defaultMuted = true;
+      video.volume = 0;
+      video.loop = true;
+      video.autoplay = true;
+      video.playsInline = true;
+      video.preload = 'auto';
+      video.disableRemotePlayback = true;
+      video.tabIndex = -1;
+      video.setAttribute('aria-hidden', 'true');
+      video.setAttribute('muted', '');
+      video.setAttribute('loop', '');
+      video.setAttribute('autoplay', '');
+      video.setAttribute('playsinline', '');
+      video.src = KEEP_AWAKE_VIDEO_SRC;
+      video.addEventListener('pause', () => {
+        playKeepAwakeVideo(false);
+      });
+      video.addEventListener('ended', () => {
+        try { video.currentTime = 0; } catch (e) {}
+        playKeepAwakeVideo(false);
+      });
+      video.addEventListener('error', () => {
+        keepAwakeVideoDisabled = true;
+        teardownKeepAwakeVideo();
+      });
+      document.body.appendChild(video);
+      keepAwakeVideo = video;
+      playKeepAwakeVideo(true);
+      return;
+    }
+    playKeepAwakeVideo(false);
+  }
+
+  function ensureKeepAwake() {
+    if (!keepAwakeActive || document.hidden) return;
+    requestScreenWakeLock();
+    ensureKeepAwakeVideo();
+  }
+
+  function onKeepAwakeVisibilityChange() {
+    if (!document.hidden) ensureKeepAwake();
+  }
+
+  function clearNoSendersExitTimer() {
+    if (noSendersExitTimer !== null) {
+      clearTimeout(noSendersExitTimer);
+      noSendersExitTimer = null;
+    }
+  }
+
+  function stopKeepAwake() {
+    keepAwakeActive = false;
+    if (keepAwakeVisibilityBound) {
+      keepAwakeVisibilityBound = false;
+      document.removeEventListener('visibilitychange', onKeepAwakeVisibilityChange);
+    }
+    if (wakeLockSentinel) {
+      const sentinel = wakeLockSentinel;
+      wakeLockSentinel = null;
+      try {
+        if (typeof sentinel.release === 'function') {
+          Promise.resolve(sentinel.release()).catch(() => {});
+        }
+      } catch (e) {}
+    }
+    teardownKeepAwakeVideo();
+  }
+
+  function shutdownReceiver() {
+    clearNoSendersExitTimer();
+    clearOverlayTimers();
+    stopAutoDrawRaf();
+    stopLabelRevealTimer();
+    stopFinalDrawExpiryTimer();
+    clearTimerEndFallback();
+    clearAllDrawnOverlayState();
+    stopKeepAwake();
+    if (castContext && typeof castContext.stop === 'function') {
+      try {
+        castContext.stop();
+      } catch (e) {}
+    }
+  }
+
+  function startKeepAwake() {
+    keepAwakeActive = true;
+    lastKeepAwakeCheckMs = Date.now();
+    if (!keepAwakeVisibilityBound) {
+      keepAwakeVisibilityBound = true;
+      document.addEventListener('visibilitychange', onKeepAwakeVisibilityChange);
+    }
+    ensureKeepAwake();
+  }
+
+  function isExplicitDisconnectReason(reason) {
+    if (!reason) return false;
+    const dr = (window.cast && window.cast.framework && window.cast.framework.system && window.cast.framework.system.DisconnectReason) || {};
+    const val = String(reason).toLowerCase();
+    return val === String(dr.REQUESTED_BY_SENDER || 'requested_by_sender').toLowerCase() ||
+      val === String(dr.APPLICATION_STOP || 'application_stop').toLowerCase() ||
+      val === 'requested_by_sender' ||
+      val === 'application_stop';
+  }
+
   // ==================== CAF RECEIVER BOOT ====================
   function bootCastReceiver() {
     if (!window.cast || !window.cast.framework || !window.cast.framework.CastReceiverContext) {
@@ -1813,12 +2072,41 @@
       });
 
       castContext.addEventListener(sysEvents.SENDER_CONNECTED, (event) => {
+        clearNoSendersExitTimer();
+        ensureKeepAwake();
         sendToSender(event.senderId, 'RECEIVER_READY', {
           receiverVersion: RECEIVER_VERSION,
           viewportWidth: window.innerWidth,
           viewportHeight: window.innerHeight
         });
       });
+
+      if (sysEvents.SENDER_DISCONNECTED) {
+        castContext.addEventListener(sysEvents.SENDER_DISCONNECTED, (event) => {
+          const remaining = (typeof castContext.getSenders === 'function') ? castContext.getSenders() : [];
+          if (Array.isArray(remaining) && remaining.length > 0) return;
+          if (isExplicitDisconnectReason(event && event.reason)) {
+            shutdownReceiver();
+            return;
+          }
+          clearNoSendersExitTimer();
+          noSendersExitTimer = setTimeout(() => {
+            noSendersExitTimer = null;
+            const stillRemaining = (castContext && typeof castContext.getSenders === 'function') ? castContext.getSenders() : [];
+            if (!Array.isArray(stillRemaining) || stillRemaining.length === 0) {
+              shutdownReceiver();
+            }
+          }, NO_SENDERS_EXIT_DELAY_MS);
+        });
+      }
+
+      if (sysEvents.VISIBILITY_CHANGED) {
+        castContext.addEventListener(sysEvents.VISIBILITY_CHANGED, (event) => {
+          if (event && event.isVisible) {
+            ensureKeepAwake();
+          }
+        });
+      }
 
       const options = new window.cast.framework.CastReceiverOptions();
       options.customNamespaces = {};
@@ -1827,6 +2115,8 @@
       options.maxInactivity = 3600; // 1 hour inactivity tolerance for live bingo halls
 
       castContext.start(options);
+      // Inject keep-awake video AFTER start() so CAF never binds it as options.mediaElement.
+      startKeepAwake();
       return true;
     } catch (e) {
       return false;
@@ -1876,8 +2166,8 @@
         items: sampleItems,
         drawnKeys: drawn,
         gameCode: 'TVX',
-        joinUrl: 'https://ultimatebingo.party/?code=TVX',
-        joinUrlShort: 'ultimatebingo.party',
+        joinUrl: 'https://spotlightbingo.com/play/?code=TVX',
+        joinUrlShort: 'spotlightbingo.com/play',
         displaySettings: state.displaySettings
       }
     });

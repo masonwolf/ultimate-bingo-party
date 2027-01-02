@@ -41,18 +41,72 @@ if (-not $SkipPhp) {
         }
         if (-not $ready) { throw "MySQL test container did not become ready" }
 
+        $routerPcov = Join-Path $repo 'coverage\router-pcov.json'
+        if (Test-Path -LiteralPath $routerPcov) { Remove-Item -Force -LiteralPath $routerPcov }
+
         docker run --rm --network $netName `
             -e TEST_DB_HOST=bingo-test-mysql `
             -e TEST_DB_PORT=3306 `
             -e TEST_DB_NAME=bingo_test `
             -e TEST_DB_USER=root `
             -e TEST_DB_PASS=root `
+            -e BINGO_CAPTURE_ROUTER_PCOV=1 `
             -v "${repo}:/workspace" `
             bingo-phpunit:8.2 -c /workspace/tests/php/phpunit.xml --coverage-clover /workspace/coverage/php-clover.xml
         if ($LASTEXITCODE -ne 0) { throw "PHPUnit failed with exit code $LASTEXITCODE" }
 
-        # Rewrite container /workspace/ paths in php-clover.xml to repo-relative paths for SonarQube
+        # Merge subprocess PCOV hits from RouterAndMediaTest into php-clover.xml
         $cloverPath = Join-Path $repo 'coverage\php-clover.xml'
+        if ((Test-Path -LiteralPath $cloverPath) -and (Test-Path -LiteralPath $routerPcov)) {
+            $mergeScript = @'
+$cloverPath = $argv[1];
+$pcovPath = $argv[2];
+$pcov = json_decode((string)file_get_contents($pcovPath), true);
+if (!is_array($pcov) || empty($pcov)) { exit(0); }
+$dom = new DOMDocument();
+$dom->preserveWhiteSpace = true;
+$dom->formatOutput = false;
+$dom->load($cloverPath);
+$xp = new DOMXPath($dom);
+$totalStmts = 0; $totalCovered = 0;
+foreach ($xp->query('//file') as $fileEl) {
+    $fname = str_replace('\\', '/', $fileEl->getAttribute('name'));
+    $matchHits = $pcov[$fname] ?? null;
+    if (is_array($matchHits)) {
+        $fStmts = 0; $fCov = 0;
+        foreach ($fileEl->getElementsByTagName('line') as $lineEl) {
+            if ($lineEl->getAttribute('type') !== 'stmt') continue;
+            $fStmts++;
+            $num = $lineEl->getAttribute('num');
+            $cnt = (int)$lineEl->getAttribute('count') + (int)($matchHits[$num] ?? 0);
+            $lineEl->setAttribute('count', (string)$cnt);
+            if ($cnt > 0) $fCov++;
+        }
+        foreach ($fileEl->getElementsByTagName('metrics') as $mEl) {
+            if ($mEl->parentNode === $fileEl) {
+                $mEl->setAttribute('statements', (string)$fStmts);
+                $mEl->setAttribute('coveredstatements', (string)$fCov);
+            }
+        }
+    }
+    foreach ($fileEl->getElementsByTagName('metrics') as $mEl) {
+        if ($mEl->parentNode === $fileEl) {
+            $totalStmts += (int)$mEl->getAttribute('statements');
+            $totalCovered += (int)$mEl->getAttribute('coveredstatements');
+        }
+    }
+}
+foreach ($xp->query('/coverage/project/metrics') as $pm) {
+    $pm->setAttribute('statements', (string)$totalStmts);
+    $pm->setAttribute('coveredstatements', (string)$totalCovered);
+}
+$dom->save($cloverPath);
+'@
+            docker run --rm --entrypoint php -v "${repo}:/workspace" bingo-phpunit:8.2 -r $mergeScript /workspace/coverage/php-clover.xml /workspace/coverage/router-pcov.json
+            Remove-Item -Force -LiteralPath $routerPcov -ErrorAction SilentlyContinue
+        }
+
+        # Rewrite container /workspace/ paths in php-clover.xml to repo-relative paths for SonarQube
         if (Test-Path -LiteralPath $cloverPath) {
             (Get-Content -Raw -LiteralPath $cloverPath) -replace '/workspace/', '' | Set-Content -LiteralPath $cloverPath -Encoding UTF8
         }

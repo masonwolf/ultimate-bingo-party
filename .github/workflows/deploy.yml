@@ -1,4 +1,4 @@
-name: Deploy Bingo Studio
+name: Deploy Spotlight Bingo
 
 on:
   push:
@@ -14,9 +14,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Copy play.html to web root
-        run: cp ./web/play/play.html ./web/play.html
 
       - name: Deploy backend src
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
@@ -63,6 +60,23 @@ jobs:
             plugins/**
             cgi-bin/**
             .well-known/acme-challenge/**
+            assets/branding/**
+            assets/live/**
+            assets/curated/**
+            !assets/curated/.htaccess
+            !assets/curated/classic-75-ball-bingo/**
+            index.html
+            !studio/index.html
+            !admin/index.html
+            !display/index.html
+            !cast-receiver/index.html
+            buy.html
+            buy.js
+            privacy.html
+            refunds.html
+            terms.html
+            styles.css
+            site.js
 
   smoke-test:
     needs: deploy
@@ -79,8 +93,8 @@ jobs:
 
       - name: Run post-deploy smoke tests
         env:
-          BASE_URL: ${{ github.ref_name == 'main' && 'https://ultimatebingo.party' || 'https://stage.ultimatebingo.party' }}
-          SITE_URL: ${{ github.ref_name == 'main' && 'https://ultimatebingoparty.com' || 'https://stage.ultimatebingoparty.com' }}
+          BASE_URL: ${{ github.ref_name == 'main' && 'https://spotlightbingo.com' || 'https://stage.spotlightbingo.com' }}
+          SITE_URL: ${{ github.ref_name == 'main' && 'https://spotlightbingo.com' || 'https://stage.spotlightbingo.com' }}
           SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
           SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
           SMOKE_ADMIN_TOKEN: ${{ secrets.SMOKE_ADMIN_TOKEN }}
@@ -95,11 +109,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Package ultimatebingoparty.zip (standalone, no Pro plugin)
+      - name: Package spotlightbingo.zip (standalone, no Pro plugin)
         run: |
           set -euo pipefail
-          STAGE_DIR="/tmp/ubp-standalone"
-          rm -rf "$STAGE_DIR" ultimatebingoparty.zip
+          STAGE_DIR="/tmp/sb-standalone"
+          rm -rf "$STAGE_DIR" spotlightbingo.zip
           mkdir -p "$STAGE_DIR/play" "$STAGE_DIR/.well-known" "$STAGE_DIR/docs" "$STAGE_DIR/api"
 
           cp -r backend/src "$STAGE_DIR/src"
@@ -120,7 +134,7 @@ jobs:
           cp web/.well-known/assetlinks.json "$STAGE_DIR/.well-known/assetlinks.json"
           cp web/favicon.svg "$STAGE_DIR/favicon.svg"
           cp web/delete-account.html "$STAGE_DIR/delete-account.html"
-          cp web/play/play.html "$STAGE_DIR/play.html"
+          cp web/play/play.html "$STAGE_DIR/play/play.html"
           cp web/play/play.css "$STAGE_DIR/play/play.css"
           cp web/play/play.js "$STAGE_DIR/play/play.js"
 
@@ -135,10 +149,10 @@ jobs:
             exit 1
           fi
 
-          (cd "$STAGE_DIR" && zip -r -q "$GITHUB_WORKSPACE/ultimatebingoparty.zip" .)
-          ls -lh "$GITHUB_WORKSPACE/ultimatebingoparty.zip"
+          (cd "$STAGE_DIR" && zip -r -q "$GITHUB_WORKSPACE/spotlightbingo.zip" .)
+          ls -lh "$GITHUB_WORKSPACE/spotlightbingo.zip"
 
-      - name: Publish ultimatebingoparty.zip to private releases repo
+      - name: Publish spotlightbingo.zip to private releases repo
         env:
           GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
         run: |
@@ -147,21 +161,21 @@ jobs:
             echo "ERROR: Missing RELEASES_REPO_TOKEN secret in GitHub production environment."
             exit 1
           fi
-          TARGET_REPO="masonwolf/ultimate-bingo-party-releases"
+          TARGET_REPO="masonwolf/spotlight-bingo-releases"
           TAG="standalone-latest"
-          NOTES="Latest standalone (no-Pro) Ultimate Bingo Party server archive built from commit ${GITHUB_SHA::7}."
+          NOTES="Latest standalone (no-Pro) Spotlight Bingo server archive built from commit ${GITHUB_SHA::7}."
           if gh release view "$TAG" --repo "$TARGET_REPO" >/dev/null 2>&1; then
-            gh release upload "$TAG" ultimatebingoparty.zip --repo "$TARGET_REPO" --clobber
+            gh release upload "$TAG" spotlightbingo.zip --repo "$TARGET_REPO" --clobber
             gh release edit "$TAG" --repo "$TARGET_REPO" --notes "$NOTES"
           else
-            gh release create "$TAG" ultimatebingoparty.zip \
+            gh release create "$TAG" spotlightbingo.zip \
               --repo "$TARGET_REPO" \
-              --title "Ultimate Bingo Party — Standalone (Latest)" \
+              --title "Spotlight Bingo — Standalone (Latest)" \
               --notes "$NOTES"
           fi
-          echo "Published ultimatebingoparty.zip to private repo ${TARGET_REPO} (${TAG})."
+          echo "Published spotlightbingo.zip to private repo ${TARGET_REPO} (${TAG})."
 
-  deploy-spotlight:
+  deploy-open:
     needs: smoke-test
     if: github.ref_name == 'stage'
     runs-on: ubuntu-latest
@@ -170,10 +184,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Copy play.html to web root
-        run: cp ./web/play/play.html ./web/play.html
-
-      - name: Deploy backend src to spotlightbingo.com
+      - name: Deploy backend src to ultimatebingoparty.com
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ secrets.OPEN_FTP_HOST }}
@@ -186,7 +197,7 @@ jobs:
           exclude: |
             **/.git*
 
-      - name: Deploy backend public API to spotlightbingo.com
+      - name: Deploy backend public API to ultimatebingoparty.com
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ secrets.OPEN_FTP_HOST }}
@@ -200,7 +211,7 @@ jobs:
             **/.git*
             **/config.php
 
-      - name: Deploy web frontend to spotlightbingo.com (preserving .htaccess BINGO_CONFIG_PATH)
+      - name: Deploy web frontend to ultimatebingoparty.com (preserving .htaccess BINGO_CONFIG_PATH)
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ secrets.OPEN_FTP_HOST }}
@@ -219,16 +230,21 @@ jobs:
             plugins/**
             cgi-bin/**
             .well-known/acme-challenge/**
+            assets/branding/**
+            assets/live/**
+            assets/curated/**
+            !assets/curated/.htaccess
+            !assets/curated/classic-75-ball-bingo/**
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '20'
 
-      - name: Run no-Pro smoke tests against spotlightbingo.com
+      - name: Run no-Pro smoke tests against ultimatebingoparty.com
         env:
           EXPECT_PRO: 'false'
-          BASE_URL: https://spotlightbingo.com
+          BASE_URL: https://ultimatebingoparty.com
         run: node tests/smoke.mjs
 
   ui-e2e-stage:
@@ -254,6 +270,6 @@ jobs:
       - name: Run browser UI & E2E tests against stage
         env:
           NODE_PATH: /tmp/pw/node_modules
-          BASE_URL: https://stage.ultimatebingo.party
-          SITE_URL: https://stage.ultimatebingoparty.com
+          BASE_URL: https://stage.spotlightbingo.com
+          SITE_URL: https://stage.spotlightbingo.com
         run: node tests/ui-smoke.mjs

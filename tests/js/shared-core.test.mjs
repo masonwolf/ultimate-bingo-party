@@ -668,12 +668,12 @@ describe('web/shared/qr.js (BingoQR)', () => {
     expect(v1.modules).toHaveLength(21);
     expect(v1.modules[0][0]).toBe(true); // top-left finder corner
 
-    const v5 = QR.generateMatrix('https://ultimatebingo.party/play?game=ABCDEF123456&card=987654&extra=abcdefghij1234567890');
+    const v5 = QR.generateMatrix('https://spotlightbingo.com/play?game=ABCDEF123456&card=987654&extra=abcdefghij1234567890');
     expect(v5.version).toBeGreaterThanOrEqual(4);
     expect(v5.size).toBe(v5.version * 4 + 17);
 
     // Trigger V7–V10 (version info blocks, group 2 blocks, 16-bit char count for V10)
-    const v10 = QR.generateMatrix('https://ultimatebingo.party/play?' + 'x'.repeat(160));
+    const v10 = QR.generateMatrix('https://spotlightbingo.com/play?' + 'x'.repeat(160));
     expect(v10.version).toBe(10);
     expect(v10.size).toBe(57);
 
@@ -684,7 +684,7 @@ describe('web/shared/qr.js (BingoQR)', () => {
 
   it('renders crisp SVG strings with quietZone clamping and custom colors', () => {
     const QR = window.BingoQR;
-    const svg = QR.toSvgString('https://ultimatebingo.party', {
+    const svg = QR.toSvgString('https://spotlightbingo.com', {
       quietZone: 1, // clamped to 2
       darkColor: '#112233',
       lightColor: '#ffeeee'
@@ -694,7 +694,7 @@ describe('web/shared/qr.js (BingoQR)', () => {
     expect(svg).toContain('fill="#112233"');
     expect(svg).toContain('<path ');
 
-    const qr = QR.generateMatrix('https://ultimatebingo.party');
+    const qr = QR.generateMatrix('https://spotlightbingo.com');
     expect(svg).toContain(`viewBox="0 0 ${qr.size + 4} ${qr.size + 4}"`);
   });
 
@@ -806,7 +806,7 @@ describe('web/shared/branding.js (BingoBranding)', () => {
     loadBrowserScript('web/shared/branding.js');
     await window.BingoBranding.ready;
 
-    expect(window.BingoBranding.current.siteName).toBe('Ultimate Bingo Party');
+    expect(window.BingoBranding.current.siteName).toBe('Spotlight Bingo');
     const emblem = document.querySelector('[data-brand-emblem]');
     expect(emblem.classList.contains('is-brand-pending')).toBe(false);
     expect(emblem.textContent).toBe('B');
@@ -817,7 +817,7 @@ describe('web/shared/branding.js (BingoBranding)', () => {
       json: async () => { throw new Error('bad'); }
     });
     const refreshed = await window.BingoBranding.refresh();
-    expect(refreshed.siteName).toBe('Ultimate Bingo Party');
+    expect(refreshed.siteName).toBe('Spotlight Bingo');
 
     // Dark primary color -> white contrast text, absolute logo URL
     const applied = window.BingoBranding.applyColors({
