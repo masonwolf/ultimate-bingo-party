@@ -79,6 +79,9 @@ public struct SpotlightBingoApp: App {
                     }
                 }
                 .preferredColorScheme(.dark)
+                .onAppear {
+                    castManager.ensureSessionListenerRegistered()
+                }
                 .onChange(of: vm.screen) { newScreen in
                     #if canImport(UIKit)
                     UIApplication.shared.isIdleTimerDisabled = (newScreen == .caller)

@@ -6,6 +6,10 @@ import UIKit
 import GoogleCast
 #endif
 
+public extension Notification.Name {
+    static let spotlightCastContextInitialized = Notification.Name("com.spotlightbingo.castContextInitialized")
+}
+
 #if canImport(UIKit)
 public final class AppDelegate: NSObject, UIApplicationDelegate {
     public func application(
@@ -19,6 +23,7 @@ public final class AppDelegate: NSObject, UIApplicationDelegate {
             let options = GCKCastOptions(discoveryCriteria: criteria)
             options.physicalVolumeButtonsWillControlDeviceVolume = true
             GCKCastContext.setSharedInstanceWith(options)
+            NotificationCenter.default.post(name: .spotlightCastContextInitialized, object: nil)
         }
         #endif
         return true

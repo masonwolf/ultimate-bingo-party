@@ -710,4 +710,29 @@ final class LiveCallerViewModelTests: XCTestCase {
         XCTAssertEqual(api.callRevealUpdates.count, 1)
         XCTAssertEqual(api.callRevealUpdates[0].libraryId, lib.id)
     }
+
+    func testBuildHostPlayAlongURL_AndControlPanelToggle() async {
+        let lib = makeLibrary()
+        vm.attach(library: lib, session: makeSession(code: "PLAY"), user: nil)
+        XCTAssertNil(vm.buildHostPlayAlongURL())
+
+        vm.setHostPlayerName("Mason")
+        api.hostJoinResult = .success(
+            HostJoinResponseDto(ok: true, playerToken: "tok_abc", displayName: "Mason", seeds: [111, 222], wonSeeds: [])
+        )
+        await vm.joinHostForPlayAlong()
+
+        XCTAssertTrue(vm.isPlayAlongPlaying)
+        let url = vm.buildHostPlayAlongURL()
+        XCTAssertEqual(
+            url?.absoluteString,
+            "https://stage.spotlightbingo.com/play/?code=PLAY&embedded=1&hostName=Mason&hostSeeds=111,222#hostToken=tok_abc"
+        )
+
+        vm.returnToControlPanel()
+        XCTAssertFalse(vm.isPlayAlongPlaying)
+
+        vm.openPlayAlongCards()
+        XCTAssertTrue(vm.isPlayAlongPlaying)
+    }
 }

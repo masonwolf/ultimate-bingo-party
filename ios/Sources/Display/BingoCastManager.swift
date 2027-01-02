@@ -18,6 +18,11 @@ final class BingoCastChannel: GCKCastChannel, CastMessageSending {
         _ = super.sendTextMessage(message, error: nil)
     }
 
+    override func didConnect() {
+        super.didConnect()
+        onRequestFullSync()
+    }
+
     override func didReceiveTextMessage(_ message: String) {
         guard
             let data = message.data(using: .utf8),
@@ -58,6 +63,8 @@ public final class BingoCastManager: NSObject, ObservableObject {
     #if canImport(GoogleCast)
     private var activeSession: GCKCastSession?
     private var activeChannel: BingoCastChannel?
+    private var sessionListenerRegistered: Bool = false
+    private var castInitObserver: NSObjectProtocol?
     #endif
 
     public init(
@@ -73,26 +80,55 @@ public final class BingoCastManager: NSObject, ObservableObject {
         super.init()
 
         #if canImport(GoogleCast)
-        if GCKCastContext.isSharedInstanceInitialized() {
-            let sessionManager = GCKCastContext.sharedInstance().sessionManager
-            sessionManager.add(self)
-            if let existing = sessionManager.currentCastSession {
-                attachSession(existing)
+        castInitObserver = NotificationCenter.default.addObserver(
+            forName: .spotlightCastContextInitialized,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.ensureSessionListenerRegistered()
             }
+        }
+        ensureSessionListenerRegistered()
+        #endif
+    }
+
+    /// Idempotently registers `self` with `GCKCastContext.sharedInstance().sessionManager`
+    /// once `AppDelegate` has initialized `GCKCastContext`.
+    public func ensureSessionListenerRegistered() {
+        #if canImport(GoogleCast)
+        guard GCKCastContext.isSharedInstanceInitialized() else { return }
+        let sessionManager = GCKCastContext.sharedInstance().sessionManager
+        if !sessionListenerRegistered {
+            sessionManager.add(self)
+            sessionListenerRegistered = true
+        }
+        if activeSession == nil, let existing = sessionManager.currentCastSession {
+            attachSession(existing)
         }
         #endif
     }
 
     deinit {
         pingTask?.cancel()
+        #if canImport(GoogleCast)
+        if let obs = castInitObserver {
+            NotificationCenter.default.removeObserver(obs)
+        }
+        #endif
     }
 
     public func destroy() {
         pingTask?.cancel()
         pingTask = nil
         #if canImport(GoogleCast)
-        if GCKCastContext.isSharedInstanceInitialized() {
+        if let obs = castInitObserver {
+            NotificationCenter.default.removeObserver(obs)
+            castInitObserver = nil
+        }
+        if sessionListenerRegistered && GCKCastContext.isSharedInstanceInitialized() {
             GCKCastContext.sharedInstance().sessionManager.remove(self)
+            sessionListenerRegistered = false
         }
         #endif
     }
@@ -126,6 +162,9 @@ public final class BingoCastManager: NSObject, ObservableObject {
         }
 
         #if canImport(GoogleCast)
+        if activeChannel == nil {
+            ensureSessionListenerRegistered()
+        }
         if let channel = activeChannel, channel.isConnected {
             channel.sendTextMessage(encoded, namespace: namespace)
         }

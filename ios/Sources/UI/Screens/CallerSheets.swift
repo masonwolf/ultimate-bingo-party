@@ -509,8 +509,6 @@ public struct DisplaySettingsSheet: View {
     @State private var waitToShowLabel: Bool
     @State private var showNumber: Bool
     @State private var includeCurrentInHistory: Bool
-    @State private var timedDrawsEnabled: Bool
-    @State private var autoDrawSeconds: Double
     @State private var playAlongEnabled: Bool
     @State private var hasFreeSpace: Bool
     @State private var saving = false
@@ -530,8 +528,6 @@ public struct DisplaySettingsSheet: View {
         _waitToShowLabel = State(initialValue: vm.waitToShowCallLabel)
         _showNumber = State(initialValue: vm.showCallNumber)
         _includeCurrentInHistory = State(initialValue: vm.includeCurrentInHistory)
-        _timedDrawsEnabled = State(initialValue: vm.timedDrawsEnabled)
-        _autoDrawSeconds = State(initialValue: Double(min(max(vm.autoDrawSeconds, 5), 60)))
         _playAlongEnabled = State(initialValue: vm.playAlongEnabled)
         _hasFreeSpace = State(initialValue: vm.sessionHasFreeSpace)
     }
@@ -647,28 +643,7 @@ public struct DisplaySettingsSheet: View {
     }
 
     private var gameplayCard: some View {
-        settingsCard(title: "GAMEPLAY & AUTO-DRAW") {
-            Toggle("Timed Auto-Draw", isOn: $timedDrawsEnabled)
-                .tint(BingoColors.primary)
-
-            if timedDrawsEnabled {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("Auto-Draw Interval")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundColor(BingoColors.text)
-                        Spacer()
-                        Text("\(Int(autoDrawSeconds))s")
-                            .font(.caption.monospacedDigit().weight(.bold))
-                            .foregroundColor(BingoColors.primary)
-                    }
-                    Slider(value: $autoDrawSeconds, in: 5...60, step: 1)
-                        .tint(BingoColors.primary)
-                }
-            }
-
-            Divider().background(BingoColors.border)
-
+        settingsCard(title: "GAMEPLAY") {
             Toggle("Play-Along Host Card", isOn: $playAlongEnabled)
                 .tint(BingoColors.primary)
 
@@ -779,8 +754,6 @@ public struct DisplaySettingsSheet: View {
             showNumber: showNumber,
             includeCurrentInHistory: includeCurrentInHistory
         )
-        vm.setTimedDrawsEnabled(timedDrawsEnabled)
-        vm.setAutoDrawSeconds(Int(autoDrawSeconds))
         vm.setPlayAlongEnabled(playAlongEnabled)
         vm.setSessionHasFreeSpace(hasFreeSpace)
 

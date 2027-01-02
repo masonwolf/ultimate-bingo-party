@@ -752,6 +752,34 @@ public final class LiveCallerViewModel: ObservableObject {
         }
     }
 
+    public func openPlayAlongCards() {
+        guard !hostSeeds.isEmpty else { return }
+        isPlayAlongPlaying = true
+    }
+
+    public func returnToControlPanel() {
+        isPlayAlongPlaying = false
+    }
+
+    public func buildHostPlayAlongURL() -> URL? {
+        guard
+            let code = activeSession?.code, !code.isEmpty,
+            let token = hostPlayerToken, !token.isEmpty,
+            !hostSeeds.isEmpty
+        else {
+            return nil
+        }
+        let base = api.config.playBaseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let allowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&+=?#"))
+        let encCode = code.addingPercentEncoding(withAllowedCharacters: allowed) ?? code
+        let trimmedName = hostPlayerName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let encName = (trimmedName.isEmpty ? "Host" : trimmedName).addingPercentEncoding(withAllowedCharacters: allowed) ?? "Host"
+        let seedsStr = hostSeeds.map(String.init).joined(separator: ",")
+        let encSeeds = seedsStr.addingPercentEncoding(withAllowedCharacters: allowed) ?? seedsStr
+        let encToken = token.addingPercentEncoding(withAllowedCharacters: allowed) ?? token
+        return URL(string: "\(base)/play/?code=\(encCode)&embedded=1&hostName=\(encName)&hostSeeds=\(encSeeds)#hostToken=\(encToken)")
+    }
+
     public func exitPlayAlongSeat() async {
         let code = activeSession?.code
         let token = hostPlayerToken

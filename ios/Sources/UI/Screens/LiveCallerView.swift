@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(WebKit)
+import WebKit
+#endif
 
 public struct LiveCallerView: View {
     @ObservedObject public var vm: LiveCallerViewModel
@@ -62,7 +65,9 @@ public struct LiveCallerView: View {
                 VStack(spacing: 0) {
                     bannersStack
 
-                    if horizontalSizeClass == .regular {
+                    if vm.isPlayAlongPlaying, let playUrl = vm.buildHostPlayAlongURL() {
+                        fullScreenPlayAlongView(url: playUrl)
+                    } else if horizontalSizeClass == .regular {
                         iPadSplitLayout
                     } else {
                         iPhoneScrollLayout
@@ -612,24 +617,90 @@ public struct LiveCallerView: View {
                     vm.toggleHostPause()
                 }
 
+                controlSecondaryButton(
+                    icon: "arrow.counterclockwise",
+                    title: "Reset",
+                    tint: BingoColors.danger,
+                    disabled: vm.drawnKeys.isEmpty || vm.busy
+                ) {
+                    showResetConfirm = true
+                }
+            }
+
+            Divider().background(BingoColors.border)
+
+            VStack(spacing: 8) {
+                HStack(spacing: 10) {
+                    Image(systemName: "timer")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundColor(vm.timedDrawsEnabled ? BingoColors.primary : BingoColors.muted)
+                    Toggle(
+                        "Timed Auto-Draw",
+                        isOn: Binding(
+                            get: { vm.timedDrawsEnabled },
+                            set: { vm.setTimedDrawsEnabled($0) }
+                        )
+                    )
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(BingoColors.text)
+                    .tint(BingoColors.primary)
+                    .disabled(vm.busy)
+                }
+
                 if vm.timedDrawsEnabled {
-                    controlSecondaryButton(
-                        icon: vm.autoDrawRunning ? "stop.fill" : "timer",
-                        title: vm.autoDrawRunning ? "\(vm.autoDrawRemainingSec)s" : "Auto",
-                        tint: vm.autoDrawRunning ? BingoColors.success : BingoColors.primary,
-                        disabled: vm.isAllDrawn || vm.busy
-                    ) {
-                        vm.toggleAutoDrawPlayPause()
+                    HStack(spacing: 6) {
+                        ForEach([5, 10, 15, 30, 60], id: \.self) { secs in
+                            let selected = vm.autoDrawSeconds == secs
+                            Button {
+                                vm.setAutoDrawSeconds(secs)
+                            } label: {
+                                Text("\(secs)s")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundColor(selected ? .white : BingoColors.text)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 6)
+                                    .background(selected ? BingoColors.primary : BingoColors.elevated)
+                                    .cornerRadius(8)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8)
+                                            .stroke(selected ? BingoColors.primary : BingoColors.border, lineWidth: 1)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(vm.busy)
+                        }
                     }
-                } else {
-                    controlSecondaryButton(
-                        icon: "arrow.counterclockwise",
-                        title: "Reset",
-                        tint: BingoColors.danger,
-                        disabled: vm.drawnKeys.isEmpty || vm.busy
-                    ) {
-                        showResetConfirm = true
+
+                    Button {
+                        if !vm.autoDrawRunning && vm.drawnKeys.isEmpty {
+                            Task {
+                                await vm.drawNext(reason: "auto")
+                                if !vm.autoDrawRunning && !vm.isAllDrawn {
+                                    vm.toggleAutoDrawPlayPause()
+                                }
+                            }
+                        } else {
+                            vm.toggleAutoDrawPlayPause()
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: vm.autoDrawRunning ? "pause.circle.fill" : "play.circle.fill")
+                                .font(.body.weight(.bold))
+                            Text(
+                                vm.autoDrawRunning
+                                    ? "Pause Auto-Draw · Next in \(vm.autoDrawRemainingSec)s"
+                                    : (vm.drawnKeys.isEmpty ? "Start Auto-Draw (\(vm.autoDrawSeconds)s)" : "Resume Auto-Draw (\(vm.autoDrawRemainingSec)s)")
+                            )
+                            .font(.subheadline.weight(.bold))
+                        }
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 11)
+                        .background(vm.autoDrawRunning ? BingoColors.success : BingoColors.primary.opacity(0.85))
+                        .cornerRadius(12)
                     }
+                    .buttonStyle(.plain)
+                    .disabled(vm.isAllDrawn || vm.busy)
                 }
             }
         }
@@ -1018,6 +1089,100 @@ public struct LiveCallerView: View {
         )
     }
 
+    // MARK: - Full-Screen Browser Play-Along Mode (matches Android Host WebView)
+
+    private func fullScreenPlayAlongView(url: URL) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Button {
+                    vm.returnToControlPanel()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.caption.weight(.bold))
+                        Text("Control Panel")
+                            .font(.caption.weight(.bold))
+                    }
+                    .foregroundColor(BingoColors.text)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(BingoColors.elevated)
+                    .cornerRadius(8)
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(BingoColors.border, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                if vm.gamePaused {
+                    Label("PAUSED", systemImage: "pause.fill")
+                        .font(.caption.weight(.bold))
+                        .foregroundColor(BingoColors.warn)
+                } else if vm.autoDrawRunning {
+                    Label("Next in \(vm.autoDrawRemainingSec)s", systemImage: "timer")
+                        .font(.caption.monospacedDigit().weight(.bold))
+                        .foregroundColor(BingoColors.success)
+                } else {
+                    Text(drawCounterText)
+                        .font(.caption.monospacedDigit().weight(.semibold))
+                        .foregroundColor(BingoColors.muted)
+                }
+
+                Spacer()
+
+                Button {
+                    vm.toggleHostPause()
+                } label: {
+                    Image(systemName: vm.gamePaused ? "play.fill" : "pause.fill")
+                        .font(.caption.weight(.bold))
+                        .foregroundColor(vm.gamePaused ? BingoColors.warn : BingoColors.text)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(BingoColors.elevated)
+                        .cornerRadius(8)
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(BingoColors.border, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+
+                if !vm.autoDrawRunning && !vm.isAllDrawn {
+                    Button {
+                        Task { await vm.drawNext(reason: "manual") }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "play.fill")
+                                .font(.caption2.weight(.bold))
+                            Text("Draw")
+                                .font(.caption.weight(.bold))
+                        }
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(BingoColors.primary)
+                        .cornerRadius(8)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(vm.drawInFlight || vm.busy)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(BingoColors.card)
+            .overlay(
+                Rectangle()
+                    .frame(height: 1)
+                    .foregroundColor(BingoColors.border),
+                alignment: .bottom
+            )
+
+            HostPlayAlongWebView(
+                url: url,
+                isPaused: vm.gamePaused,
+                wonSeeds: vm.hostWonSeeds
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
     // MARK: - Play-Along Host Card
 
     private var playAlongCard: some View {
@@ -1028,7 +1193,7 @@ public struct LiveCallerView: View {
                     .foregroundColor(BingoColors.muted)
                     .tracking(1.2)
                 Spacer()
-                if vm.isPlayAlongPlaying {
+                if !vm.hostSeeds.isEmpty {
                     Button {
                         Task { await vm.exitPlayAlongSeat() }
                     } label: {
@@ -1039,7 +1204,7 @@ public struct LiveCallerView: View {
                 }
             }
 
-            if !vm.isPlayAlongPlaying || vm.hostSeeds.isEmpty {
+            if vm.hostSeeds.isEmpty {
                 HStack(spacing: 10) {
                     TextField("Host player name", text: Binding(
                         get: { vm.hostPlayerName },
@@ -1055,7 +1220,7 @@ public struct LiveCallerView: View {
                     Button {
                         Task { await vm.joinHostForPlayAlong() }
                     } label: {
-                        Text("Join as Player")
+                        Text("Join & Play")
                             .font(.subheadline.weight(.bold))
                             .foregroundColor(.white)
                             .padding(.horizontal, 14)
@@ -1066,25 +1231,21 @@ public struct LiveCallerView: View {
                     .disabled(vm.busy)
                 }
             } else {
-                ForEach(vm.hostSeeds, id: \.self) { seed in
-                    hostSingleCardView(seed: seed)
-                }
-
                 Button {
-                    Task { await vm.submitHostBingoClaim() }
+                    vm.openPlayAlongCards()
                 } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: "trophy.fill")
-                        Text("Claim BINGO!")
-                            .font(.headline.weight(.black))
+                        Image(systemName: "rectangle.grid.2x2.fill")
+                        Text("Open My Cards (\(vm.hostSeeds.count))")
+                            .font(.subheadline.weight(.bold))
                     }
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
-                    .background(BingoColors.success)
+                    .background(BingoColors.primary)
                     .cornerRadius(12)
                 }
-                .disabled(vm.busy)
+                .buttonStyle(.plain)
             }
         }
         .padding(14)
@@ -1181,3 +1342,103 @@ public struct LiveCallerView: View {
         }
     }
 }
+
+#if canImport(WebKit) && canImport(UIKit)
+/// Full-screen embedded browser view for Host Play-Along, mirroring Android's `WebView`
+/// (`play/?code=…&embedded=1&hostName=…&hostSeeds=…#hostToken=…`) with per-card BINGO buttons
+/// and live JS bridge sync for pause state and won seeds.
+struct HostPlayAlongWebView: UIViewRepresentable {
+    let url: URL
+    let isPaused: Bool
+    let wonSeeds: Set<Int64>
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.allowsInlineMediaPlayback = true
+        let webView = WKWebView(frame: .zero, configuration: config)
+        webView.isOpaque = false
+        webView.backgroundColor = UIColor(red: 11.0 / 255.0, green: 16.0 / 255.0, blue: 32.0 / 255.0, alpha: 1.0)
+        webView.scrollView.backgroundColor = webView.backgroundColor
+        webView.navigationDelegate = context.coordinator
+        context.coordinator.allowedHost = url.host
+        context.coordinator.lastLoadedUrl = url.absoluteString
+        context.coordinator.pendingPaused = isPaused
+        context.coordinator.pendingWonSeeds = wonSeeds
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        req.timeoutInterval = 30
+        webView.load(req)
+        return webView
+    }
+
+    func updateUIView(_ webView: WKWebView, context: Context) {
+        context.coordinator.allowedHost = url.host
+        context.coordinator.pendingPaused = isPaused
+        context.coordinator.pendingWonSeeds = wonSeeds
+
+        if context.coordinator.lastLoadedUrl != url.absoluteString {
+            context.coordinator.lastLoadedUrl = url.absoluteString
+            let req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+            webView.load(req)
+        } else {
+            context.coordinator.syncBridgeState(in: webView)
+        }
+    }
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        var allowedHost: String?
+        var lastLoadedUrl: String?
+        var pendingPaused: Bool = false
+        var pendingWonSeeds: Set<Int64> = []
+
+        func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationAction: WKNavigationAction,
+            decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+        ) {
+            guard let targetUrl = navigationAction.request.url else {
+                decisionHandler(.cancel)
+                return
+            }
+            if let scheme = targetUrl.scheme?.lowercased(), scheme == "https" || scheme == "http" {
+                if let allowedHost, !allowedHost.isEmpty, targetUrl.host?.lowercased() != allowedHost.lowercased() {
+                    decisionHandler(.cancel)
+                    return
+                }
+                decisionHandler(.allow)
+            } else {
+                decisionHandler(.cancel)
+            }
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            syncBridgeState(in: webView)
+        }
+
+        func syncBridgeState(in webView: WKWebView) {
+            let pausedLit = pendingPaused ? "true" : "false"
+            let seedsJson = "[" + pendingWonSeeds.sorted().map(String.init).joined(separator: ",") + "]"
+            let js = """
+            if (typeof window.__setHostPaused === 'function') { window.__setHostPaused(\(pausedLit)); }
+            if (typeof window.__syncHostWonSeeds === 'function') { window.__syncHostWonSeeds(\(seedsJson)); }
+            """
+            webView.evaluateJavaScript(js, completionHandler: nil)
+        }
+    }
+}
+#else
+struct HostPlayAlongWebView: View {
+    let url: URL
+    let isPaused: Bool
+    let wonSeeds: Set<Int64>
+
+    var body: some View {
+        Text(url.absoluteString)
+            .font(.caption)
+            .foregroundColor(BingoColors.muted)
+    }
+}
+#endif
