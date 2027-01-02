@@ -752,4 +752,22 @@ final class LiveCallerViewModelTests: XCTestCase {
         let endedSync = try XCTUnwrap(castSender.decodedEnvelopes().last { $0.type == "STATE_SYNC" })
         XCTAssertTrue(endedSync.payload["roundSummary"] is [String: Any], "Round summary mode STATE_SYNC must include roundSummary object")
     }
+
+    func testSetMaxCardsPerPlayer_ClampsAndSavesDisplaySettings() async {
+        let lib = makeLibrary()
+        vm.attach(library: lib, session: makeSession(code: "CRD1"), user: nil)
+
+        vm.setMaxCardsPerPlayer(4)
+        XCTAssertEqual(vm.displaySettings.maxCardsPerPlayer, 4)
+
+        vm.setMaxCardsPerPlayer(99)
+        XCTAssertEqual(vm.displaySettings.maxCardsPerPlayer, 20)
+
+        vm.setMaxCardsPerPlayer(0)
+        XCTAssertEqual(vm.displaySettings.maxCardsPerPlayer, 1)
+
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertFalse(api.displaySettingsSaved.isEmpty)
+        XCTAssertEqual(api.displaySettingsSaved.last?.maxCardsPerPlayer, 1)
+    }
 }

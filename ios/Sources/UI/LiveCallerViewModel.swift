@@ -580,6 +580,38 @@ public final class LiveCallerViewModel: ObservableObject {
 
     // MARK: - Timed Auto-Draw & Pause
 
+    public func setMaxCardsPerPlayer(_ count: Int) {
+        let clamped = max(1, min(20, count))
+        guard displaySettings.maxCardsPerPlayer != clamped else { return }
+        var updated = displaySettings
+        updated.maxCardsPerPlayer = clamped
+        displaySettings = updated
+        if var u = user {
+            u.displaySettings = updated
+            user = u
+        }
+        Task { [weak self] in
+            guard let self else { return }
+            _ = try? await self.api.saveDisplaySettings(updated)
+            if let lib = self.library, let sess = self.activeSession {
+                if let refreshed = try? await self.api.publishSession(
+                    libraryId: lib.id,
+                    forceNewCode: false,
+                    cardPriceCents: updated.cardPriceCents,
+                    maxCardsPerPlayer: clamped,
+                    drawnKeys: self.drawnKeys,
+                    showQrLobby: self.showQrLobby,
+                    playAlongEnabled: self.playAlongEnabled,
+                    autoDrawSeconds: self.timedDrawsEnabled ? self.autoDrawSeconds : nil,
+                    hasFreeSpace: self.sessionHasFreeSpace
+                ) {
+                    self.activeSession = refreshed
+                    self.sessionSeedCounts = refreshed.seedCounts
+                }
+            }
+        }
+    }
+
     public func setTimedDrawsEnabled(_ enabled: Bool) {
         timedDrawsEnabled = enabled
         if !enabled {

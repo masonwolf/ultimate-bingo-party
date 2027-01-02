@@ -592,14 +592,48 @@ final class SwiftUIScreenRenderTests: XCTestCase {
         try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
 
         func save<V: View>(_ view: V, size: CGSize, horizontalSizeClass: UserInterfaceSizeClass, name: String) throws {
-            let content = view
-                .frame(width: size.width, height: size.height)
-                .background(BingoColors.bg)
-                .environment(\.horizontalSizeClass, horizontalSizeClass)
-                .preferredColorScheme(.dark)
-            let renderer = ImageRenderer(content: content)
-            renderer.scale = 2.0
-            let img = try XCTUnwrap(renderer.uiImage, "ImageRenderer returned nil for \(name)")
+            let uiSizeClass: UIUserInterfaceSizeClass = (horizontalSizeClass == .regular) ? .regular : .compact
+            let host = UIHostingController(
+                rootView: view
+                    .environment(\.horizontalSizeClass, horizontalSizeClass)
+                    .preferredColorScheme(.dark)
+            )
+            let container = UIViewController()
+            container.addChild(host)
+            container.view.frame = CGRect(origin: .zero, size: size)
+            container.view.backgroundColor = UIColor(red: 11.0 / 255.0, green: 16.0 / 255.0, blue: 32.0 / 255.0, alpha: 1.0)
+            host.view.frame = container.view.bounds
+            host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            container.view.addSubview(host.view)
+            container.setOverrideTraitCollection(
+                UITraitCollection(traitsFrom: [
+                    UITraitCollection(horizontalSizeClass: uiSizeClass),
+                    UITraitCollection(userInterfaceStyle: .dark)
+                ]),
+                forChild: host
+            )
+            host.didMove(toParent: container)
+
+            let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+            let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: CGRect(origin: .zero, size: size))
+            window.frame = CGRect(origin: .zero, size: size)
+            window.overrideUserInterfaceStyle = .dark
+            window.rootViewController = container
+            window.makeKeyAndVisible()
+            container.view.setNeedsLayout()
+            container.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+
+            let renderer = UIGraphicsImageRenderer(size: size)
+            let img = renderer.image { ctx in
+                if !window.drawHierarchy(in: CGRect(origin: .zero, size: size), afterScreenUpdates: true) {
+                    window.layer.render(in: ctx.cgContext)
+                }
+            }
+
+            window.isHidden = true
+            window.rootViewController = nil
+
             let data = try XCTUnwrap(img.pngData(), "PNG encoding failed for \(name)")
             try data.write(to: outDir.appendingPathComponent(name))
         }

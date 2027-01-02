@@ -703,6 +703,77 @@ public struct LiveCallerView: View {
                     .disabled(vm.isAllDrawn || vm.busy)
                 }
             }
+
+            Divider().background(BingoColors.border)
+
+            VStack(spacing: 8) {
+                HStack(spacing: 10) {
+                    Image(systemName: "rectangle.stack.fill")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundColor(BingoColors.primary)
+                    Text("Cards per Player")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(BingoColors.text)
+                    Spacer()
+                    HStack(spacing: 6) {
+                        Button {
+                            vm.setMaxCardsPerPlayer(vm.displaySettings.maxCardsPerPlayer - 1)
+                        } label: {
+                            Image(systemName: "minus")
+                                .font(.caption.weight(.bold))
+                                .foregroundColor(BingoColors.text)
+                                .frame(width: 28, height: 28)
+                                .background(BingoColors.elevated)
+                                .cornerRadius(7)
+                                .overlay(RoundedRectangle(cornerRadius: 7).stroke(BingoColors.border, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(vm.busy || vm.displaySettings.maxCardsPerPlayer <= 1)
+
+                        Text("\(vm.displaySettings.maxCardsPerPlayer)")
+                            .font(.subheadline.monospacedDigit().weight(.black))
+                            .foregroundColor(BingoColors.text)
+                            .frame(minWidth: 26)
+
+                        Button {
+                            vm.setMaxCardsPerPlayer(vm.displaySettings.maxCardsPerPlayer + 1)
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.caption.weight(.bold))
+                                .foregroundColor(BingoColors.text)
+                                .frame(width: 28, height: 28)
+                                .background(BingoColors.elevated)
+                                .cornerRadius(7)
+                                .overlay(RoundedRectangle(cornerRadius: 7).stroke(BingoColors.border, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(vm.busy || vm.displaySettings.maxCardsPerPlayer >= 20)
+                    }
+                }
+
+                HStack(spacing: 6) {
+                    ForEach([1, 2, 3, 4, 6], id: \.self) { count in
+                        let selected = vm.displaySettings.maxCardsPerPlayer == count
+                        Button {
+                            vm.setMaxCardsPerPlayer(count)
+                        } label: {
+                            Text("\(count)")
+                                .font(.caption.weight(.bold))
+                                .foregroundColor(selected ? .white : BingoColors.text)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 5)
+                                .background(selected ? BingoColors.primary : BingoColors.elevated)
+                                .cornerRadius(8)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 8)
+                                        .stroke(selected ? BingoColors.primary : BingoColors.border, lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(vm.busy)
+                    }
+                }
+            }
         }
         .padding(14)
         .background(BingoColors.card)
