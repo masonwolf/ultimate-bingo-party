@@ -889,4 +889,91 @@ final class LiveCallerViewModelTests: XCTestCase {
         await vm.pollSessionOnce()
         XCTAssertFalse(vm.roundSummaryMode)
     }
+
+    func testEndCurrentSession_DismissesRoundChampionsOverlayAndDoesNotClobberSessionEnded() async throws {
+        let lib = makeLibrary()
+        vm.attach(
+            library: lib,
+            session: makeSession(code: "ENDS1", drawnKeys: ["1|item 1"], roundNumber: 2, stateVersion: 4),
+            user: nil
+        )
+        await vm.endRoundWithTrophy()
+        XCTAssertTrue(vm.roundSummaryMode)
+
+        castSender.reset()
+        await vm.endCurrentSession()
+
+        XCTAssertFalse(vm.roundSummaryMode)
+        XCTAssertNil(vm.activeSession)
+        XCTAssertTrue(vm.roundWinners.isEmpty)
+        XCTAssertNil(vm.postBingoWinner)
+        XCTAssertEqual(renderer.calls.last?.kind, "standby")
+
+        // Verify SESSION_ENDED (ROUND_SUMMARY with sessionEnded: true) is sent and NOT clobbered by a trailing STATE_SYNC
+        let envelopes = try castSender.decodedEnvelopes()
+        XCTAssertEqual(envelopes.last?.type, "ROUND_SUMMARY")
+        XCTAssertEqual(envelopes.last?.payload["sessionEnded"] as? Bool, true)
+    }
+
+    func testPlayAlongHost_AutomaticallyOpensHostCardsWhenRoundBegins() async {
+        let lib = makeLibrary()
+        vm.attach(
+            library: lib,
+            session: makeSession(code: "PLAY1", drawnKeys: [], roundNumber: 1, stateVersion: 1),
+            user: nil
+        )
+
+        // Host joins play-along in lobby, then returns to control panel before round begins
+        api.hostJoinResult = .success(
+            HostJoinResult(ok: true, playerToken: "tok1", displayName: "Host", seeds: [101, 202], wonSeeds: [])
+        )
+        await vm.joinHostForPlayAlong()
+        XCTAssertTrue(vm.isPlayAlongPlaying)
+        vm.returnToControlPanel()
+        XCTAssertFalse(vm.isPlayAlongPlaying)
+
+        // First draw of the round automatically takes host into host cards view
+        api.drawResult = .success(
+            DrawResponseDto(
+                ok: true,
+                drawnKey: "1|item 1",
+                sessionState: AuthoritativeSessionStateDto(
+                    stateVersion: 2,
+                    code: "PLAY1",
+                    libraryId: lib.id,
+                    drawnKeys: ["1|item 1"],
+                    drawnCount: 1,
+                    roundNumber: 1,
+                    started: true
+                )
+            )
+        )
+        await vm.drawNext(reason: "manual")
+        XCTAssertTrue(vm.isPlayAlongPlaying)
+
+        // Returning to control panel stays on control panel during subsequent draws
+        vm.returnToControlPanel()
+        XCTAssertFalse(vm.isPlayAlongPlaying)
+        api.drawResult = .success(
+            DrawResponseDto(
+                ok: true,
+                drawnKey: "2|item 2",
+                sessionState: AuthoritativeSessionStateDto(
+                    stateVersion: 3,
+                    code: "PLAY1",
+                    libraryId: lib.id,
+                    drawnKeys: ["1|item 1", "2|item 2"],
+                    drawnCount: 2,
+                    roundNumber: 1,
+                    started: true
+                )
+            )
+        )
+        await vm.drawNext(reason: "manual")
+        XCTAssertFalse(vm.isPlayAlongPlaying)
+
+        // "Open My Cards" button remains available to jump back
+        vm.openPlayAlongCards()
+        XCTAssertTrue(vm.isPlayAlongPlaying)
+    }
 }

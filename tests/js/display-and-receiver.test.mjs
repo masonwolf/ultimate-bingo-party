@@ -1647,6 +1647,35 @@ describe('web/cast-receiver/receiver.js', () => {
     expect(labelEl.style.display).toBe('');
   });
 
+  it('does not cancel the pending timer rAF when a redundant AUTO_DRAW_TIMER tick arrives for the same draw', async () => {
+    bootReceiver();
+    const items = makeReceiverItems(25);
+    const fillEl = document.getElementById('autoDrawTimerFill');
+
+    // Start a draw with an active 10s timer
+    sendCast('STATE_SYNC', {
+      libraryName: 'iPad Cast Timer Test',
+      items,
+      drawnKeys: [items[0].key],
+      autoDrawTimer: { active: true, paused: false, durationSec: 10, remainingSec: 10 }
+    });
+
+    // Before the double-rAF completes, a redundant per-second AUTO_DRAW_TIMER arrives (as iPad sends)
+    sendCast('AUTO_DRAW_TIMER', {
+      active: true,
+      paused: false,
+      durationSec: 10,
+      remainingSec: 9
+    });
+
+    // Flush animation frames so the CSS transition arms
+    vi.advanceTimersByTime(60);
+
+    // Bar must have armed its linear CSS transition to -100% instead of staying frozen at 0% (100% width)
+    expect(fillEl.style.transition).toMatch(/transform \d+ms linear/);
+    expect(fillEl.style.transform).toBe('translate3d(-100%, 0, 0)');
+  });
+
   it('provides Chrome 70 (Gen 1 Chromecast) vw font-size fallbacks before clamp() for BINGO overlay text', () => {
     const css = fs.readFileSync(path.resolve('web/cast-receiver/receiver.css'), 'utf8');
     expect(css).toMatch(/\.result-overlay-title\s*\{[^}]*font-size:\s*[\d.]+vw;\s*font-size:\s*clamp\(/s);
