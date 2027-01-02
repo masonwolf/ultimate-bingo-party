@@ -735,4 +735,21 @@ final class LiveCallerViewModelTests: XCTestCase {
         vm.openPlayAlongCards()
         XCTAssertTrue(vm.isPlayAlongPlaying)
     }
+
+    func testPushFullDisplaySync_OmitsRoundSummaryUnlessInRoundSummaryMode() throws {
+        let lib = makeLibrary()
+        vm.attach(library: lib, session: makeSession(code: "LOB1"), user: nil)
+        castSender.reset()
+
+        vm.roundSummaryMode = false
+        vm.pushFullDisplaySync()
+        let activeSync = try XCTUnwrap(castSender.decodedEnvelopes().last { $0.type == "STATE_SYNC" })
+        XCTAssertTrue(activeSync.payload["roundSummary"] is NSNull, "Active lobby/game STATE_SYNC must send null roundSummary")
+
+        castSender.reset()
+        vm.roundSummaryMode = true
+        vm.pushFullDisplaySync()
+        let endedSync = try XCTUnwrap(castSender.decodedEnvelopes().last { $0.type == "STATE_SYNC" })
+        XCTAssertTrue(endedSync.payload["roundSummary"] is [String: Any], "Round summary mode STATE_SYNC must include roundSummary object")
+    }
 }
