@@ -1,5 +1,5 @@
 import XCTest
-@testable import UltimateBingoParty
+@testable import SpotlightBingo
 
 private final class CallerMockURLProtocol: URLProtocol {
     typealias Handler = (URLRequest) throws -> (HTTPURLResponse, Data)
@@ -50,7 +50,7 @@ final class QrAndCallerApiTests: XCTestCase {
         tokenStore = InMemoryTokenStore()
         tokenStore.saveToken("caller-tok")
         config = AppConfig(
-            host: "stage.ultimatebingo.party",
+            host: "stage.spotlightbingo.com",
             castAppId: "85CFF561",
             environment: "stage"
         )
@@ -115,7 +115,7 @@ final class QrAndCallerApiTests: XCTestCase {
     func testQrCodeGenerator_EmptyReturnsNilAndValidUrlReturnsScaledImage() {
         XCTAssertNil(QrCodeGenerator.generate(from: ""))
 
-        let image = QrCodeGenerator.generate(from: "https://stage.ultimatebingo.party/play/?code=BINGO", scale: 10)
+        let image = QrCodeGenerator.generate(from: "https://stage.spotlightbingo.com/play/?code=BINGO", scale: 10)
         XCTAssertNotNil(image)
         if let image {
             XCTAssertGreaterThan(image.size.width, 100)

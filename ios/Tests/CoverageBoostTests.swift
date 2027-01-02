@@ -3,7 +3,7 @@ import XCTest
 #if canImport(UIKit)
 import UIKit
 #endif
-@testable import UltimateBingoParty
+@testable import SpotlightBingo
 
 // MARK: - Isolated URLProtocol & Test Doubles
 
@@ -98,7 +98,7 @@ private final class BoostMockCastSender: CastMessageSending {
 
 private final class BoostFakeApiService: BingoApiServicing {
     let config = AppConfig(
-        host: "stage.ultimatebingo.party",
+        host: "stage.spotlightbingo.com",
         castAppId: "85CFF561",
         environment: "stage"
     )
@@ -124,7 +124,7 @@ private final class BoostFakeApiService: BingoApiServicing {
     var pollResult: Result<SessionPollResult, Error> = .success(SessionPollResult(ok: true))
     var callerStateResult: Result<CallerStateResponseDto, Error> = .success(CallerStateResponseDto(ok: true))
     var endSessionError: Error?
-    var handoffUrlResult: Result<String, Error> = .success("https://stage.ultimatebingo.party/studio")
+    var handoffUrlResult: Result<String, Error> = .success("https://stage.spotlightbingo.com/studio")
 
     private(set) var endSessionCodes: [String] = []
     private(set) var callerStatePatches: [(code: String, patch: [String: JSONValue])] = []
@@ -238,7 +238,7 @@ final class CoverageBoostTests: XCTestCase {
 
     private func makeIsolatedApiClient(tokenStore: InMemoryTokenStore = InMemoryTokenStore()) -> BingoApiClient {
         let config = AppConfig(
-            host: "stage.ultimatebingo.party",
+            host: "stage.spotlightbingo.com",
             castAppId: "85CFF561",
             environment: "stage"
         )
@@ -327,26 +327,26 @@ final class CoverageBoostTests: XCTestCase {
 
     func testAppConfigStageAndProd() {
         let stage = AppConfig(
-            host: "  https://stage.ultimatebingo.party///  ",
+            host: "  https://stage.spotlightbingo.com///  ",
             castAppId: "85CFF561",
             environment: "stage"
         )
         XCTAssertTrue(stage.isStage)
         XCTAssertFalse(stage.isProd)
         XCTAssertEqual(stage.environmentDisplayLabel, "Stage")
-        XCTAssertEqual(stage.playBaseURL, "https://stage.ultimatebingo.party")
-        XCTAssertEqual(stage.apiBaseURL, "https://stage.ultimatebingo.party/api/v1")
+        XCTAssertEqual(stage.playBaseURL, "https://stage.spotlightbingo.com")
+        XCTAssertEqual(stage.apiBaseURL, "https://stage.spotlightbingo.com/api/v1")
 
         let prod = AppConfig(
-            host: "http://ultimatebingo.party/",
+            host: "http://spotlightbingo.com/",
             castAppId: "PROD1234",
             environment: "PROD"
         )
         XCTAssertFalse(prod.isStage)
         XCTAssertTrue(prod.isProd)
         XCTAssertEqual(prod.environmentDisplayLabel, "Production")
-        XCTAssertEqual(prod.playBaseURL, "https://ultimatebingo.party")
-        XCTAssertEqual(prod.apiBaseURL, "https://ultimatebingo.party/api/v1")
+        XCTAssertEqual(prod.playBaseURL, "https://spotlightbingo.com")
+        XCTAssertEqual(prod.apiBaseURL, "https://spotlightbingo.com/api/v1")
 
         let current = AppConfig.current
         XCTAssertFalse(current.host.isEmpty)
@@ -554,7 +554,7 @@ final class CoverageBoostTests: XCTestCase {
         XCTAssertEqual(renderer.calls.first?.kind, "standby")
 
         // Blank code falls back to standby
-        manager.showGameDisplay(playBaseURL: "https://stage.ultimatebingo.party/", gameCode: "   ")
+        manager.showGameDisplay(playBaseURL: "https://stage.spotlightbingo.com/", gameCode: "   ")
         XCTAssertNil(manager.activeGameCode)
         XCTAssertEqual(renderer.calls.last?.kind, "standby")
 
@@ -563,9 +563,9 @@ final class CoverageBoostTests: XCTestCase {
         XCTAssertNil(manager.activeGameCode)
 
         // Valid game display
-        manager.showGameDisplay(playBaseURL: "https://stage.ultimatebingo.party///", gameCode: "ROOM1")
+        manager.showGameDisplay(playBaseURL: "https://stage.spotlightbingo.com///", gameCode: "ROOM1")
         XCTAssertEqual(manager.activeGameCode, "ROOM1")
-        XCTAssertEqual(renderer.calls.last, .init(kind: "game", a: "https://stage.ultimatebingo.party", b: "ROOM1"))
+        XCTAssertEqual(renderer.calls.last, .init(kind: "game", a: "https://stage.spotlightbingo.com", b: "ROOM1"))
 
         manager.reload()
         XCTAssertEqual(renderer.calls.last?.kind, "reload")
@@ -577,7 +577,7 @@ final class CoverageBoostTests: XCTestCase {
 
         manager.attach(renderer: renderer)
         XCTAssertTrue(manager.isConnected)
-        XCTAssertEqual(renderer.calls, [.init(kind: "game", a: "https://stage.ultimatebingo.party", b: "ROOM1")])
+        XCTAssertEqual(renderer.calls, [.init(kind: "game", a: "https://stage.spotlightbingo.com", b: "ROOM1")])
     }
 
     #if canImport(UIKit) && canImport(WebKit)
@@ -590,11 +590,11 @@ final class CoverageBoostTests: XCTestCase {
         // Second call hits dedupe branch cleanly
         vc.showStandby(title: "Title <1>", subtitle: "Sub & \"2\"")
 
-        vc.showGameDisplay(playBaseURL: "https://stage.ultimatebingo.party", gameCode: "GAME1")
+        vc.showGameDisplay(playBaseURL: "https://stage.spotlightbingo.com", gameCode: "GAME1")
         // Same code hits dedupe branch
-        vc.showGameDisplay(playBaseURL: "https://stage.ultimatebingo.party", gameCode: "GAME1")
+        vc.showGameDisplay(playBaseURL: "https://stage.spotlightbingo.com", gameCode: "GAME1")
         // New code hits reload/load branch
-        vc.showGameDisplay(playBaseURL: "https://stage.ultimatebingo.party", gameCode: "GAME2")
+        vc.showGameDisplay(playBaseURL: "https://stage.spotlightbingo.com", gameCode: "GAME2")
 
         vc.reload()
 
@@ -614,8 +614,8 @@ final class CoverageBoostTests: XCTestCase {
         let sender = BoostMockCastSender()
         let manager = BingoCastManager(
             namespace: "urn:x-cast:com.custombingo.game",
-            resolveAssetUrl: { "https://stage.ultimatebingo.party/\($0)" },
-            getPlayBaseURL: { "https://stage.ultimatebingo.party" }
+            resolveAssetUrl: { "https://stage.spotlightbingo.com/\($0)" },
+            getPlayBaseURL: { "https://stage.spotlightbingo.com" }
         )
         manager.messageSenderOverride = sender
 
@@ -684,7 +684,7 @@ final class CoverageBoostTests: XCTestCase {
         XCTAssertEqual(envelopes[6].payload["showColumn"] as? Bool, false)
         XCTAssertEqual(envelopes[6].payload["waitToShowColumn"] as? Bool, true)
         XCTAssertEqual(envelopes[6].payload["includeCurrentInHistory"] as? Bool, false)
-        XCTAssertEqual(envelopes[7].payload["title"] as? String, "Ultimate Bingo Party")
+        XCTAssertEqual(envelopes[7].payload["title"] as? String, "Spotlight Bingo")
         XCTAssertTrue(envelopes[8].payload.isEmpty)
 
         // CastButtonView struct initialization
@@ -705,7 +705,7 @@ final class CoverageBoostTests: XCTestCase {
                 BingoItem(number: 4, label: "B", imageRef: "img/b.png"),
                 BingoItem(number: 5, label: "C", imageRef: "img/c.png")
             ],
-            resolveAssetUrl: { "https://stage.ultimatebingo.party/\($0)" },
+            resolveAssetUrl: { "https://stage.spotlightbingo.com/\($0)" },
             chunkSize: 2,
             maxImages: 3
         )
@@ -905,7 +905,7 @@ final class CoverageBoostTests: XCTestCase {
         XCTAssertEqual(client.resolveAssetUrl(""), "")
         XCTAssertEqual(client.resolveAssetUrl("https://cdn.example.com/a.png"), "https://cdn.example.com/a.png")
         XCTAssertEqual(client.resolveAssetUrl("http://insecure.example.com/a.png"), "")
-        XCTAssertEqual(client.resolveAssetUrl("/images/x.png"), "https://stage.ultimatebingo.party/images/x.png")
+        XCTAssertEqual(client.resolveAssetUrl("/images/x.png"), "https://stage.spotlightbingo.com/images/x.png")
     }
 
     // MARK: 6. AppViewModel Remaining Branches
@@ -968,9 +968,9 @@ final class CoverageBoostTests: XCTestCase {
         vm.clearToast()
 
         // requestStudioURL valid
-        api.handoffUrlResult = .success("https://stage.ultimatebingo.party/studio?lib=10")
+        api.handoffUrlResult = .success("https://stage.spotlightbingo.com/studio?lib=10")
         let validUrl = await vm.requestStudioURL(libraryId: 10)
-        XCTAssertEqual(validUrl?.absoluteString, "https://stage.ultimatebingo.party/studio?lib=10")
+        XCTAssertEqual(validUrl?.absoluteString, "https://stage.spotlightbingo.com/studio?lib=10")
 
         // requestStudioURL invalid URL
         api.handoffUrlResult = .success("")
@@ -1067,8 +1067,8 @@ final class CoverageBoostTests: XCTestCase {
         XCTAssertFalse(vm.showQrLobby)
         vm.setSessionHasFreeSpace(false)
         XCTAssertFalse(vm.sessionHasFreeSpace)
-        XCTAssertEqual(vm.buildJoinUrl(), "https://stage.ultimatebingo.party/play/?code=LIVE7")
-        XCTAssertEqual(vm.resolveAssetUrl("img/1.png"), "https://stage.ultimatebingo.party/img/1.png")
+        XCTAssertEqual(vm.buildJoinUrl(), "https://stage.spotlightbingo.com/play/?code=LIVE7")
+        XCTAssertEqual(vm.resolveAssetUrl("img/1.png"), "https://stage.spotlightbingo.com/img/1.png")
         vm.errorMessage = "Oops"
         vm.clearError()
         XCTAssertNil(vm.errorMessage)

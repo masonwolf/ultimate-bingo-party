@@ -1,5 +1,5 @@
 import XCTest
-@testable import UltimateBingoParty
+@testable import SpotlightBingo
 
 @MainActor
 private final class MockCallerRenderer: AudienceDisplayRenderer {
@@ -49,7 +49,7 @@ private final class MockCallerCastSender: CastMessageSending {
 
 private final class MockLiveCallerApiService: BingoApiServicing {
     let config = AppConfig(
-        host: "stage.ultimatebingo.party",
+        host: "stage.spotlightbingo.com",
         castAppId: "85CFF561",
         environment: "stage"
     )
@@ -203,11 +203,11 @@ private final class MockLiveCallerApiService: BingoApiServicing {
     }
 
     func requestWebHandoffUrl(libraryId: Int?) async throws -> String {
-        "https://stage.ultimatebingo.party/studio"
+        "https://stage.spotlightbingo.com/studio"
     }
 
     func resolveAssetUrl(_ ref: String) -> String {
-        ref.isEmpty ? "" : "https://stage.ultimatebingo.party/\(ref)"
+        ref.isEmpty ? "" : "https://stage.spotlightbingo.com/\(ref)"
     }
 }
 
@@ -234,14 +234,14 @@ final class LiveCallerViewModelTests: XCTestCase {
         castManager = BingoCastManager(
             namespace: "urn:x-cast:com.custombingo.game",
             resolveAssetUrl: { [api] ref in api!.resolveAssetUrl(ref) },
-            getPlayBaseURL: { "https://stage.ultimatebingo.party" }
+            getPlayBaseURL: { "https://stage.spotlightbingo.com" }
         )
         castManager.messageSenderOverride = castSender
 
         coordinator = AudienceDisplayCoordinator(
             externalDisplay: externalDisplay,
             castManager: castManager,
-            getPlayBaseURL: { "https://stage.ultimatebingo.party" }
+            getPlayBaseURL: { "https://stage.spotlightbingo.com" }
         )
         vm = LiveCallerViewModel(
             api: api,
@@ -368,7 +368,7 @@ final class LiveCallerViewModelTests: XCTestCase {
         XCTAssertTrue(vm.gamePaused)
         XCTAssertEqual(
             renderer.calls.last,
-            MockCallerRenderer.Call(kind: "game", baseUrl: "https://stage.ultimatebingo.party", gameCode: "LIVE7")
+            MockCallerRenderer.Call(kind: "game", baseUrl: "https://stage.spotlightbingo.com", gameCode: "LIVE7")
         )
 
         let envelopes = try castSender.decodedEnvelopes()

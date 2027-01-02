@@ -1,5 +1,5 @@
 import XCTest
-@testable import UltimateBingoParty
+@testable import SpotlightBingo
 
 final class BingoPrngTests: XCTestCase {
 

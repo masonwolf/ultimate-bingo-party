@@ -16,7 +16,7 @@ public final class ExternalDisplayManager: ObservableObject {
 
     private weak var renderer: AudienceDisplayRenderer?
     private var lastPlayBaseURL: String?
-    private var pendingStandbyTitle: String = "Ultimate Bingo Party"
+    private var pendingStandbyTitle: String = "Spotlight Bingo"
     private var pendingStandbySubtitle: String = "Connected via AirPlay / External Display · Waiting for the caller to select a game…"
 
     public init() {}
@@ -38,7 +38,7 @@ public final class ExternalDisplayManager: ObservableObject {
     }
 
     public func showStandby(
-        title: String = "Ultimate Bingo Party",
+        title: String = "Spotlight Bingo",
         subtitle: String = "Connected via AirPlay / External Display · Waiting for the caller to select a game…"
     ) {
         pendingStandbyTitle = title

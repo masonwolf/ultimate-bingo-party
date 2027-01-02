@@ -58,7 +58,7 @@
       + '&webCaller=1';
     let androidPkg = (window.BingoBranding && window.BingoBranding.current && window.BingoBranding.current.androidPackageName)
       ? window.BingoBranding.current.androidPackageName
-      : 'party.ultimatebingo.caller';
+      : 'com.spotlightbingo.caller';
     if (/^stage\./i.test(window.location.hostname || '') && !androidPkg.endsWith('.stage')) {
       androidPkg = androidPkg + '.stage';
     }
@@ -441,7 +441,7 @@
 
   function getPlayerBaseUrl() {
     try {
-      return new URL('../', window.location.href);
+      return new URL('../play/', window.location.href);
     } catch (e) {
       return null;
     }
@@ -454,7 +454,7 @@
       if (code) u.searchParams.set('code', code);
       return u.toString();
     }
-    return code ? ('../?code=' + encodeURIComponent(code)) : '../';
+    return code ? ('../play/?code=' + encodeURIComponent(code)) : '../play/';
   }
 
   function buildJoinUrlShort(code) {
@@ -651,7 +651,7 @@
     return {
       // Title ALWAYS equals active library name!
       displayConfig: Object.assign({}, state.displayConfig, {
-        title: lib ? lib.name : 'ULTIMATE BINGO PARTY',
+        title: lib ? lib.name : 'SPOTLIGHT BINGO',
         showNumberOnOverlay: Boolean(state.showNumber),
         includeCurrentInHistory: state.includeCurrentInHistory !== false,
         showColumn: state.showColumn !== false,
@@ -737,7 +737,7 @@
       : null;
 
     return {
-      libraryName: lib ? lib.name : 'ULTIMATE BINGO PARTY',
+      libraryName: lib ? lib.name : 'SPOTLIGHT BINGO',
       hasFreeSpace: getEffectiveSessionFreeSpace(lib),
       columnLabels: getResolvedColLabels(lib),
       columnFullNames: getResolvedColFullNames(lib),
@@ -3546,7 +3546,7 @@
       '.code{font-family:ui-monospace,Consolas,monospace;font-size:44px;font-weight:900;letter-spacing:.2em;color:#fbbf24;margin:4px 0;}' +
       '.url{font-family:ui-monospace,Consolas,monospace;font-size:13px;color:#94a3b8;word-break:break-all;}' +
       '</style></head><body><div class="card">' +
-      '<div class="lib">' + esc(libName || 'Ultimate Bingo Party') + '</div>' +
+      '<div class="lib">' + esc(libName || 'Spotlight Bingo') + '</div>' +
       '<h1>Scan to Get Your Bingo Card</h1>' +
       '<div class="qr">' + svgStr + '</div>' +
       '<div class="code">' + esc(code) + '</div>' +
@@ -3556,7 +3556,7 @@
 
   function showQrFallbackModal(code, joinUrl, libName) {
     if (!QR) return;
-    $('qrFallbackLibName').textContent = libName || 'Ultimate Bingo Party';
+    $('qrFallbackLibName').textContent = libName || 'Spotlight Bingo';
     $('qrFallbackSvgBox').innerHTML = QR.toSvgString(joinUrl, { quietZone: 4 });
     $('qrFallbackCode').textContent = code;
     $('qrFallbackUrl').textContent = joinUrl;
@@ -4577,7 +4577,7 @@
         return;
       }
       state.user = res.user;
-      toast('Account created! Welcome to Ultimate Bingo Party.', 'ok');
+      toast('Account created! Welcome to Spotlight Bingo.', 'ok');
       await enterStudio();
     } catch (err) {
       showAuthErr(err.message);
@@ -5967,7 +5967,7 @@
       if (!state.activeSession) return;
       const lib = getActiveLib();
       const w = openQrPopupShell();
-      renderQrIntoPopupOrModal(w, state.activeSession.code, lib ? lib.name : 'Ultimate Bingo Party');
+      renderQrIntoPopupOrModal(w, state.activeSession.code, lib ? lib.name : 'Spotlight Bingo');
     });
   }
   const callerRoomSetupToggle = $('callerRoomSetupToggle');
@@ -6187,7 +6187,7 @@
     if (!state.activeSession) return;
     const lib = getActiveLib();
     const w = openQrPopupShell();
-    renderQrIntoPopupOrModal(w, state.activeSession.code, lib ? lib.name : 'Ultimate Bingo Party');
+    renderQrIntoPopupOrModal(w, state.activeSession.code, lib ? lib.name : 'Spotlight Bingo');
   });
 
   function copyActiveJoinLink() {
@@ -6435,7 +6435,7 @@
       if (!pw || !confirmed) {
         return toast('Enter your password and confirm deletion.', 'err');
       }
-      if (!window.confirm('Permanently delete your Ultimate Bingo Party account and all libraries? This cannot be undone.')) {
+      if (!window.confirm('Permanently delete your Spotlight Bingo account and all libraries? This cannot be undone.')) {
         return;
       }
       const btn = $('btnDeleteAccountSubmit');

@@ -170,8 +170,8 @@ describe('web/display/display.js', () => {
     return {
       libraryName: 'Space Bingo',
       gameCode: 'ABCD',
-      joinUrlFull: 'https://ultimatebingo.party/?code=ABCD',
-      joinUrlShort: 'ultimatebingo.party',
+      joinUrlFull: 'https://spotlightbingo.com/?code=ABCD',
+      joinUrlShort: 'spotlightbingo.com',
       freeSpace: true,
       showQrLobby: true,
       columnLabels: ['B', 'I', 'N', 'G', 'O'],
@@ -1080,8 +1080,8 @@ describe('web/cast-receiver/receiver.js', () => {
       items,
       drawnKeys: [],
       gameCode: 'TV99',
-      joinUrl: 'https://ultimatebingo.party/?code=TV99',
-      joinUrlShort: 'ultimatebingo.party',
+      joinUrl: 'https://spotlightbingo.com/?code=TV99',
+      joinUrlShort: 'spotlightbingo.com',
       players: [{ displayName: 'Host', isHost: true }, { displayName: 'Eve' }]
     });
 

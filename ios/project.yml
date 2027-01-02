@@ -1,6 +1,6 @@
-name: UltimateBingoParty
+name: SpotlightBingo
 options:
-  bundleIdPrefix: party.ultimatebingo
+  bundleIdPrefix: com.spotlightbingo
   deploymentTarget:
     iOS: "16.0"
   xcodeVersion: "16.0"
@@ -24,17 +24,17 @@ settings:
     ENABLE_TESTABILITY: YES
   configs:
     Stage:
-      PRODUCT_BUNDLE_IDENTIFIER: party.ultimatebingo.caller.stage
-      UBP_APP_NAME: "UBP Stage"
-      UBP_HOST: stage.ultimatebingo.party
+      PRODUCT_BUNDLE_IDENTIFIER: com.spotlightbingo.caller.stage
+      UBP_APP_NAME: "Spotlight Stage"
+      UBP_HOST: stage.spotlightbingo.com
       UBP_CAST_APP_ID: 85CFF561
       UBP_ENVIRONMENT: stage
       SWIFT_ACTIVE_COMPILATION_CONDITIONS: "DEBUG STAGE"
     Prod:
-      PRODUCT_BUNDLE_IDENTIFIER: party.ultimatebingo.caller
-      UBP_APP_NAME: "Ultimate Bingo Party"
-      UBP_HOST: ultimatebingo.party
-      UBP_CAST_APP_ID: 1FFED2B5
+      PRODUCT_BUNDLE_IDENTIFIER: com.spotlightbingo.caller
+      UBP_APP_NAME: "Spotlight Bingo"
+      UBP_HOST: spotlightbingo.com
+      UBP_CAST_APP_ID: 88356940
       UBP_ENVIRONMENT: prod
       SWIFT_ACTIVE_COMPILATION_CONDITIONS: "PROD"
 
@@ -44,7 +44,7 @@ packages:
     from: "4.8.6"
 
 targets:
-  UltimateBingoParty:
+  SpotlightBingo:
     type: application
     platform: iOS
     sources:
@@ -58,48 +58,48 @@ targets:
     settings:
       base:
         INFOPLIST_FILE: Sources/Info.plist
-        PRODUCT_NAME: UltimateBingoParty
+        PRODUCT_NAME: SpotlightBingo
 
-  UltimateBingoPartyTests:
+  SpotlightBingoTests:
     type: bundle.unit-test
     platform: iOS
     sources:
       - path: Tests
     dependencies:
-      - target: UltimateBingoParty
+      - target: SpotlightBingo
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
-        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/UltimateBingoParty.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/UltimateBingoParty"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/SpotlightBingo.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/SpotlightBingo"
         BUNDLE_LOADER: "$(TEST_HOST)"
 
 schemes:
-  UBPStage:
+  SpotlightBingoStage:
     build:
       targets:
-        UltimateBingoParty: all
-        UltimateBingoPartyTests: [test]
+        SpotlightBingo: all
+        SpotlightBingoTests: [test]
     run:
       config: Stage
     test:
       config: Stage
       gatherCoverageData: true
       targets:
-        - UltimateBingoPartyTests
+        - SpotlightBingoTests
     archive:
       config: Stage
 
-  UBPProd:
+  SpotlightBingoProd:
     build:
       targets:
-        UltimateBingoParty: all
-        UltimateBingoPartyTests: [test]
+        SpotlightBingo: all
+        SpotlightBingoTests: [test]
     run:
       config: Prod
     test:
       config: Prod
       gatherCoverageData: true
       targets:
-        - UltimateBingoPartyTests
+        - SpotlightBingoTests
     archive:
       config: Prod

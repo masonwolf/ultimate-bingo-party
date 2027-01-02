@@ -107,7 +107,7 @@ final class SettingsRepo
     private static function defaultPrimaryDomain(): string
     {
         $host = preg_replace('/:\d+$/', '', strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? '')))) ?? '';
-        return $host !== '' ? $host : 'ultimatebingo.party';
+        return $host !== '' ? $host : 'spotlightbingo.com';
     }
 
     /**
@@ -117,7 +117,7 @@ final class SettingsRepo
     {
         return [
             // Branding
-            'siteName' => 'Ultimate Bingo Party',
+            'siteName' => 'Spotlight Bingo',
             'tagline' => 'Custom Bingo Studio',
             'primaryDomain' => self::defaultPrimaryDomain(),
             'logoUrl' => '',
@@ -130,7 +130,7 @@ final class SettingsRepo
             'emailHost' => '',
             'emailPort' => 587,
             'emailEncryption' => 'tls',
-            'emailFromName' => 'Ultimate Bingo Party',
+            'emailFromName' => 'Spotlight Bingo',
             'emailFromAddress' => '',
             'emailUsername' => '',
 
@@ -151,7 +151,7 @@ final class SettingsRepo
             'catalogMaxImageResolution' => CuratedMedia::DEFAULT_MAX_RESOLUTION,
             'googlePlayUrl' => '',
             'appleAppStoreUrl' => '',
-            'androidPackageName' => 'party.ultimatebingo.caller',
+            'androidPackageName' => 'com.spotlightbingo.caller',
             'castAppId' => '',
         ];
     }
@@ -625,7 +625,7 @@ final class SettingsRepo
             if (array_key_exists('siteName', $body)) {
                 $v = mb_substr(trim((string)$body['siteName']), 0, 80);
                 if ($v === '') {
-                    $v = 'Ultimate Bingo Party';
+                    $v = 'Spotlight Bingo';
                 }
                 self::upsert($pdo, 'siteName', $v, false);
             }
@@ -759,7 +759,7 @@ final class SettingsRepo
             if (array_key_exists('androidPackageName', $body)) {
                 $pkg = trim((string)$body['androidPackageName']);
                 if ($pkg === '' || !preg_match('/^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$/', $pkg)) {
-                    $pkg = 'party.ultimatebingo.caller';
+                    $pkg = 'com.spotlightbingo.caller';
                 }
                 self::upsert($pdo, 'androidPackageName', mb_substr($pkg, 0, 120), false);
             }

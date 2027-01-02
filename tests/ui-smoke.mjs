@@ -1,5 +1,5 @@
 /**
- * Ultimate Bingo Party — Headless Browser UI & Functional E2E Suite (Playwright)
+ * Spotlight Bingo — Headless Browser UI & Functional E2E Suite (Playwright)
  * Covers:
  *   1. Studio / Login & Signup tabs (zero runtime errors)
  *   2. Deterministic PRNG & card verification (with & without FREE space)
@@ -8,20 +8,20 @@
  *      non-collapsed flashboard height, default imageFit='contain', delayed reveal overlay hidden
  *   5. Cast Receiver: ?preview=1 (board & drawn items) and ?preview=qr (QR lobby)
  *   6. Admin Console login shell
- *   7. Sales Landing Page (stage.ultimatebingoparty.com): live packs stay on-page (#pricing),
+ *   7. Sales Landing Page (stage.spotlightbingo.com): live packs stay on-page (#pricing),
  *      no stale open-core / github / first-25 copy
  *   8. Admin Catalog UI (mocked API): column short & full names render/save,
  *      curated image upload reads backend `imageRef` field
  *
  * Usage:
- *   BASE_URL=https://stage.ultimatebingo.party SITE_URL=https://stage.ultimatebingoparty.com node tests/ui-smoke.mjs
+ *   BASE_URL=https://stage.spotlightbingo.com SITE_URL=https://stage.spotlightbingo.com node tests/ui-smoke.mjs
  */
 
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 
-const BASE_URL = (process.env.BASE_URL || 'https://stage.ultimatebingo.party').replace(/\/+$/, '');
+const BASE_URL = (process.env.BASE_URL || 'https://stage.spotlightbingo.com').replace(/\/+$/, '');
 const SITE_URL = (process.env.SITE_URL || '').replace(/\/+$/, '');
 
 let passed = 0;
@@ -57,7 +57,7 @@ function collectErrors(page) {
 }
 
 async function run() {
-  console.log(`\n=== UBP Browser UI & E2E Suite against ${BASE_URL} ===\n`);
+  console.log(`\n=== Spotlight Bingo Browser UI & E2E Suite against ${BASE_URL} ===\n`);
   const browser = await chromium.launch({ headless: true });
 
   try {
@@ -300,7 +300,7 @@ async function run() {
       await ctx.close();
     }
 
-    // 7. Sales Landing Page (stage.ultimatebingoparty.com)
+    // 7. Sales Landing Page (stage.spotlightbingo.com)
     if (SITE_URL) {
       console.log('\n[7] Sales Landing Page funnel & copy guardrails');
       const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -381,7 +381,7 @@ async function run() {
           route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
         if (path === '/branding') {
-          return respond(200, { ok: true, siteName: 'Ultimate Bingo Party', colors: {} });
+          return respond(200, { ok: true, siteName: 'Spotlight Bingo', colors: {} });
         }
         if (path === '/auth/me') {
           return respond(200, {

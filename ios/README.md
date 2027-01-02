@@ -1,4 +1,4 @@
-# Ultimate Bingo Party — iOS / iPadOS Caller App
+# Spotlight Bingo — iOS / iPadOS Caller App
 
 Native SwiftUI caller app for iPhone and iPad, generated with **XcodeGen** and built automatically on GitHub Actions (`macos-latest`).
 
@@ -35,7 +35,7 @@ Native SwiftUI caller app for iPhone and iPad, generated with **XcodeGen** and b
 
 ```text
 ios/
-├── project.yml                         # XcodeGen specification (UBPStage & UBPProd schemes)
+├── project.yml                         # XcodeGen specification (SpotlightBingoStage & SpotlightBingoProd schemes)
 ├── Resources/
 │   └── Assets.xcassets/                # App icon, accent color, launch background
 ├── Sources/
@@ -44,7 +44,7 @@ ios/
 │   │   ├── AppConfig.swift             # Host, Cast App ID, and environment config
 │   │   ├── AppDelegate.swift           # Google Cast init & External Display scene routing
 │   │   ├── Theme.swift
-│   │   └── UltimateBingoPartyApp.swift
+│   │   └── SpotlightBingoApp.swift
 │   ├── Core/
 │   │   ├── BingoModels.swift           # Resilient Codable DTOs & verification types
 │   │   ├── BingoPrng.swift             # Mulberry32 PRNG & card verifier
@@ -75,15 +75,15 @@ ios/
 
 Workflow: `.github/workflows/ios-build.yml` (**Build iOS App**)
 
-- **Push to `stage`** (touching `ios/**` or the workflow) → builds `UBPStage` (`party.ultimatebingo.caller.stage`) → uploads `UBP-Stage-unsigned.ipa`
-- **Push to `main`** (touching `ios/**` or the workflow) → builds `UBPProd` (`party.ultimatebingo.caller`) → uploads `UBP-Prod-unsigned.ipa`
+- **Push to `stage`** (touching `ios/**` or the workflow) → builds `SpotlightBingoStage` (`com.spotlightbingo.caller.stage`) → uploads `SpotlightBingo-Stage-unsigned.ipa`
+- **Push to `main`** (touching `ios/**` or the workflow) → builds `SpotlightBingoProd` (`com.spotlightbingo.caller`) → uploads `SpotlightBingo-Prod-unsigned.ipa`
 - **Manual run (`workflow_dispatch`)** → **Actions → Build iOS App → Run workflow**, choose `stage` or `prod`
 
 Each run runs `xcodegen generate`, `xcodebuild test` on an iOS Simulator, an unsigned ARM64 `iphoneos` build, and uploads the `.ipa` artifact (14-day retention).
 
 ## Sideloading on iPad from Windows (Free Apple ID)
 
-Download and unzip the unsigned `.ipa` artifact from GitHub Actions (`UBP-Stage-unsigned.ipa` or `UBP-Prod-unsigned.ipa`).
+Download and unzip the unsigned `.ipa` artifact from GitHub Actions (`SpotlightBingo-Stage-unsigned.ipa` or `SpotlightBingo-Prod-unsigned.ipa`).
 
 ### Option A: Sideloadly (Recommended)
 
@@ -109,15 +109,15 @@ Download and unzip the unsigned `.ipa` artifact from GitHub Actions (`UBP-Stage-
 brew install xcodegen
 cd ios
 xcodegen generate
-open UltimateBingoParty.xcodeproj
+open SpotlightBingo.xcodeproj
 ```
 
 Run tests from the command line:
 
 ```bash
 xcodebuild test \
-  -project UltimateBingoParty.xcodeproj \
-  -scheme UBPStage \
+  -project SpotlightBingo.xcodeproj \
+  -scheme SpotlightBingoStage \
   -configuration Stage \
   -destination "platform=iOS Simulator,name=iPad (10th generation)" \
   CODE_SIGNING_ALLOWED=NO

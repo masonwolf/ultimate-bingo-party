@@ -1,6 +1,6 @@
 # Smoke Test Checklist (`bingo-studio`)
 
-Repeatable pre-push and post-deploy verification checklist for **Ultimate Bingo Party**.
+Repeatable pre-push and post-deploy verification checklist for **Spotlight Bingo**.
 
 ## 1. Static Syntax Checks (Local)
 
@@ -18,8 +18,8 @@ node --check tests/smoke.mjs
 Runs against **stage** (or production with `BASE_URL` / `SITE_URL` override). Covers static routes, health/public API, signup & auth guardrails, unauthenticated `401` auth matrix (including `/libraries/quota` and paper-seed bundle routes), Stripe webhook signature check, and optional authenticated E2E + admin API checks.
 
 ```powershell
-$env:BASE_URL = "https://stage.ultimatebingo.party"
-$env:SITE_URL = "https://stage.ultimatebingoparty.com"
+$env:BASE_URL = "https://stage.spotlightbingo.com"
+$env:SITE_URL = "https://stage.spotlightbingo.com"
 node tests/smoke.mjs
 ```
 
@@ -51,8 +51,8 @@ node tests/smoke.mjs
 Runs automatically in GitHub Actions (`ui-e2e-stage`) on pushes to `stage`. To run locally with Playwright installed:
 
 ```powershell
-$env:BASE_URL = "https://stage.ultimatebingo.party"
-$env:SITE_URL = "https://stage.ultimatebingoparty.com"
+$env:BASE_URL = "https://stage.spotlightbingo.com"
+$env:SITE_URL = "https://stage.spotlightbingo.com"
 node tests/ui-smoke.mjs
 ```
 

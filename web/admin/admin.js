@@ -182,7 +182,7 @@
       $('authTitle').textContent = 'Create Platform Owner Account';
       $('authSubtitle').textContent = 'First-time setup: the first account created becomes the Owner.';
     } else if (mode === 'login') {
-      $('authTitle').textContent = 'Ultimate Bingo — Admin';
+      $('authTitle').textContent = 'Spotlight Bingo — Admin';
       $('authSubtitle').textContent = 'Sign in with an Owner or Admin account.';
     } else if (mode === '2fa-verify') {
       $('authTitle').textContent = 'Two-Factor Verification';
@@ -1904,14 +1904,14 @@
     $('setRequireEmailConfirmNote').style.display = emailConfigured ? 'none' : 'block';
     const whEl = $('stripeWebhookEndpointUrl');
     if (whEl) {
-      const fallbackHost = (window.location && window.location.hostname) ? window.location.hostname : 'ultimatebingo.party';
+      const fallbackHost = (window.location && window.location.hostname) ? window.location.hostname : 'spotlightbingo.com';
       let dom = String(s.primaryDomain || fallbackHost).replace(/^https?:\/\//i, '');
       while (dom.endsWith('/')) dom = dom.slice(0, -1);
       whEl.textContent = 'https://' + (dom || fallbackHost) + '/api/v1/webhooks/stripe';
     }
     $('setGooglePlayUrl').value = s.googlePlayUrl || '';
     $('setAppleAppStoreUrl').value = s.appleAppStoreUrl || '';
-    $('setAndroidPackage').value = s.androidPackageName || 'party.ultimatebingo.caller';
+    $('setAndroidPackage').value = s.androidPackageName || 'com.spotlightbingo.caller';
     if ($('setCastAppId')) $('setCastAppId').value = s.castAppId || '';
     if ($('setCastReceiverUrl')) $('setCastReceiverUrl').value = window.location.origin + '/cast-receiver/';
 
@@ -2126,7 +2126,7 @@
       requireEmailConfirmation: $('setRequireEmailConfirm').checked,
       googlePlayUrl: $('setGooglePlayUrl').value.trim(),
       appleAppStoreUrl: $('setAppleAppStoreUrl').value.trim(),
-      androidPackageName: $('setAndroidPackage').value.trim() || 'party.ultimatebingo.caller'
+      androidPackageName: $('setAndroidPackage').value.trim() || 'com.spotlightbingo.caller'
     }, 'Platform defaults & app links saved!').catch((err) => toast(err.message, 'err'));
   });
 
@@ -2462,7 +2462,7 @@
   });
 
   $('btnAdmin2faDownloadCodes').addEventListener('click', () => {
-    const content = 'Ultimate Bingo Party — Admin 2FA Recovery Codes\n'
+    const content = 'Spotlight Bingo — Admin 2FA Recovery Codes\n'
       + 'Account: ' + (state.actor ? (state.actor.email || state.actor.username) : 'admin') + '\n'
       + 'Each code can be used once.\n\n'
       + state.recoveryCodes.join('\n') + '\n';

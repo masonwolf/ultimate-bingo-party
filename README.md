@@ -1,15 +1,15 @@
-# Ultimate Bingo Party
+# Spotlight Bingo
 
 A multi-user custom bingo platform for in-person events—combining a web-based Library & Printable PDF Studio, dedicated Admin Portal, stateless mobile player cards, a 2-screen Audience Display / Google Cast Web Receiver, and a native Android Caller companion app.
 
 ## License & Self-Hosting
 
-Licensed under the **[Ultimate Bingo Party Software License Agreement (EULA)](LICENSE.md)** (Source-Available & Commercial Self-Hosted License; Copyright © 2026 Mason Wolf).
-Anyone may inspect the source code, test locally on `localhost`, and submit pull requests. Deploying to a live server or using the software to host live events requires purchasing a **Commercial Self-Hosted License** (1 production domain per license) at [ultimatebingoparty.com](https://ultimatebingoparty.com). Redistribution, resale, and competing SaaS/hosted services are prohibited.
+Licensed under the **[Spotlight Bingo Software License Agreement (EULA)](LICENSE.md)** (Source-Available & Commercial Self-Hosted License; Copyright © 2026 Mason Wolf).
+Anyone may inspect the source code, test locally on `localhost`, and submit pull requests. Deploying to a live server or using the software to host live events requires purchasing a **Commercial Self-Hosted License** (1 production domain per license) at [spotlightbingo.com](https://spotlightbingo.com). Redistribution, resale, and competing SaaS/hosted services are prohibited.
 
 ### Attribution
 
-See [`NOTICE`](NOTICE). Deployments and distributions must keep the `"Powered by Ultimate Bingo Party"` footer on printed cards and the `"Powered by Ultimate Bingo Party"` link on electronic player cards intact.
+See [`NOTICE`](NOTICE). Deployments and distributions must keep the `"Powered by Spotlight Bingo"` footer on printed cards and the `"Powered by Spotlight Bingo"` link on electronic player cards intact.
 
 ## Key Features
 
@@ -27,7 +27,7 @@ See [`NOTICE`](NOTICE). Deployments and distributions must keep the `"Powered by
 ## Architecture Overview
 
 ```text
-ultimate-bingo-party/
+spotlight-bingo/
 ├── LICENSE.md                # Source-Available & Commercial Self-Hosted EULA
 ├── docs/
 │   ├── ROADMAP.md            # Delivery checklist
@@ -46,7 +46,7 @@ ultimate-bingo-party/
 
 ## Self-Hosting (Open-Core / No-Pro)
 
-See [`docs/SELF-HOSTING.md`](docs/SELF-HOSTING.md) for complete instructions on deploying **Ultimate Bingo Party** on your own server without the `ultimate-bingo-pro` plugin, running smoke tests with `EXPECT_PRO=false`, and building the standalone `selfHosted` Android Caller APK via `build-selfhosted-apk.ps1`.
+See [`docs/SELF-HOSTING.md`](docs/SELF-HOSTING.md) for complete instructions on deploying **Spotlight Bingo** on your own server without the `ultimate-bingo-pro` plugin, running smoke tests with `EXPECT_PRO=false`, and building the standalone `selfHosted` Android Caller APK via `build-selfhosted-apk.ps1`.
 
 ## Production Secrets Setup (Shared cPanel / HostMonster)
 

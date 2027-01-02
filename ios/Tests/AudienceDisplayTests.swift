@@ -1,5 +1,5 @@
 import XCTest
-@testable import UltimateBingoParty
+@testable import SpotlightBingo
 
 @MainActor
 private final class MockAudienceDisplayRenderer: AudienceDisplayRenderer {
@@ -87,16 +87,16 @@ final class AudienceDisplayTests: XCTestCase {
         XCTAssertTrue(manager.isConnected)
         XCTAssertEqual(renderer.calls.last?.kind, "standby")
 
-        manager.showGameDisplay(playBaseURL: "https://stage.ultimatebingo.party/", gameCode: "PLAY")
+        manager.showGameDisplay(playBaseURL: "https://stage.spotlightbingo.com/", gameCode: "PLAY")
         XCTAssertEqual(manager.activeGameCode, "PLAY")
-        XCTAssertEqual(renderer.calls.last, .init(kind: "game", a: "https://stage.ultimatebingo.party", b: "PLAY"))
+        XCTAssertEqual(renderer.calls.last, .init(kind: "game", a: "https://stage.spotlightbingo.com", b: "PLAY"))
 
         manager.detach()
         XCTAssertFalse(manager.isConnected)
 
         let reconnected = MockAudienceDisplayRenderer()
         manager.attach(renderer: reconnected)
-        XCTAssertEqual(reconnected.calls.last, .init(kind: "game", a: "https://stage.ultimatebingo.party", b: "PLAY"))
+        XCTAssertEqual(reconnected.calls.last, .init(kind: "game", a: "https://stage.spotlightbingo.com", b: "PLAY"))
 
         manager.reload()
         XCTAssertEqual(reconnected.calls.last?.kind, "reload")
@@ -125,7 +125,7 @@ final class AudienceDisplayTests: XCTestCase {
         let cast = BingoCastManager(
             namespace: "urn:x-cast:com.custombingo.game",
             resolveAssetUrl: { "https://cdn.example/\($0)" },
-            getPlayBaseURL: { "https://stage.ultimatebingo.party" }
+            getPlayBaseURL: { "https://stage.spotlightbingo.com" }
         )
         cast.messageSenderOverride = sender
 
@@ -164,8 +164,8 @@ final class AudienceDisplayTests: XCTestCase {
         let syncPayload = try XCTUnwrap(envelopes.first?.payload)
         XCTAssertEqual(syncPayload["libraryName"] as? String, "Party Pack")
         XCTAssertEqual(syncPayload["gameCode"] as? String, "A B")
-        XCTAssertEqual(syncPayload["joinUrl"] as? String, "https://stage.ultimatebingo.party/?code=A%20B")
-        XCTAssertEqual(syncPayload["joinUrlShort"] as? String, "stage.ultimatebingo.party")
+        XCTAssertEqual(syncPayload["joinUrl"] as? String, "https://stage.spotlightbingo.com/play/?code=A%20B")
+        XCTAssertEqual(syncPayload["joinUrlShort"] as? String, "stage.spotlightbingo.com/play")
         XCTAssertEqual(syncPayload["currentImageUrl"] as? String, "https://cdn.example/img_1.png")
 
         let roundSummary = try XCTUnwrap(syncPayload["roundSummary"] as? [String: Any])
@@ -195,7 +195,7 @@ final class AudienceDisplayTests: XCTestCase {
         let cast = BingoCastManager(
             namespace: "urn:x-cast:com.custombingo.game",
             resolveAssetUrl: { $0 },
-            getPlayBaseURL: { "https://stage.ultimatebingo.party" }
+            getPlayBaseURL: { "https://stage.spotlightbingo.com" }
         )
         cast.messageSenderOverride = sender
 
@@ -299,14 +299,14 @@ final class AudienceDisplayTests: XCTestCase {
         let cast = BingoCastManager(
             namespace: "urn:x-cast:com.custombingo.game",
             resolveAssetUrl: { $0 },
-            getPlayBaseURL: { "https://stage.ultimatebingo.party" }
+            getPlayBaseURL: { "https://stage.spotlightbingo.com" }
         )
         cast.messageSenderOverride = sender
 
         let coordinator = AudienceDisplayCoordinator(
             externalDisplay: external,
             castManager: cast,
-            getPlayBaseURL: { "https://stage.ultimatebingo.party" }
+            getPlayBaseURL: { "https://stage.spotlightbingo.com" }
         )
 
         let lib = sampleLibrary(itemCount: 5)
@@ -319,7 +319,7 @@ final class AudienceDisplayTests: XCTestCase {
         )
 
         XCTAssertEqual(coordinator.state.activeGameCode, "GAME1")
-        XCTAssertEqual(renderer.calls.last, .init(kind: "game", a: "https://stage.ultimatebingo.party", b: "GAME1"))
+        XCTAssertEqual(renderer.calls.last, .init(kind: "game", a: "https://stage.spotlightbingo.com", b: "GAME1"))
         XCTAssertEqual(try sender.decodedEnvelopes().first?.type, "STATE_SYNC")
 
         coordinator.sendStandby()

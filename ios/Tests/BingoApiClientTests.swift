@@ -1,5 +1,5 @@
 import XCTest
-@testable import UltimateBingoParty
+@testable import SpotlightBingo
 
 private final class MockURLProtocol: URLProtocol {
     typealias Handler = (URLRequest) throws -> (HTTPURLResponse, Data)
@@ -49,7 +49,7 @@ final class BingoApiClientTests: XCTestCase {
         super.setUp()
         tokenStore = InMemoryTokenStore()
         config = AppConfig(
-            host: "stage.ultimatebingo.party",
+            host: "stage.spotlightbingo.com",
             castAppId: "85CFF561",
             environment: "stage"
         )
@@ -369,12 +369,12 @@ final class BingoApiClientTests: XCTestCase {
             capturedBody = self.readBodyJSON(req)
             return self.respond(
                 for: req,
-                json: #"{"ok": true, "url": "https://stage.ultimatebingo.party/studio?handoff=123"}"#
+                json: #"{"ok": true, "url": "https://stage.spotlightbingo.com/studio?handoff=123"}"#
             )
         }
 
         let url = try await client.requestWebHandoffUrl(libraryId: 12)
-        XCTAssertEqual(url, "https://stage.ultimatebingo.party/studio?handoff=123")
+        XCTAssertEqual(url, "https://stage.spotlightbingo.com/studio?handoff=123")
         XCTAssertEqual(capturedBody?["libraryId"] as? Int, 12)
     }
 
@@ -413,11 +413,11 @@ final class BingoApiClientTests: XCTestCase {
         XCTAssertEqual(client.resolveAssetUrl("http://insecure.example.com/img.png"), "")
         XCTAssertEqual(
             client.resolveAssetUrl("/assets/live/pic.png"),
-            "https://stage.ultimatebingo.party/assets/live/pic.png"
+            "https://stage.spotlightbingo.com/assets/live/pic.png"
         )
         XCTAssertEqual(
             client.resolveAssetUrl("assets/curated/pic.png"),
-            "https://stage.ultimatebingo.party/assets/curated/pic.png"
+            "https://stage.spotlightbingo.com/assets/curated/pic.png"
         )
     }
 }

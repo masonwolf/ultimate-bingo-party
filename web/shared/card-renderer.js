@@ -689,7 +689,7 @@
 
     // 7b. Hardcoded attribution footer (independent of siteName branding)
     if (!renderOpts.hideAttribution) {
-      const attrText = 'Powered by Ultimate Bingo Party';
+      const attrText = 'Powered by Spotlight Bingo';
       const availAttrW = Math.max(0, (footerRightX - footerLeftX) - seedWidth * 2 - seedFontPx * 1.5);
       if (availAttrW > 20) {
         ctx.save();

@@ -40,14 +40,14 @@ jobs:
 
           if [ "$TARGET_ENV" = "prod" ]; then
             echo "env=prod" >> "$GITHUB_OUTPUT"
-            echo "scheme=UBPProd" >> "$GITHUB_OUTPUT"
+            echo "scheme=SpotlightBingoProd" >> "$GITHUB_OUTPUT"
             echo "config=Prod" >> "$GITHUB_OUTPUT"
-            echo "artifact_name=UBP-Prod-unsigned" >> "$GITHUB_OUTPUT"
+            echo "artifact_name=SpotlightBingo-Prod-unsigned" >> "$GITHUB_OUTPUT"
           else
             echo "env=stage" >> "$GITHUB_OUTPUT"
-            echo "scheme=UBPStage" >> "$GITHUB_OUTPUT"
+            echo "scheme=SpotlightBingoStage" >> "$GITHUB_OUTPUT"
             echo "config=Stage" >> "$GITHUB_OUTPUT"
-            echo "artifact_name=UBP-Stage-unsigned" >> "$GITHUB_OUTPUT"
+            echo "artifact_name=SpotlightBingo-Stage-unsigned" >> "$GITHUB_OUTPUT"
           fi
           echo "Selected iOS build target: $TARGET_ENV"
 
@@ -88,7 +88,7 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild test \
-            -project UltimateBingoParty.xcodeproj \
+            -project SpotlightBingo.xcodeproj \
             -scheme "${{ steps.target.outputs.scheme }}" \
             -configuration "${{ steps.target.outputs.config }}" \
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
@@ -108,7 +108,7 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild build \
-            -project UltimateBingoParty.xcodeproj \
+            -project SpotlightBingo.xcodeproj \
             -scheme "${{ steps.target.outputs.scheme }}" \
             -configuration "${{ steps.target.outputs.config }}" \
             -sdk iphoneos \
@@ -123,7 +123,7 @@ jobs:
         working-directory: ios
         run: |
           set -euo pipefail
-          APP_PATH="build/DerivedData/Build/Products/${{ steps.target.outputs.config }}-iphoneos/UltimateBingoParty.app"
+          APP_PATH="build/DerivedData/Build/Products/${{ steps.target.outputs.config }}-iphoneos/SpotlightBingo.app"
           if [ ! -d "$APP_PATH" ]; then
             echo "ERROR: Built .app bundle not found at $APP_PATH"
             exit 1

@@ -328,6 +328,7 @@ public final class BingoCastManager: NSObject, ObservableObject {
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             .replacingOccurrences(of: "https://", with: "")
             .replacingOccurrences(of: "http://", with: "")
+            + "/play"
     }
 
     private static func encodeQueryValue(_ value: String) -> String {
@@ -436,7 +437,7 @@ public final class BingoCastManager: NSObject, ObservableObject {
 
         if let gameCode {
             payload["gameCode"] = gameCode
-            payload["joinUrl"] = "\(playBase)/?code=\(Self.encodeQueryValue(gameCode))"
+            payload["joinUrl"] = "\(playBase)/play/?code=\(Self.encodeQueryValue(gameCode))"
             payload["joinUrlShort"] = Self.joinUrlShort(from: playBase)
         }
 
@@ -518,7 +519,7 @@ public final class BingoCastManager: NSObject, ObservableObject {
         }
         if let gameCode {
             payload["gameCode"] = gameCode
-            payload["joinUrl"] = "\(playBase)/?code=\(Self.encodeQueryValue(gameCode))"
+            payload["joinUrl"] = "\(playBase)/play/?code=\(Self.encodeQueryValue(gameCode))"
             payload["joinUrlShort"] = Self.joinUrlShort(from: playBase)
         }
         if let showQrLobby { payload["showQrLobby"] = showQrLobby }
@@ -644,7 +645,7 @@ public final class BingoCastManager: NSObject, ObservableObject {
         sendEnvelope(
             type: "STANDBY",
             payload: [
-                "title": "Ultimate Bingo Party",
+                "title": "Spotlight Bingo",
                 "subtitle": "Connected to TV · Waiting for the caller to select a game…",
                 "pill": "Ready for Next Game"
             ]

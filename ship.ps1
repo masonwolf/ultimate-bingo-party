@@ -38,7 +38,7 @@ function Map-LocalToRemote([string]$relPath) {
     if ($p -eq 'web/.htaccess')              { return '.htaccess' }
     if ($p -eq 'web/.well-known/assetlinks.json') { return '.well-known/assetlinks.json' }
     if ($p -eq 'web/favicon.svg')            { return 'favicon.svg' }
-    if ($p -eq 'web/play/play.html')         { return 'play.html' }
+    if ($p -eq 'web/play/play.html')         { return 'play/play.html' }
     if ($p -eq 'web/play/play.css')          { return 'play/play.css' }
     if ($p -eq 'web/play/play.js')           { return 'play/play.js' }
     return $null
@@ -67,7 +67,7 @@ if ($Deploy) {
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         if ($hasPhp) {
             Write-Output "--- HEALTH CHECK ---"
-            Invoke-RestMethod -Uri "https://ultimatebingo.party/api/v1/health" | ConvertTo-Json -Compress
+            Invoke-RestMethod -Uri "https://spotlightbingo.com/api/v1/health" | ConvertTo-Json -Compress
         }
     }
 }

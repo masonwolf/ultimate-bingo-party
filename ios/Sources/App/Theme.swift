@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Color palette matching Android's `Theme.kt` for Ultimate Bingo Party.
+/// Color palette matching Android's `Theme.kt` for Spotlight Bingo.
 public enum BingoColors {
     public static let bg = Color(hex: "#0B1020")
     public static let card = Color(hex: "#121A2F")

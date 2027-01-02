@@ -27,7 +27,7 @@ public final class TokenStore: TokenStoring {
 
     public init(
         defaults: UserDefaults = .standard,
-        service: String = Bundle.main.bundleIdentifier ?? "party.ultimatebingo.caller"
+        service: String = Bundle.main.bundleIdentifier ?? "com.spotlightbingo.caller"
     ) {
         self.defaults = defaults
         self.service = service

@@ -1,5 +1,5 @@
 import XCTest
-@testable import UltimateBingoParty
+@testable import SpotlightBingo
 
 final class TokenStoreTests: XCTestCase {
     private var suiteName: String!
@@ -9,9 +9,9 @@ final class TokenStoreTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "party.ultimatebingo.tests.\(UUID().uuidString)"
+        suiteName = "com.spotlightbingo.tests.\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)!
-        service = "party.ultimatebingo.keychain.tests.\(UUID().uuidString)"
+        service = "com.spotlightbingo.keychain.tests.\(UUID().uuidString)"
         store = TokenStore(defaults: defaults, service: service)
     }
 

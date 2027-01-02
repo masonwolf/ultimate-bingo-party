@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Concurrent player load test for Ultimate Bingo (default: 100 players).
+ * Concurrent player load test for Spotlight Bingo (default: 100 players).
  *
  * Models real browser traffic from web/play/play.js:
  *   1. Info check:   GET  /api/v1/play/info?code=XXX
@@ -11,7 +11,7 @@
  *   5. Optional:     POST /api/v1/play/leave when --leave is passed
  *
  * Usage:
- *   node tests/load-test-100.mjs --base-url=https://stage.ultimatebingo.party --code=ABC
+ *   node tests/load-test-100.mjs --base-url=https://stage.spotlightbingo.com --code=ABC
  *
  * Optional flags:
  *   --players=100          Number of virtual players to join (default 100)
@@ -147,7 +147,7 @@ async function main() {
   const api = (p) => `${args.baseUrl}/api/v1${p}`;
   const hbUrl = () => `${args.baseUrl}/assets/live/${encodeURIComponent(args.code)}.json?t=${Date.now()}`;
 
-  console.log(`=== Ultimate Bingo Load Test ===`);
+  console.log(`=== Spotlight Bingo Load Test ===`);
   console.log(`Target:   ${args.baseUrl} | Code: ${args.code}`);
   console.log(`Config:   players=${args.players}, ramp=${args.rampSec}s, steady=${args.steadySec}s, hb=${args.hbMs}ms, storm=${args.storm}, stormWindow=${args.stormWindowMs}ms`);
 

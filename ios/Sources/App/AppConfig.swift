@@ -47,7 +47,7 @@ public struct AppConfig: Equatable, Sendable {
         let dict = Bundle.main.infoDictionary ?? [:]
         let host = (dict["UBPHost"] as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
-            .nilIfEmpty ?? "stage.ultimatebingo.party"
+            .nilIfEmpty ?? "stage.spotlightbingo.com"
         let castAppId = (dict["UBPCastAppId"] as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .nilIfEmpty ?? "85CFF561"

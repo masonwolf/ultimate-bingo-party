@@ -25,7 +25,7 @@ $testCfg = [
     'db_pass' => getenv('TEST_DB_PASS') ?: 'root',
     'db_charset' => 'utf8mb4',
     'app_secret' => 'phpunit-test-secret-key-32-bytes-minimum!!',
-    'base_url' => 'https://test.ultimatebingo.party',
+    'base_url' => 'https://test.spotlightbingo.com',
 ];
 file_put_contents($cfgFile, "<?php\nreturn " . var_export($testCfg, true) . ";\n");
 putenv('BINGO_CONFIG_PATH=' . $cfgFile);

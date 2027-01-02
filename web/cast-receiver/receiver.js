@@ -79,7 +79,7 @@
 
   const state = {
     inStandby: true,
-    libraryName: 'Ultimate Bingo Party',
+    libraryName: 'Spotlight Bingo',
     hasFreeSpace: true,
     columnLabels: ['B', 'I', 'N', 'G', 'O'],
     columnFullNames: ['', '', '', '', ''],
@@ -894,7 +894,7 @@
     }
     if (!sessionOutroQrRendered && dom.sessionOutroQrBox && QR) {
       try {
-        dom.sessionOutroQrBox.innerHTML = QR.toSvgString('https://ultimatebingoparty.com', { quietZone: 4 });
+        dom.sessionOutroQrBox.innerHTML = QR.toSvgString('https://spotlightbingo.com', { quietZone: 4 });
         sessionOutroQrRendered = true;
       } catch (e) {
         dom.sessionOutroQrBox.innerHTML = '';
@@ -1166,7 +1166,7 @@
     const current = drawnItems.length > 0 ? drawnItems[drawnItems.length - 1] : null;
     const currentKey = current ? itemKey(current) : null;
 
-    dom.tvTitle.textContent = state.libraryName || 'ULTIMATE BINGO PARTY';
+    dom.tvTitle.textContent = state.libraryName || 'SPOTLIGHT BINGO';
     dom.tvCounter.textContent = state.items.length > 0
       ? (drawnItems.length + ' / ' + state.items.length + ' called')
       : (drawnItems.length + ' called');
@@ -1410,7 +1410,7 @@
     state.inStandby = false;
     state.sessionEndedOutro = false;
     renderSessionOutroOverlay(false);
-    state.libraryName = p.libraryName || 'Ultimate Bingo Party';
+    state.libraryName = p.libraryName || 'Spotlight Bingo';
     if (typeof p.hasFreeSpace === 'boolean') state.hasFreeSpace = p.hasFreeSpace;
     if (Array.isArray(p.columnLabels)) state.columnLabels = p.columnLabels;
     if (Array.isArray(p.columnFullNames)) state.columnFullNames = p.columnFullNames;
@@ -1597,7 +1597,7 @@
       state.pauseState = { paused: false, showOverlay: false };
       clearAllDrawnOverlayState();
       stopFinalDrawExpiryTimer();
-      dom.standbyTitle.textContent = p.title || 'Ultimate Bingo Party';
+      dom.standbyTitle.textContent = p.title || 'Spotlight Bingo';
       dom.standbySub.textContent = p.subtitle || 'Connected to TV · Waiting for the caller to select a game…';
       dom.standbyStatusPill.textContent = p.pill || 'Ready for Next Game';
       renderAll();
@@ -2130,8 +2130,8 @@
         items: sampleItems,
         drawnKeys: drawn,
         gameCode: 'TVX',
-        joinUrl: 'https://ultimatebingo.party/?code=TVX',
-        joinUrlShort: 'ultimatebingo.party',
+        joinUrl: 'https://spotlightbingo.com/play/?code=TVX',
+        joinUrlShort: 'spotlightbingo.com/play',
         displaySettings: state.displaySettings
       }
     });

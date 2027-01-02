@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Live Bingo Bot Simulator for Ultimate Bingo.
+ * Live Bingo Bot Simulator for Spotlight Bingo.
  *
  * Uses the exact web/shared/prng.js card generator & Bingo verifier so bots
  * play real Bingo against any live/stage game session:
@@ -14,7 +14,7 @@
  *      match real network load across any player count & card limit.
  *
  * Usage:
- *   node tests/play-bots.mjs --base-url=https://stage.ultimatebingo.party --code=DGG
+ *   node tests/play-bots.mjs --base-url=https://stage.spotlightbingo.com --code=DGG
  *
  * Options:
  *   --players=100            Number of virtual players to join (default 100)
@@ -55,7 +55,7 @@ function loadBingoCore() {
 
 function parseArgs(argv) {
   const out = {
-    baseUrl: 'https://stage.ultimatebingo.party',
+    baseUrl: 'https://stage.spotlightbingo.com',
     code: '',
     players: 100,
     rampSec: 5,
@@ -95,7 +95,7 @@ function parseArgs(argv) {
 
 const args = parseArgs(process.argv.slice(2));
 if (!args.code) {
-  console.error('Usage: node tests/play-bots.mjs --base-url=https://stage.ultimatebingo.party --code=ABC [--players=100]');
+  console.error('Usage: node tests/play-bots.mjs --base-url=https://stage.spotlightbingo.com --code=ABC [--players=100]');
   process.exit(1);
 }
 

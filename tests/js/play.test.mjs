@@ -340,7 +340,7 @@ describe('card-renderer.js', () => {
 
     const texts = env.ctxSpies.fillText.mock.calls.map((c) => c[0]);
     expect(texts).toContain('FREE');
-    expect(texts).toContain('Powered by Ultimate Bingo Party');
+    expect(texts).toContain('Powered by Spotlight Bingo');
     expect(texts.some((t) => String(t).includes('Card #123456'))).toBe(true);
 
     env.ctxSpies.fillText.mockClear();
@@ -357,7 +357,7 @@ describe('card-renderer.js', () => {
 
     const texts2 = env.ctxSpies.fillText.mock.calls.map((c) => c[0]);
     expect(texts2).not.toContain('FREE');
-    expect(texts2).not.toContain('Powered by Ultimate Bingo Party');
+    expect(texts2).not.toContain('Powered by Spotlight Bingo');
     expect(texts2.some((t) => String(t).startsWith('#'))).toBe(true);
   });
 

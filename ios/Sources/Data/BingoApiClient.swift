@@ -170,7 +170,7 @@ public extension BingoApiServicing {
     }
 }
 
-/// REST API client for Ultimate Bingo Party (`/api/v1`), mirroring Android's BingoApiClient.kt.
+/// REST API client for Spotlight Bingo (`/api/v1`), mirroring Android's BingoApiClient.kt.
 public final class BingoApiClient: BingoApiServicing {
     public let config: AppConfig
     private let tokenStore: TokenStoring

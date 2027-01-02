@@ -104,8 +104,8 @@ try {
 
         if ($requireVerify && ($row['role'] ?? 'user') !== 'owner') {
             $branding = SettingsRepo::getPublicBranding($pdo);
-            $siteName = (string)($branding['siteName'] ?: 'Ultimate Bingo Party');
-            $domain = preg_replace('/^https?:\/\//i', '', rtrim((string)($branding['primaryDomain'] ?: 'ultimatebingo.party'), '/')) ?? 'ultimatebingo.party';
+            $siteName = (string)($branding['siteName'] ?: 'Spotlight Bingo');
+            $domain = preg_replace('/^https?:\/\//i', '', rtrim((string)($branding['primaryDomain'] ?: 'spotlightbingo.com'), '/')) ?? 'spotlightbingo.com';
             $reqHost = preg_replace('/:\d+$/', '', strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? ''))));
             if ($reqHost !== '' && str_starts_with($reqHost, 'stage.')) {
                 $domain = $reqHost;
@@ -163,8 +163,8 @@ try {
         $row = $sel->fetch();
         if (is_array($row) && ($row['status'] ?? '') === 'active' && empty($row['email_verified_at'])) {
             $branding = SettingsRepo::getPublicBranding($pdo);
-            $siteName = (string)($branding['siteName'] ?: 'Ultimate Bingo Party');
-            $domain = preg_replace('/^https?:\/\//i', '', rtrim((string)($branding['primaryDomain'] ?: 'ultimatebingo.party'), '/')) ?? 'ultimatebingo.party';
+            $siteName = (string)($branding['siteName'] ?: 'Spotlight Bingo');
+            $domain = preg_replace('/^https?:\/\//i', '', rtrim((string)($branding['primaryDomain'] ?: 'spotlightbingo.com'), '/')) ?? 'spotlightbingo.com';
             $host = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
             if (str_starts_with($host, 'stage.') && !str_starts_with($domain, 'stage.')) {
                 $domain = 'stage.' . $domain;
@@ -313,7 +313,7 @@ try {
             $domain = $reqHost;
         } else {
             $branding = SettingsRepo::getPublicBranding($pdo);
-            $domain = preg_replace('/^https?:\/\//i', '', rtrim((string)($branding['primaryDomain'] ?: 'ultimatebingo.party'), '/')) ?? 'ultimatebingo.party';
+            $domain = preg_replace('/^https?:\/\//i', '', rtrim((string)($branding['primaryDomain'] ?: 'spotlightbingo.com'), '/')) ?? 'spotlightbingo.com';
         }
         $url = 'https://' . $domain . '/studio/?handoff=' . rawurlencode($rawToken)
             . ($libraryId !== null ? '&lib=' . $libraryId : '');
@@ -433,9 +433,9 @@ try {
         $upd = $pdo->prepare('UPDATE users SET totp_secret = :sec, totp_enabled = 0 WHERE id = :id');
         $upd->execute([':sec' => $stored, ':id' => (int)$user['id']]);
         $branding = SettingsRepo::getPublicBranding($pdo);
-        $issuer = (string)($branding['siteName'] ?? 'Ultimate Bingo Party');
+        $issuer = (string)($branding['siteName'] ?? 'Spotlight Bingo');
         if (trim($issuer) === '') {
-            $issuer = 'Ultimate Bingo Party';
+            $issuer = 'Spotlight Bingo';
         }
         $account = (string)($user['email'] ?: $user['username']);
         $otpauthUri = Totp::buildOtpAuthUri($issuer, $account, $secret);
@@ -584,8 +584,8 @@ try {
         $verificationSent = false;
         if (Mailer::isConfigured($pdo)) {
             $branding = SettingsRepo::getPublicBranding($pdo);
-            $siteName = (string)($branding['siteName'] ?: 'Ultimate Bingo Party');
-            $domain = preg_replace('/^https?:\/\//i', '', rtrim((string)($branding['primaryDomain'] ?: 'ultimatebingo.party'), '/')) ?? 'ultimatebingo.party';
+            $siteName = (string)($branding['siteName'] ?: 'Spotlight Bingo');
+            $domain = preg_replace('/^https?:\/\//i', '', rtrim((string)($branding['primaryDomain'] ?: 'spotlightbingo.com'), '/')) ?? 'spotlightbingo.com';
             $reqHost = preg_replace('/:\d+$/', '', strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? ''))));
             if ($reqHost !== '' && str_starts_with($reqHost, 'stage.')) {
                 $domain = $reqHost;
@@ -1343,7 +1343,7 @@ try {
             Http::json(400, ['ok' => false, 'error' => 'Please enter a valid recipient email address.']);
         }
         $branding = SettingsRepo::getPublicBranding($pdo);
-        $siteName = (string)($branding['siteName'] ?: 'Ultimate Bingo Party');
+        $siteName = (string)($branding['siteName'] ?: 'Spotlight Bingo');
         try {
             Mailer::send(
                 $pdo,
@@ -1376,8 +1376,8 @@ try {
         }
         $rawToken = Auth::createPasswordResetToken($pdo, $targetId);
         $branding = SettingsRepo::getPublicBranding($pdo);
-        $siteName = (string)($branding['siteName'] ?: 'Ultimate Bingo Party');
-        $domain = preg_replace('/^https?:\/\//i', '', rtrim((string)($branding['primaryDomain'] ?: 'ultimatebingo.party'), '/')) ?? 'ultimatebingo.party';
+        $siteName = (string)($branding['siteName'] ?: 'Spotlight Bingo');
+        $domain = preg_replace('/^https?:\/\//i', '', rtrim((string)($branding['primaryDomain'] ?: 'spotlightbingo.com'), '/')) ?? 'spotlightbingo.com';
         $reqHost = preg_replace('/:\d+$/', '', strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? ''))));
         if ($reqHost !== '' && str_starts_with($reqHost, 'stage.')) {
             $domain = $reqHost;

@@ -1,12 +1,12 @@
 /**
- * Ultimate Bingo Party — Automated Post-Deploy API & Functional Smoke Suite
+ * Spotlight Bingo — Automated Post-Deploy API & Functional Smoke Suite
  * Zero external dependencies (Node 18+ built-in fetch).
  *
  * Usage:
- *   BASE_URL=https://stage.ultimatebingo.party SITE_URL=https://stage.ultimatebingoparty.com node tests/smoke.mjs
+ *   BASE_URL=https://stage.spotlightbingo.com SITE_URL=https://stage.spotlightbingo.com node tests/smoke.mjs
  *
  * Optional no-Pro (open-core / self-hosted) mode:
- *   EXPECT_PRO=false BASE_URL=https://spotlightbingo.com node tests/smoke.mjs
+ *   EXPECT_PRO=false BASE_URL=https://ultimatebingoparty.com node tests/smoke.mjs
  *
  * Optional authenticated E2E (creates & cleans up throwaway libraries + game session):
  *   SMOKE_EMAIL=... SMOKE_PASSWORD=... node tests/smoke.mjs
@@ -15,7 +15,7 @@
  *   SMOKE_ADMIN_TOKEN=... node tests/smoke.mjs
  */
 
-const BASE_URL = (process.env.BASE_URL || 'https://stage.ultimatebingo.party').replace(/\/+$/, '');
+const BASE_URL = (process.env.BASE_URL || 'https://stage.spotlightbingo.com').replace(/\/+$/, '');
 const SITE_URL = (process.env.SITE_URL || '').replace(/\/+$/, '');
 const API = `${BASE_URL}/api/v1`;
 const EXPECT_PRO = !['0', 'false', 'no'].includes(String(process.env.EXPECT_PRO ?? 'true').trim().toLowerCase());
@@ -132,7 +132,7 @@ function makeItems(count) {
 }
 
 async function run() {
-  console.log(`\n=== UBP API & Functional Smoke Suite against ${BASE_URL} (EXPECT_PRO=${EXPECT_PRO}) ===\n`);
+  console.log(`\n=== Spotlight Bingo API & Functional Smoke Suite against ${BASE_URL} (EXPECT_PRO=${EXPECT_PRO}) ===\n`);
 
   // 1. Static Frontend Routes
   console.log('[1] Static pages & assets');
@@ -148,6 +148,7 @@ async function run() {
     '/cast-receiver/',
     '/cast-receiver/receiver.css',
     '/cast-receiver/receiver.js',
+    '/play/',
     '/play/play.js',
     '/shared/api-client.js',
     '/shared/branding.js',

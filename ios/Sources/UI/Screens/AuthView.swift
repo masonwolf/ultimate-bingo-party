@@ -96,7 +96,7 @@ public struct AuthView: View {
                     .foregroundColor(BingoColors.primary)
             }
 
-            Text("Ultimate Bingo Party")
+            Text("Spotlight Bingo")
                 .font(.system(size: 28, weight: .bold, design: .rounded))
                 .foregroundColor(BingoColors.text)
 

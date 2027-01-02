@@ -3,7 +3,7 @@ import XCTest
 #if canImport(UIKit)
 import UIKit
 #endif
-@testable import UltimateBingoParty
+@testable import SpotlightBingo
 
 #if canImport(UIKit)
 
@@ -11,7 +11,7 @@ import UIKit
 
 private final class MockRenderApiService: BingoApiServicing {
     let config = AppConfig(
-        host: "stage.ultimatebingo.party",
+        host: "stage.spotlightbingo.com",
         castAppId: "85CFF561",
         environment: "stage"
     )
@@ -74,7 +74,7 @@ private final class MockRenderApiService: BingoApiServicing {
     }
 
     func requestWebHandoffUrl(libraryId: Int?) async throws -> String {
-        "https://stage.ultimatebingo.party/studio"
+        "https://stage.spotlightbingo.com/studio"
     }
 
     func resolveAssetUrl(_ ref: String) -> String {
@@ -133,7 +133,7 @@ final class SwiftUIScreenRenderTests: XCTestCase {
         castManager = BingoCastManager(
             namespace: "urn:x-cast:com.custombingo.game",
             resolveAssetUrl: { $0 },
-            getPlayBaseURL: { "https://stage.ultimatebingo.party" }
+            getPlayBaseURL: { "https://stage.spotlightbingo.com" }
         )
         castManager.messageSenderOverride = castSender
         externalDisplay = ExternalDisplayManager()
@@ -141,7 +141,7 @@ final class SwiftUIScreenRenderTests: XCTestCase {
         displayCoordinator = AudienceDisplayCoordinator(
             externalDisplay: externalDisplay,
             castManager: castManager,
-            getPlayBaseURL: { "https://stage.ultimatebingo.party" }
+            getPlayBaseURL: { "https://stage.spotlightbingo.com" }
         )
         appVm = AppViewModel(api: api, tokenStore: tokenStore, autoBootstrap: false)
         callerVm = LiveCallerViewModel(
@@ -246,7 +246,7 @@ final class SwiftUIScreenRenderTests: XCTestCase {
     private func makeSampleUser(isGuest: Bool = false) -> UserProfile {
         UserProfile(
             id: isGuest ? 99 : 1,
-            email: isGuest ? "" : "host@ultimatebingo.party",
+            email: isGuest ? "" : "host@spotlightbingo.com",
             username: isGuest ? "guest_99" : "PartyHost",
             role: isGuest ? "user" : "owner",
             plan: isGuest ? "free" : "pro",

@@ -8,9 +8,9 @@
 
   const CACHE_KEY = 'bingo_site_branding_v1';
   const DEFAULTS = {
-    siteName: 'Ultimate Bingo Party',
-    tagline: 'Custom Bingo Studio',
-    primaryDomain: (window.location && window.location.hostname) ? window.location.hostname : 'ultimatebingo.party',
+    siteName: 'Spotlight Bingo',
+    tagline: 'Picture Bingo Studio',
+    primaryDomain: (window.location && window.location.hostname) ? window.location.hostname : 'spotlightbingo.com',
     logoUrl: '',
     faviconUrl: '',
     themePreset: 'midnight',
@@ -24,7 +24,7 @@
     },
     googlePlayUrl: '',
     appleAppStoreUrl: '',
-    androidPackageName: 'party.ultimatebingo.caller',
+    androidPackageName: 'com.spotlightbingo.caller',
     allowPublicSignups: true,
     playerNameMaxLength: 15,
     minCardPriceCents: 100,

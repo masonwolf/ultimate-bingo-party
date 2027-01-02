@@ -1,5 +1,5 @@
 /**
- * Ultimate Bingo Party — Subscription Lifecycle Smoke Test (Stage only!)
+ * Spotlight Bingo — Subscription Lifecycle Smoke Test (Stage only!)
  * Exercises signed Stripe webhooks (including 2025+/2026 Basil/Endive invoice nesting):
  *   1. checkout.session.completed -> active + Pro visible on login / me / subscription / store
  *   2. invoice.paid -> extends current_period_end (non-null)
@@ -9,7 +9,7 @@
  *   6. customer.subscription.deleted -> canceled + downgraded back to Free on login / me / subscription
  *
  * Usage:
- *   BASE_URL=https://stage.ultimatebingo.party \
+ *   BASE_URL=https://stage.spotlightbingo.com \
  *   STRIPE_WEBHOOK_SECRET=whsec_... \
  *   SUB_RECORD_ID=123 \
  *   SUB_TEST_LOGIN=test@example.com \
@@ -19,7 +19,7 @@
 
 import crypto from 'node:crypto';
 
-const BASE_URL = (process.env.BASE_URL || 'https://stage.ultimatebingo.party').replace(/\/+$/, '');
+const BASE_URL = (process.env.BASE_URL || 'https://stage.spotlightbingo.com').replace(/\/+$/, '');
 const API = `${BASE_URL}/api/v1`;
 const WH_SECRET = process.env.STRIPE_WEBHOOK_SECRET || '';
 const SUB_RECORD_ID = Number(process.env.SUB_RECORD_ID || 0);

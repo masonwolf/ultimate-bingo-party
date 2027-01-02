@@ -1,4 +1,4 @@
-# Ultimate Bingo Party Pack Archive Format (`.zip`)
+# Spotlight Bingo Pack Archive Format (`.zip`)
 
 Official Catalog Packs can be imported and exported from **Admin → Catalogs** as `.zip` archives.
 

@@ -1,8 +1,8 @@
 import XCTest
-@testable import UltimateBingoParty
+@testable import SpotlightBingo
 
 private final class MockBingoApiService: BingoApiServicing {
-    let config = AppConfig(host: "stage.ultimatebingo.party", castAppId: "85CFF561", environment: "stage")
+    let config = AppConfig(host: "stage.spotlightbingo.com", castAppId: "85CFF561", environment: "stage")
 
     var getMeResult: Result<AuthMeResult, Error> = .success(
         AuthMeResult(authenticated: false, user: nil, defaultCastAppId: "", googleClientId: "")
@@ -23,7 +23,7 @@ private final class MockBingoApiService: BingoApiServicing {
     )
     var sessionsResult: Result<[GameSession], Error> = .success([])
     var endSessionError: Error?
-    var handoffUrlResult: Result<String, Error> = .success("https://stage.ultimatebingo.party/studio")
+    var handoffUrlResult: Result<String, Error> = .success("https://stage.spotlightbingo.com/studio")
 
     private(set) var guestCallCount = 0
     private(set) var revokeCallCount = 0

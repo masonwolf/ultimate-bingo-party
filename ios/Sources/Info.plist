@@ -25,14 +25,14 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Ultimate Bingo Party uses Bluetooth to help discover nearby Chromecast devices.</string>
+	<string>Spotlight Bingo uses Bluetooth to help discover nearby Chromecast devices.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Ultimate Bingo Party uses your local network to discover and cast the audience display to Chromecast and AirPlay devices on your Wi-Fi.</string>
+	<string>Spotlight Bingo uses your local network to discover and cast the audience display to Chromecast and AirPlay devices on your Wi-Fi.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_googlecast._tcp</string>
 		<string>_85CFF561._googlecast._tcp</string>
-		<string>_1FFED2B5._googlecast._tcp</string>
+		<string>_88356940._googlecast._tcp</string>
 	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>

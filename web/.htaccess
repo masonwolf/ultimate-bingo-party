@@ -1,5 +1,5 @@
 Options -Indexes
-DirectoryIndex play.html index.html
+DirectoryIndex index.html play.html
 
 <IfModule mod_headers.c>
   Header always set X-Content-Type-Options "nosniff"
@@ -35,9 +35,13 @@ DirectoryIndex play.html index.html
   RewriteCond %{REQUEST_URI} ^(.*)/index\.html$
   RewriteRule ^index\.html$ %1/studio/ [R=301,L]
 
+  # Standalone / self-hosted fallback: if no sales index.html exists at root, send / to /play/
+  RewriteCond %{REQUEST_FILENAME}index.html !-f
+  RewriteRule ^$ play/ [R=302,L]
+
   # Ensure trailing slash on real app subdirectories so relative asset/API paths resolve cleanly
-  RewriteCond %{REQUEST_URI} ^(.*)/(studio|admin|display|cast-receiver)$
-  RewriteRule ^(studio|admin|display|cast-receiver)$ %1/$1/ [R=301,L]
+  RewriteCond %{REQUEST_URI} ^(.*)/(studio|admin|display|cast-receiver|play)$
+  RewriteRule ^(studio|admin|display|cast-receiver|play)$ %1/$1/ [R=301,L]
 
   # Dedicated Live Caller deep-link path (Android App Link -> browser fallback to Studio Live Caller)
   RewriteCond %{REQUEST_URI} ^(.*)/caller/([0-9]+)/?$
@@ -50,12 +54,12 @@ DirectoryIndex play.html index.html
   RewriteCond %{REQUEST_URI} ^(.*)/login/?$
   RewriteRule ^login/?$ %1/studio/ [R=302,QSA,L]
 
-  # Short player join links: /bingo/play/ABC or /bingo/ABC -> /bingo/?code=ABC
-  RewriteCond %{REQUEST_URI} ^(.*)/play/([A-Za-z]{3})/?$
-  RewriteRule ^play/([A-Za-z]{3})/?$ %1/?code=%2 [R=302,QSA,L]
+  # Short player join links: /play/ABCD or /ABC -> /play/?code=ABCD
+  RewriteCond %{REQUEST_URI} ^(.*)/play/([A-Za-z0-9]{3,4})/?$
+  RewriteRule ^play/([A-Za-z0-9]{3,4})/?$ %1/play/?code=%2 [R=302,QSA,L]
 
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteCond %{REQUEST_FILENAME} !-d
   RewriteCond %{REQUEST_URI} ^(.*)/([A-Za-z]{3})/?$
-  RewriteRule ^([A-Za-z]{3})/?$ %1/?code=%2 [R=302,QSA,L]
+  RewriteRule ^([A-Za-z]{3})/?$ %1/play/?code=%2 [R=302,QSA,L]
 </IfModule>

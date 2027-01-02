@@ -129,12 +129,22 @@
     return '$' + (n / 100).toFixed(2);
   }
 
+  function siteRootUrl() {
+    try {
+      const u = new URL(window.location.href);
+      return /\/play(\/|$)/i.test(u.pathname) ? new URL('../', u) : new URL('./', u);
+    } catch (e) {
+      return null;
+    }
+  }
+
   function resolveAssetUrl(ref) {
     const s = String(ref || '').trim();
     if (!s) return '';
     if (/^https?:\/\//i.test(s) || /^data:/i.test(s) || s.startsWith('/')) return s;
     try {
-      return new URL(s, window.location.href).href;
+      const root = siteRootUrl();
+      return new URL(s, root ? root.href : window.location.href).href;
     } catch (e) {
       return s;
     }
@@ -142,17 +152,19 @@
 
   function apiUrl(path) {
     try {
-      return new URL('api/v1' + path, window.location.href).href;
+      const root = siteRootUrl();
+      return new URL('api/v1' + path, root ? root.href : window.location.href).href;
     } catch (e) {
-      return 'api/v1' + path;
+      return '../api/v1' + path;
     }
   }
 
   function liveHeartbeatUrl(code) {
     try {
-      return new URL('assets/live/' + encodeURIComponent(code) + '.json', window.location.href).href;
+      const root = siteRootUrl();
+      return new URL('assets/live/' + encodeURIComponent(code) + '.json', root ? root.href : window.location.href).href;
     } catch (e) {
-      return 'assets/live/' + encodeURIComponent(code) + '.json';
+      return '../assets/live/' + encodeURIComponent(code) + '.json';
     }
   }
 
@@ -953,7 +965,7 @@
 
     dom.buyCodeBadge.textContent = 'GAME ' + info.code;
     dom.buyPricePill.textContent = formatUsdCents(info.cardPriceCents) + ' / card';
-    dom.buyGameTitle.textContent = info.gameTitle || info.libraryName || 'Ultimate Bingo Party';
+    dom.buyGameTitle.textContent = info.gameTitle || info.libraryName || 'Spotlight Bingo';
 
     if (existingCount > 0) {
       dom.buySubtitle.textContent = 'Add additional digital bingo cards to your hand before the round begins.';
@@ -1727,9 +1739,11 @@
   if (dom.btnJoinAsDisplay) {
     dom.btnJoinAsDisplay.addEventListener('click', function () {
       const code = sanitizeCode(dom.joinCodeInput.value);
-      window.location.href = code.length >= 3
+      const root = siteRootUrl();
+      const target = code.length >= 3
         ? ('display/?code=' + encodeURIComponent(code))
         : 'display/';
+      window.location.href = root ? new URL(target, root.href).href : ('../' + target);
     });
   }
 
@@ -1854,8 +1868,8 @@
     if (!activeGame) return;
     showBuyView({
       code: activeGame.code,
-      gameTitle: activeGame.gameTitle || activeGame.libraryName || 'Ultimate Bingo Party',
-      libraryName: activeGame.libraryName || 'Ultimate Bingo Party',
+      gameTitle: activeGame.gameTitle || activeGame.libraryName || 'Spotlight Bingo',
+      libraryName: activeGame.libraryName || 'Spotlight Bingo',
       started: Boolean(activeGame.started),
       cardPriceCents: Number(activeGame.cardPriceCents) || 0,
       maxCardsPerPlayer: Number(activeGame.maxCardsPerPlayer) || 1

@@ -41,7 +41,7 @@ public struct LibraryPickerView: View {
                     await vm.refreshLibrariesAndSessions()
                 }
             }
-            .navigationTitle("Ultimate Bingo Party")
+            .navigationTitle("Spotlight Bingo")
             .toolbar {
                 ToolbarItemGroup(placement: .navigationBarTrailing) {
                     Button {

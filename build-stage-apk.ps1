@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-    Builds the UBP Stage Android APK (applicationId: party.ultimatebingo.caller.stage,
-    Cast App ID: 85CFF561, backend: https://stage.ultimatebingo.party/api/v1).
+    Builds the Spotlight Bingo Stage Android APK (applicationId: com.spotlightbingo.caller.stage,
+    Cast App ID: 85CFF561, backend: https://stage.spotlightbingo.com/api/v1).
 .PARAMETER Install
     Optionally install the built APK directly onto a connected adb device.
 #>
