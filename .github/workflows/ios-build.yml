@@ -140,3 +140,12 @@ jobs:
           name: ${{ steps.target.outputs.artifact_name }}
           path: ios/build/${{ steps.target.outputs.artifact_name }}.ipa
           retention-days: 14
+
+      - name: Upload iPhone & iPad UI snapshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpotlightBingo-UI-Snapshots
+          path: /tmp/spotlight-ios-snapshots/*.png
+          if-no-files-found: ignore
+          retention-days: 14

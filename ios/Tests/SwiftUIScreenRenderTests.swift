@@ -582,6 +582,59 @@ final class SwiftUIScreenRenderTests: XCTestCase {
 
         callerVm.detach()
     }
+
+    // MARK: - 10. Export iPhone & iPad UI Snapshots for CI Artifact Inspection
+
+    func testExportIPhoneAndIPadSnapshots() throws {
+        let outDirPath = ProcessInfo.processInfo.environment["IOS_SNAPSHOT_DIR"]
+            ?? "/tmp/spotlight-ios-snapshots"
+        let outDir = URL(fileURLWithPath: outDirPath, isDirectory: true)
+        try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+
+        func save(_ img: UIImage, name: String) throws {
+            let data = try XCTUnwrap(img.pngData(), "PNG encoding failed for \(name)")
+            try data.write(to: outDir.appendingPathComponent(name))
+        }
+
+        // 1. iPhone Auth
+        appVm.hostPlayerName = "Mason"
+        appVm.busy = false
+        appVm.errorMessage = nil
+        try save(renderView(AuthView(vm: appVm), size: iPhoneSize, horizontalSizeClass: .compact), name: "iphone-01-auth.png")
+
+        // 2. iPhone Library Picker
+        let lib = makeSampleLibrary(id: 10, name: "Sea Creatures", itemCount: 50, hasFreeSpace: true)
+        let session = makeSampleSession(library: lib, code: "SPOT", drawnKeys: ["1|Song 1", "7|Song 7", "14|Song 14"])
+        let user = makeSampleUser()
+        appVm.user = user
+        appVm.libraries = [lib, makeSampleLibrary(id: 11, name: "Classic 75-Ball", itemCount: 75)]
+        appVm.activeSessions = [session]
+        try save(renderView(LibraryPickerView(vm: appVm), size: iPhoneSize, horizontalSizeClass: .compact), name: "iphone-02-libraries.png")
+
+        // 3. iPhone Live Caller (standard viewport + tall full-scroll view)
+        callerVm.attach(library: lib, session: session, user: user)
+        callerVm.timedDrawsEnabled = true
+        callerVm.autoDrawSeconds = 15
+        callerVm.autoDrawRemainingSec = 12
+        callerVm.playAlongEnabled = true
+        callerVm.lobbyPlayers = [
+            SessionPlayer(id: 1, displayName: "Mason", isHost: true, cardCount: 2, wonSeeds: []),
+            SessionPlayer(id: 2, displayName: "Alice", isHost: false, cardCount: 1, wonSeeds: []),
+            SessionPlayer(id: 3, displayName: "Bob", isHost: false, cardCount: 2, wonSeeds: [])
+        ]
+
+        let callerView = LiveCallerView(vm: callerVm, displayCoordinator: coordinator, onBack: {})
+        try save(renderView(callerView, size: iPhoneSize, horizontalSizeClass: .compact), name: "iphone-03-caller-top.png")
+        try save(renderView(callerView, size: CGSize(width: 390, height: 1850), horizontalSizeClass: .compact), name: "iphone-04-caller-full.png")
+
+        // 4. iPhone Display Settings Sheet
+        try save(renderView(DisplaySettingsSheet(vm: callerVm), size: iPhoneSize, horizontalSizeClass: .compact), name: "iphone-05-settings.png")
+
+        // 5. iPad Live Caller (2-column split layout)
+        try save(renderView(callerView, size: iPadSize, horizontalSizeClass: .regular), name: "ipad-01-caller.png")
+
+        callerVm.detach()
+    }
 }
 
 #endif
