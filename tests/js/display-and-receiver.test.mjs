@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   loadHtmlFixture,
@@ -1623,5 +1625,12 @@ describe('web/cast-receiver/receiver.js', () => {
       autoDrawTimer: { active: true, paused: false, durationSec: 10, remainingSec: 2 }
     });
     expect(labelEl.style.display).toBe('');
+  });
+
+  it('provides Chrome 70 (Gen 1 Chromecast) vw font-size fallbacks before clamp() for BINGO overlay text', () => {
+    const css = fs.readFileSync(path.resolve('web/cast-receiver/receiver.css'), 'utf8');
+    expect(css).toMatch(/\.result-overlay-title\s*\{[^}]*font-size:\s*[\d.]+vw;\s*font-size:\s*clamp\(/s);
+    expect(css).toMatch(/\.result-overlay-player\s*\{[^}]*font-size:\s*[\d.]+vw;\s*font-size:\s*clamp\(/s);
+    expect(css).toMatch(/\.result-overlay\.is-bingo:not\(\.has-verified-card\)\s+\.result-overlay-title\s*\{[^}]*font-size:\s*[\d.]+vw;/s);
   });
 });
