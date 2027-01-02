@@ -618,12 +618,12 @@ final class SwiftUIScreenRenderTests: XCTestCase {
         callerVm.autoDrawRemainingSec = 12
         callerVm.playAlongEnabled = true
         callerVm.lobbyPlayers = [
-            SessionPlayer(id: 1, displayName: "Mason", isHost: true, cardCount: 2, wonSeeds: []),
-            SessionPlayer(id: 2, displayName: "Alice", isHost: false, cardCount: 1, wonSeeds: []),
-            SessionPlayer(id: 3, displayName: "Bob", isHost: false, cardCount: 2, wonSeeds: [])
+            LobbyPlayer(id: 1, displayName: "Mason", isHost: true, cardCount: 2),
+            LobbyPlayer(id: 2, displayName: "Alice", isHost: false, cardCount: 1),
+            LobbyPlayer(id: 3, displayName: "Bob", isHost: false, cardCount: 2)
         ]
 
-        let callerView = LiveCallerView(vm: callerVm, displayCoordinator: coordinator, onBack: {})
+        let callerView = LiveCallerView(vm: callerVm, displayCoordinator: displayCoordinator, onBack: {})
         try save(renderView(callerView, size: iPhoneSize, horizontalSizeClass: .compact), name: "iphone-03-caller-top.png")
         try save(renderView(callerView, size: CGSize(width: 390, height: 1850), horizontalSizeClass: .compact), name: "iphone-04-caller-full.png")
 

@@ -718,7 +718,7 @@ final class LiveCallerViewModelTests: XCTestCase {
 
         vm.setHostPlayerName("Mason")
         api.hostJoinResult = .success(
-            HostJoinResponseDto(ok: true, playerToken: "tok_abc", displayName: "Mason", seeds: [111, 222], wonSeeds: [])
+            HostJoinResult(ok: true, playerToken: "tok_abc", playerId: 7, displayName: "Mason", seeds: [111, 222], wonSeeds: [])
         )
         await vm.joinHostForPlayAlong()
 
