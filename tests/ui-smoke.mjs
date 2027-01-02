@@ -465,11 +465,11 @@ async function run() {
         fail('Catalog editor initial column values', `got short="${firstShort}", full="${firstFull}"`);
       }
 
-      // Edit column 1 short + full names and save
+      // Edit column 1 short + full names (editor auto-saves on change)
       await page.locator('#catColumnsGrid .cat-col-lbl').nth(0).fill('S');
       await page.locator('#catColumnsGrid .cat-col-fullname').nth(0).fill('Sapphire');
-      await page.click('#btnCatSavePack');
-      await page.waitForTimeout(400);
+      await page.locator('#catColumnsGrid .cat-col-fullname').nth(0).dispatchEvent('change');
+      await page.waitForTimeout(500);
 
       if (
         savedPayload &&
