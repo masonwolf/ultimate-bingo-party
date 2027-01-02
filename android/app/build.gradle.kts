@@ -26,6 +26,18 @@ android {
         buildConfigField("boolean", "ALLOW_CUSTOM_SERVER", "false")
     }
 
+    signingConfigs {
+        create("release") {
+            val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+            if (keystorePath != null && file(keystorePath).exists()) {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             // Hard-coded production backend URL (no manual server URL field in app UI)
@@ -48,8 +60,13 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            // Uses debug keystore for local sideload testing until Play Store upload key in Milestone 6
-            signingConfig = signingConfigs.getByName("debug")
+            // Uses upload keystore when ANDROID_KEYSTORE_PATH is configured (CI / release env); falls back to debug locally
+            val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+            signingConfig = if (releaseKeystorePath != null && file(releaseKeystorePath).exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
