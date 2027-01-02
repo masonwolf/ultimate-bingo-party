@@ -318,12 +318,12 @@ public struct LiveCallerView: View {
     private var roundSummaryCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Image(systemName: "party.popper.fill")
+                Image(systemName: "trophy.fill")
                     .font(.title3)
                     .foregroundColor(BingoColors.warn)
-                Text("Round \(vm.roundNumber) Complete")
+                Text(vm.roundWinners.isEmpty ? "Round \(vm.roundNumber) Complete" : "Round \(vm.roundNumber) Champions")
                     .font(.headline.weight(.black))
-                    .foregroundColor(BingoColors.text)
+                    .foregroundColor(BingoColors.warn)
                 Spacer()
             }
 
@@ -333,74 +333,99 @@ public struct LiveCallerView: View {
                     .foregroundColor(BingoColors.muted)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(vm.roundWinners, id: \.claimId) { winner in
+                    ForEach(Array(vm.roundWinners.enumerated()), id: \.element.claimId) { idx, winner in
                         HStack {
-                            Image(systemName: "trophy.fill")
-                                .font(.caption)
-                                .foregroundColor(BingoColors.warn)
-                            Text(winner.displayName)
-                                .font(.subheadline.weight(.semibold))
+                            Text("\(idx + 1). \(winner.displayName.uppercased())")
+                                .font(.subheadline.weight(.bold))
                                 .foregroundColor(BingoColors.text)
-                            if !winner.linesText.isEmpty {
-                                Text("· \(winner.linesText)")
-                                    .font(.caption)
-                                    .foregroundColor(BingoColors.muted)
-                            }
                             Spacer()
-                            if let seed = winner.winningSeed {
+                            if !winner.linesText.isEmpty {
+                                Text(winner.linesText)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundColor(BingoColors.warn)
+                            } else if let seed = winner.winningSeed {
                                 Text("#\(seed)")
                                     .font(.caption2.monospaced())
                                     .foregroundColor(BingoColors.muted)
                             }
                         }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .background(BingoColors.bg.opacity(0.65))
+                        .cornerRadius(10)
                     }
                 }
             }
 
-            HStack(spacing: 8) {
-                Button {
-                    Task { await vm.startNewRound(keepCards: false) }
-                } label: {
-                    Text("Start New Round")
-                        .font(.caption.weight(.bold))
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .background(BingoColors.primary)
-                        .cornerRadius(10)
+            Divider().background(BingoColors.border)
+
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Button {
+                        Task { await vm.startNewRound(keepCards: true) }
+                    } label: {
+                        Text("Play Again (Keep Cards)")
+                            .font(.subheadline.weight(.bold))
+                            .multilineTextAlignment(.center)
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .padding(.horizontal, 8)
+                            .background(BingoColors.success)
+                            .cornerRadius(12)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(vm.busy)
+
+                    Button {
+                        Task { await vm.startNewRound(keepCards: false) }
+                    } label: {
+                        Text("Play Again (New Cards)")
+                            .font(.subheadline.weight(.bold))
+                            .multilineTextAlignment(.center)
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .padding(.horizontal, 8)
+                            .background(BingoColors.primary)
+                            .cornerRadius(12)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(vm.busy)
                 }
 
-                Button {
-                    Task { await vm.startNewRound(keepCards: true) }
-                } label: {
-                    Text("Keep Cards")
-                        .font(.caption.weight(.bold))
-                        .foregroundColor(BingoColors.text)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .background(BingoColors.elevated)
-                        .cornerRadius(10)
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(BingoColors.border, lineWidth: 1))
-                }
+                HStack(spacing: 8) {
+                    Button {
+                        onBack()
+                    } label: {
+                        Text("Change Game")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(BingoColors.primary)
+                            .frame(maxWidth: .infinity, minHeight: 40)
+                            .background(BingoColors.elevated)
+                            .cornerRadius(10)
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(BingoColors.border, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
 
-                Button {
-                    onBack()
-                } label: {
-                    Text("Back to Libraries")
-                        .font(.caption.weight(.bold))
-                        .foregroundColor(BingoColors.muted)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .background(BingoColors.card)
-                        .cornerRadius(10)
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(BingoColors.border, lineWidth: 1))
+                    Button {
+                        showEndSessionConfirm = true
+                    } label: {
+                        Text("End Session")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(BingoColors.danger)
+                            .frame(maxWidth: .infinity, minHeight: 40)
+                            .background(BingoColors.elevated)
+                            .cornerRadius(10)
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(BingoColors.border, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(vm.busy)
                 }
             }
         }
         .padding(14)
         .background(BingoColors.card)
-        .cornerRadius(14)
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(BingoColors.warn.opacity(0.6), lineWidth: 1.5))
+        .cornerRadius(16)
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(BingoColors.warn.opacity(0.8), lineWidth: 1.5))
     }
 
     // MARK: - Adaptive Layouts
@@ -577,201 +602,178 @@ public struct LiveCallerView: View {
 
     private var drawControlsCard: some View {
         VStack(spacing: 10) {
-            Button {
-                Task { await vm.drawNext(reason: "manual") }
-            } label: {
-                HStack(spacing: 10) {
-                    if vm.drawInFlight {
-                        ProgressView().tint(.white)
-                    } else {
-                        Image(systemName: vm.isAllDrawn ? "checkmark.circle.fill" : "play.fill")
-                            .font(.title3)
-                    }
-                    Text(vm.isAllDrawn ? "All Items Drawn" : "Draw Next")
-                        .font(.title3.weight(.black))
-                }
-                .foregroundColor(.white)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 16)
-                .background(vm.isAllDrawn || vm.drawInFlight ? BingoColors.primary.opacity(0.45) : BingoColors.primary)
-                .cornerRadius(14)
-            }
-            .disabled(vm.isAllDrawn || vm.drawInFlight || vm.busy)
-
-            HStack(spacing: 10) {
-                controlSecondaryButton(
-                    icon: "arrow.uturn.backward",
-                    title: "Undo",
-                    tint: BingoColors.text,
-                    disabled: vm.drawnKeys.isEmpty || vm.busy
-                ) {
-                    Task { await vm.undoLastDraw() }
-                }
-
-                controlSecondaryButton(
-                    icon: vm.gamePaused ? "play.fill" : "pause.fill",
-                    title: vm.gamePaused ? "Resume" : "Pause",
-                    tint: vm.gamePaused ? BingoColors.warn : BingoColors.text,
-                    disabled: vm.busy
-                ) {
-                    vm.toggleHostPause()
-                }
-
-                controlSecondaryButton(
-                    icon: "arrow.counterclockwise",
-                    title: "Reset",
-                    tint: BingoColors.danger,
-                    disabled: vm.drawnKeys.isEmpty || vm.busy
-                ) {
-                    showResetConfirm = true
-                }
-            }
-
-            Divider().background(BingoColors.border)
-
-            VStack(spacing: 8) {
-                HStack(spacing: 10) {
-                    Image(systemName: "timer")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundColor(vm.timedDrawsEnabled ? BingoColors.primary : BingoColors.muted)
-                    Toggle(
-                        "Timed Auto-Draw",
-                        isOn: Binding(
-                            get: { vm.timedDrawsEnabled },
-                            set: { vm.setTimedDrawsEnabled($0) }
-                        )
-                    )
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundColor(BingoColors.text)
-                    .tint(BingoColors.primary)
-                    .disabled(vm.busy)
-                }
-
-                if vm.timedDrawsEnabled {
-                    HStack(spacing: 6) {
-                        ForEach([5, 10, 15, 30, 60], id: \.self) { secs in
-                            let selected = vm.autoDrawSeconds == secs
-                            Button {
-                                vm.setAutoDrawSeconds(secs)
-                            } label: {
-                                Text("\(secs)s")
-                                    .font(.caption.weight(.bold))
-                                    .foregroundColor(selected ? .white : BingoColors.text)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 6)
-                                    .background(selected ? BingoColors.primary : BingoColors.elevated)
-                                    .cornerRadius(8)
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 8)
-                                            .stroke(selected ? BingoColors.primary : BingoColors.border, lineWidth: 1)
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(vm.busy)
-                        }
-                    }
-
-                    Button {
-                        if !vm.autoDrawRunning && vm.drawnKeys.isEmpty {
-                            Task {
-                                await vm.drawNext(reason: "auto")
-                                if !vm.autoDrawRunning && !vm.isAllDrawn {
-                                    vm.toggleAutoDrawPlayPause()
-                                }
-                            }
+            if !vm.roundSummaryMode {
+                Button {
+                    Task { await vm.drawNext(reason: "manual") }
+                } label: {
+                    HStack(spacing: 10) {
+                        if vm.drawInFlight {
+                            ProgressView().tint(.white)
                         } else {
-                            vm.toggleAutoDrawPlayPause()
+                            Image(systemName: vm.isAllDrawn ? "checkmark.circle.fill" : "play.fill")
+                                .font(.title3)
                         }
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: vm.autoDrawRunning ? "pause.circle.fill" : "play.circle.fill")
-                                .font(.body.weight(.bold))
-                            Text(
-                                vm.autoDrawRunning
-                                    ? "Pause Auto-Draw · Next in \(vm.autoDrawRemainingSec)s"
-                                    : (vm.drawnKeys.isEmpty ? "Start Auto-Draw (\(vm.autoDrawSeconds)s)" : "Resume Auto-Draw (\(vm.autoDrawRemainingSec)s)")
-                            )
-                            .font(.subheadline.weight(.bold))
-                        }
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 11)
-                        .background(vm.autoDrawRunning ? BingoColors.success : BingoColors.primary.opacity(0.85))
-                        .cornerRadius(12)
+                        Text(vm.isAllDrawn ? "All Items Drawn" : "Draw Next")
+                            .font(.title3.weight(.black))
                     }
-                    .buttonStyle(.plain)
-                    .disabled(vm.isAllDrawn || vm.busy)
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 16)
+                    .background(vm.isAllDrawn || vm.drawInFlight ? BingoColors.primary.opacity(0.45) : BingoColors.primary)
+                    .cornerRadius(14)
                 }
-            }
+                .disabled(vm.isAllDrawn || vm.drawInFlight || vm.busy)
 
-            Divider().background(BingoColors.border)
-
-            VStack(spacing: 8) {
                 HStack(spacing: 10) {
-                    Image(systemName: "rectangle.stack.fill")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundColor(BingoColors.primary)
-                    Text("Cards per Player")
+                    controlSecondaryButton(
+                        icon: "arrow.uturn.backward",
+                        title: "Undo",
+                        tint: BingoColors.text,
+                        disabled: vm.drawnKeys.isEmpty || vm.busy
+                    ) {
+                        Task { await vm.undoLastDraw() }
+                    }
+
+                    controlSecondaryButton(
+                        icon: vm.gamePaused ? "play.fill" : "pause.fill",
+                        title: vm.gamePaused ? "Resume" : "Pause",
+                        tint: vm.gamePaused ? BingoColors.warn : BingoColors.text,
+                        disabled: vm.busy
+                    ) {
+                        vm.toggleHostPause()
+                    }
+
+                    controlSecondaryButton(
+                        icon: "flag.checkered",
+                        title: "End Round",
+                        tint: BingoColors.warn,
+                        disabled: vm.busy
+                    ) {
+                        Task { await vm.endRoundWithTrophy() }
+                    }
+                }
+
+                Divider().background(BingoColors.border)
+
+                VStack(spacing: 8) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "timer")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundColor(vm.timedDrawsEnabled ? BingoColors.primary : BingoColors.muted)
+                        Toggle(
+                            "Timed Auto-Draw",
+                            isOn: Binding(
+                                get: { vm.timedDrawsEnabled },
+                                set: { vm.setTimedDrawsEnabled($0) }
+                            )
+                        )
                         .font(.subheadline.weight(.semibold))
                         .foregroundColor(BingoColors.text)
-                    Spacer()
-                    HStack(spacing: 6) {
+                        .tint(BingoColors.primary)
+                        .disabled(vm.busy)
+                    }
+
+                    if vm.timedDrawsEnabled {
+                        HStack(spacing: 6) {
+                            ForEach([5, 10, 15, 30, 60], id: \.self) { secs in
+                                let selected = vm.autoDrawSeconds == secs
+                                Button {
+                                    vm.setAutoDrawSeconds(secs)
+                                } label: {
+                                    Text("\(secs)s")
+                                        .font(.caption.weight(.bold))
+                                        .foregroundColor(selected ? .white : BingoColors.text)
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 6)
+                                        .background(selected ? BingoColors.primary : BingoColors.elevated)
+                                        .cornerRadius(8)
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 8)
+                                                .stroke(selected ? BingoColors.primary : BingoColors.border, lineWidth: 1)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(vm.busy)
+                            }
+                        }
+
                         Button {
-                            vm.setMaxCardsPerPlayer(vm.displaySettings.maxCardsPerPlayer - 1)
+                            if !vm.autoDrawRunning && vm.drawnKeys.isEmpty {
+                                Task {
+                                    await vm.drawNext(reason: "auto")
+                                    if !vm.autoDrawRunning && !vm.isAllDrawn {
+                                        vm.toggleAutoDrawPlayPause()
+                                    }
+                                }
+                            } else {
+                                vm.toggleAutoDrawPlayPause()
+                            }
                         } label: {
-                            Image(systemName: "minus")
-                                .font(.caption.weight(.bold))
-                                .foregroundColor(BingoColors.text)
-                                .frame(width: 28, height: 28)
-                                .background(BingoColors.elevated)
-                                .cornerRadius(7)
-                                .overlay(RoundedRectangle(cornerRadius: 7).stroke(BingoColors.border, lineWidth: 1))
+                            HStack(spacing: 8) {
+                                Image(systemName: vm.autoDrawRunning ? "pause.circle.fill" : "play.circle.fill")
+                                    .font(.body.weight(.bold))
+                                Text(
+                                    vm.autoDrawRunning
+                                        ? "Pause Auto-Draw · Next in \(vm.autoDrawRemainingSec)s"
+                                        : (vm.drawnKeys.isEmpty ? "Start Auto-Draw (\(vm.autoDrawSeconds)s)" : "Resume Auto-Draw (\(vm.autoDrawRemainingSec)s)")
+                                )
+                                .font(.subheadline.weight(.bold))
+                            }
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 11)
+                            .background(vm.autoDrawRunning ? BingoColors.success : BingoColors.primary.opacity(0.85))
+                            .cornerRadius(12)
                         }
                         .buttonStyle(.plain)
-                        .disabled(vm.busy || vm.displaySettings.maxCardsPerPlayer <= 1)
-
-                        Text("\(vm.displaySettings.maxCardsPerPlayer)")
-                            .font(.subheadline.monospacedDigit().weight(.black))
-                            .foregroundColor(BingoColors.text)
-                            .frame(minWidth: 26)
-
-                        Button {
-                            vm.setMaxCardsPerPlayer(vm.displaySettings.maxCardsPerPlayer + 1)
-                        } label: {
-                            Image(systemName: "plus")
-                                .font(.caption.weight(.bold))
-                                .foregroundColor(BingoColors.text)
-                                .frame(width: 28, height: 28)
-                                .background(BingoColors.elevated)
-                                .cornerRadius(7)
-                                .overlay(RoundedRectangle(cornerRadius: 7).stroke(BingoColors.border, lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(vm.busy || vm.displaySettings.maxCardsPerPlayer >= 20)
+                        .disabled(vm.isAllDrawn || vm.busy)
                     }
                 }
 
+                Divider().background(BingoColors.border)
+            }
+
+            HStack(spacing: 10) {
+                Image(systemName: "rectangle.stack.fill")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundColor(BingoColors.primary)
+                Text("Cards per Player")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(BingoColors.text)
+                Spacer()
                 HStack(spacing: 6) {
-                    ForEach([1, 2, 3, 4, 6], id: \.self) { count in
-                        let selected = vm.displaySettings.maxCardsPerPlayer == count
-                        Button {
-                            vm.setMaxCardsPerPlayer(count)
-                        } label: {
-                            Text("\(count)")
-                                .font(.caption.weight(.bold))
-                                .foregroundColor(selected ? .white : BingoColors.text)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 5)
-                                .background(selected ? BingoColors.primary : BingoColors.elevated)
-                                .cornerRadius(8)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 8)
-                                        .stroke(selected ? BingoColors.primary : BingoColors.border, lineWidth: 1)
-                                )
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(vm.busy)
+                    Button {
+                        vm.setMaxCardsPerPlayer(vm.displaySettings.maxCardsPerPlayer - 1)
+                    } label: {
+                        Image(systemName: "minus")
+                            .font(.caption.weight(.bold))
+                            .foregroundColor(BingoColors.text)
+                            .frame(width: 28, height: 28)
+                            .background(BingoColors.elevated)
+                            .cornerRadius(7)
+                            .overlay(RoundedRectangle(cornerRadius: 7).stroke(BingoColors.border, lineWidth: 1))
                     }
+                    .buttonStyle(.plain)
+                    .disabled(vm.busy || vm.displaySettings.maxCardsPerPlayer <= 1)
+
+                    Text("\(vm.displaySettings.maxCardsPerPlayer)")
+                        .font(.subheadline.monospacedDigit().weight(.black))
+                        .foregroundColor(BingoColors.text)
+                        .frame(minWidth: 26)
+
+                    Button {
+                        vm.setMaxCardsPerPlayer(vm.displaySettings.maxCardsPerPlayer + 1)
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.caption.weight(.bold))
+                            .foregroundColor(BingoColors.text)
+                            .frame(width: 28, height: 28)
+                            .background(BingoColors.elevated)
+                            .cornerRadius(7)
+                            .overlay(RoundedRectangle(cornerRadius: 7).stroke(BingoColors.border, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(vm.busy || vm.displaySettings.maxCardsPerPlayer >= 20)
                 }
             }
         }
