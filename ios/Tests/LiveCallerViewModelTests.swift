@@ -820,4 +820,73 @@ final class LiveCallerViewModelTests: XCTestCase {
         XCTAssertFalse(api.displaySettingsSaved.isEmpty)
         XCTAssertEqual(api.displaySettingsSaved.last?.maxCardsPerPlayer, 1)
     }
+
+    func testEndRoundWithTrophy_PersistsAcrossStalePollUntilNewRound() async {
+        let lib = makeLibrary()
+        vm.attach(
+            library: lib,
+            session: makeSession(code: "ENDR1", drawnKeys: ["1|item 1"], roundNumber: 2, stateVersion: 4),
+            user: nil
+        )
+        api.callerStateResult = .success(
+            CallerStateResponseDto(
+                ok: true,
+                sessionState: AuthoritativeSessionStateDto(
+                    stateVersion: 5,
+                    code: "ENDR1",
+                    libraryId: lib.id,
+                    drawnKeys: ["1|item 1"],
+                    drawnCount: 1,
+                    roundNumber: 2,
+                    started: true
+                )
+            )
+        )
+
+        await vm.endRoundWithTrophy()
+        XCTAssertTrue(vm.roundSummaryMode)
+        XCTAssertEqual(vm.stateVersion, 5)
+        XCTAssertEqual(api.callerStatePatches.count, 1)
+
+        // Stale poll on same round with roundSummary == nil must keep roundSummaryMode pinned
+        api.pollResult = .success(
+            SessionPollResult(
+                ok: true,
+                stateVersion: 5,
+                libraryId: lib.id,
+                roundNumber: 2,
+                drawnKeys: ["1|item 1"],
+                drawnCount: 1,
+                started: true,
+                callerState: CallerStateDto(roundSummary: nil)
+            )
+        )
+        await vm.pollSessionOnce()
+        XCTAssertTrue(vm.roundSummaryMode)
+
+        // Poll advancing to a new round clears the pin and exits roundSummaryMode
+        api.pollResult = .success(
+            SessionPollResult(
+                ok: true,
+                stateVersion: 6,
+                libraryId: lib.id,
+                roundNumber: 3,
+                drawnKeys: [],
+                drawnCount: 0,
+                started: false,
+                callerState: CallerStateDto(roundSummary: nil)
+            )
+        )
+        await vm.pollSessionOnce()
+        XCTAssertFalse(vm.roundSummaryMode)
+        XCTAssertEqual(vm.roundNumber, 3)
+
+        // Also verify keepPlayingAfterBingo() clears the pin for same round
+        await vm.endRoundWithTrophy()
+        XCTAssertTrue(vm.roundSummaryMode)
+        await vm.keepPlayingAfterBingo()
+        XCTAssertFalse(vm.roundSummaryMode)
+        await vm.pollSessionOnce()
+        XCTAssertFalse(vm.roundSummaryMode)
+    }
 }

@@ -247,7 +247,7 @@ public struct LiveCallerView: View {
                 postBingoWinnerCard(winner)
             }
 
-            if vm.roundSummaryMode {
+            if vm.roundSummaryMode && horizontalSizeClass != .regular {
                 roundSummaryCard
             }
         }
@@ -260,7 +260,7 @@ public struct LiveCallerView: View {
             || (vm.statusToast?.isEmpty == false)
             || (vm.activeClaimBanner?.isEmpty == false)
             || vm.postBingoWinner != nil
-            || vm.roundSummaryMode
+            || (vm.roundSummaryMode && horizontalSizeClass != .regular)
     }
 
     private func postBingoWinnerCard(_ winner: PostBingoWinnerState) -> some View {
@@ -445,7 +445,11 @@ public struct LiveCallerView: View {
             HStack(alignment: .top, spacing: spacing) {
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 14) {
-                        currentCallStageCard
+                        if vm.roundSummaryMode {
+                            roundSummaryCard
+                        } else {
+                            currentCallStageCard
+                        }
                         drawControlsCard
                         gameCodeCard
                         quickActionsCard

@@ -70,6 +70,7 @@ public final class LiveCallerViewModel: ObservableObject {
     private var processedClaimIds: Set<Int64> = []
     private var enqueuedClaimIds: Set<Int64> = []
     private var wasRunningBeforePause: Bool = false
+    private var localRoundSummaryRound: Int? = nil
     private var cachedPartitionedLibId: Int?
     private var cachedPartitionedItemCount: Int = -1
     private var cachedPartition: BingoPrng.PartitionResult?
@@ -170,6 +171,7 @@ public final class LiveCallerViewModel: ObservableObject {
         self.postBingoWinner = nil
         self.activeClaimBanner = nil
         self.roundSummaryMode = false
+        self.localRoundSummaryRound = nil
         self.gamePaused = false
         self.pauseOverlayVisible = false
         self.autoDrawRunning = false
@@ -256,6 +258,7 @@ public final class LiveCallerViewModel: ObservableObject {
     public func detach() {
         stopBackgroundTasks()
         clearClaimTracking()
+        localRoundSummaryRound = nil
         autoDrawRunning = false
         displayCoordinator.sendStandby()
     }
@@ -296,6 +299,7 @@ public final class LiveCallerViewModel: ObservableObject {
                 verifyResult = nil
                 postBingoWinner = nil
                 roundSummaryMode = false
+                localRoundSummaryRound = nil
                 clearClaimTracking()
                 resetHostPlayAlongState()
             }
@@ -329,6 +333,7 @@ public final class LiveCallerViewModel: ObservableObject {
             lobbyPlayers = []
             sessionIssuedSeeds = [:]
             sessionSeedCounts = SeedCounts()
+            localRoundSummaryRound = nil
             resetHostPlayAlongState()
             clearClaimTracking()
             statusToast = "Ended session \(code)"
@@ -347,6 +352,7 @@ public final class LiveCallerViewModel: ObservableObject {
         postBingoWinner = nil
         activeClaimBanner = nil
         roundSummaryMode = false
+        localRoundSummaryRound = nil
         gamePaused = false
         pauseOverlayVisible = false
         autoDrawRemainingSec = autoDrawSeconds
@@ -893,6 +899,7 @@ public final class LiveCallerViewModel: ObservableObject {
         verifyResult = nil
         activeClaimBanner = nil
         roundSummaryMode = false
+        localRoundSummaryRound = nil
         displayCoordinator.sendVerifyOverlay(result: nil)
         syncCallerStatePatch([
             "overlayId": .null,
@@ -907,6 +914,7 @@ public final class LiveCallerViewModel: ObservableObject {
         verifyResult = nil
         activeClaimBanner = nil
         roundSummaryMode = true
+        localRoundSummaryRound = roundNumber
         let winners = buildRoundWinnerDisplayItems()
         displayCoordinator.sendRoundSummary(
             roundNumber: roundNumber,
@@ -926,13 +934,19 @@ public final class LiveCallerViewModel: ObservableObject {
             }
             return .object(obj)
         }
-        syncCallerStatePatch([
-            "timerActive": .bool(false),
-            "roundSummary": .object([
-                "roundNumber": .int(roundNumber),
-                "winners": .array(winnersJson)
-            ])
-        ])
+        if let code = activeSession?.code {
+            let patch: [String: JSONValue] = [
+                "timerActive": .bool(false),
+                "roundSummary": .object([
+                    "roundNumber": .int(roundNumber),
+                    "winners": .array(winnersJson)
+                ])
+            ]
+            if let resp = try? await api.updateCallerState(code: code, patch: patch),
+               let state = resp.sessionState {
+                stateVersion = max(stateVersion, state.stateVersion)
+            }
+        }
     }
 
     // MARK: - Settings
@@ -1098,7 +1112,10 @@ public final class LiveCallerViewModel: ObservableObject {
                 autoDrawSeconds = min(180, cs.autoDrawSeconds)
             }
             pauseOverlayVisible = cs.pauseOverlayVisible
-            roundSummaryMode = cs.roundSummary != nil
+            if nextRoundNumber != prevRoundNumber {
+                localRoundSummaryRound = nil
+            }
+            roundSummaryMode = (cs.roundSummary != nil) || (localRoundSummaryRound == nextRoundNumber)
 
             if drawnKeys.count != prevDrawnCount, let library {
                 displayCoordinator.sendDrawUpdate(
