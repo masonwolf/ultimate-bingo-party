@@ -65,6 +65,7 @@ public final class LiveCallerViewModel: ObservableObject {
     private var ledgerPollTask: Task<Void, Never>?
     private var autoDrawTask: Task<Void, Never>?
     private var claimQueueTask: Task<Void, Never>?
+    private var maxCardsSaveTask: Task<Void, Never>?
     private var pendingClaimQueue: [PendingBingoClaim] = []
     private var processedClaimIds: Set<Int64> = []
     private var enqueuedClaimIds: Set<Int64> = []
@@ -590,10 +591,12 @@ public final class LiveCallerViewModel: ObservableObject {
             u.displaySettings = updated
             user = u
         }
-        Task { [weak self] in
-            guard let self else { return }
+        maxCardsSaveTask?.cancel()
+        maxCardsSaveTask = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return }
             _ = try? await self.api.saveDisplaySettings(updated)
-            if let lib = self.library, let sess = self.activeSession {
+            guard !Task.isCancelled else { return }
+            if let lib = self.library, self.activeSession != nil {
                 if let refreshed = try? await self.api.publishSession(
                     libraryId: lib.id,
                     forceNewCode: false,
@@ -604,7 +607,7 @@ public final class LiveCallerViewModel: ObservableObject {
                     playAlongEnabled: self.playAlongEnabled,
                     autoDrawSeconds: self.timedDrawsEnabled ? self.autoDrawSeconds : nil,
                     hasFreeSpace: self.sessionHasFreeSpace
-                ) {
+                ), !Task.isCancelled {
                     self.activeSession = refreshed
                     self.sessionSeedCounts = refreshed.seedCounts
                 }
